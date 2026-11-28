@@ -97,7 +97,9 @@ function Initialize-AutoclickTiming {
             if (($delay -isnot [int] -and $delay -isnot [long]) -or ($tolerance -isnot [int] -and $tolerance -isnot [long])) { continue }
             $delay = [Math]::Min(5000L, [Math]::Max(200L, $delay))
             $tolerance = [Math]::Min(100L, [Math]::Max(2L, $tolerance))
-            $timing = [byte[]]@(($delay -band 255), ($delay -shr 8), $tolerance)
+            [byte[]]$timing = @(($delay -band 255), ($delay -shr 8), $tolerance)
+            $filter = $settings.MotionFilter
+            if (($filter -is [int] -or $filter -is [long]) -and $filter -in 1, 2) { $timing += [byte]$filter }
             $key.SetValue('AutoclickTiming', $timing, [Microsoft.Win32.RegistryValueKind]::Binary)
             return
         }

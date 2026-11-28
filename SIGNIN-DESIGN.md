@@ -38,7 +38,7 @@ Små tangentetiketter anpassas till skärmens pixlar. Vid trånga tangenter väl
 
 ### Autoklick vid Windows-inloggning
 
-**Mus → Autoklick… → Verkställ** sparar **Tid före klick** och **Rörelsetolerans** för skrivbordet, låsskärmen och inloggningsvyn. Frågetecknet vid respektive inställning förklarar det när pekaren vilar över ikonen. Vid ändrade inloggningsvärden använder den installerade appen den signerade hjälparen och verifierar posten `HKLM\SOFTWARE\SoftKey\AutoclickTiming`. Den gemensamma uppdateraren för över befintliga skrivbordsvärden när posten saknas. Låsskärmen och inloggningsvyn använder de skyddade värdena när de startar och när de åter blir aktiva. Om posten saknas eller är ogiltig används `logon-settings.json` med befintliga gränsvärden. Inloggningsvyn startar med Autoklick aktivt och utan upprepade klick.
+**Mus → Autoklick… → Verkställ** sparar **Tid före klick**, **Rörelsetolerans** och **Rörelsefilter** för skrivbordet, låsskärmen och inloggningsvyn. Frågetecknet vid respektive inställning förklarar det när pekaren vilar över ikonen. Vid ändrade inloggningsvärden använder den installerade appen den signerade hjälparen och verifierar posten `HKLM\SOFTWARE\SoftKey\AutoclickTiming`. Den gemensamma uppdateraren för över befintliga skrivbordsvärden när posten saknas. Låsskärmen och inloggningsvyn använder de skyddade värdena när de startar och när de åter blir aktiva. Äldre poster utan filterval använder **Standard**. Om posten saknas eller är ogiltig används `logon-settings.json` med befintliga gränsvärden. Inloggningsvyn startar med Autoklick aktivt och utan upprepade klick.
 
 ### Dragkeys storlek vid Windows-inloggning
 

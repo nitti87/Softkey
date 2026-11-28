@@ -11,7 +11,6 @@ sealed class DwellTracker
     const int RearmDelayMs = 120;
     const int MaxRearmSampleGapMs = 200;
     const int RecentTravelWindowMs = 200;
-    const int RecentTravelTolerancePx = 6;
     int anchorX, anchorY;
     double since;
     DwellTarget target;
@@ -20,6 +19,7 @@ sealed class DwellTracker
     (int X, int Y)? lastMotionPoint;
     readonly Queue<(int X, int Y, double Time)> recentMotion = new();
     AxisTravel horizontalTravel, verticalTravel;
+    DwellMotionFilter motionFilter;
     (int X, int Y)? clickPoint;
     DwellTarget clickedTarget;
     object clickedControl;
@@ -29,6 +29,20 @@ sealed class DwellTracker
     bool initialized, repeating;
 
     public int VisitVersion { get; private set; }
+
+    public DwellMotionFilter MotionFilter
+    {
+        get => motionFilter;
+        set
+        {
+            if (motionFilter == value) return;
+            motionFilter = value;
+            lastMotionPoint = null;
+            recentMotion.Clear();
+            horizontalTravel = verticalTravel = default;
+            Reset();
+        }
+    }
 
     public void Reset()
     {
@@ -45,7 +59,7 @@ sealed class DwellTracker
     // Sample movement even when control identification is still running on a worker.
     public bool ObserveMovement(int x, int y, int jitterPx, double now)
     {
-        bool moving = ObserveTravel(x, y, now);
+        bool moving = motionFilter != DwellMotionFilter.Off && ObserveTravel(x, y, now);
         if (clickPoint is { } origin) ObserveClickDeparture(x, y, origin, jitterPx, now);
         // The aiming area can be wide; a click still needs a stationary visit within it.
         if (initialized && (moving || MovedBeyond(x, y, anchorX, anchorY, jitterPx))) Reset();
@@ -64,31 +78,35 @@ sealed class DwellTracker
         if (point.X == x && point.Y == y) return false;
 
         while (recentMotion.TryPeek(out var oldest) && now - oldest.Time > RecentTravelWindowMs) recentMotion.Dequeue();
-        bool travelled = MovedBeyond(x, y, point.X, point.Y, RecentTravelTolerancePx);
-        foreach (var sample in recentMotion)
+        int recentTolerance = motionFilter == DwellMotionFilter.Gentle ? 10 : 6;
+        bool travelled = MovedBeyond(x, y, point.X, point.Y, recentTolerance);
+        if (!travelled)
         {
-            if (!MovedBeyond(x, y, sample.X, sample.Y, RecentTravelTolerancePx)) continue;
-            travelled = true;
-            break;
+            foreach (var sample in recentMotion)
+            {
+                if (!MovedBeyond(x, y, sample.X, sample.Y, recentTolerance)) continue;
+                travelled = true;
+                break;
+            }
         }
         recentMotion.Enqueue((x, y, now));
 
         // Slow movement in one direction can be meaningful before it leaves the recent movement area.
-        bool horizontal = horizontalTravel.Observe((long)x - point.X, now);
-        bool vertical = verticalTravel.Observe((long)y - point.Y, now);
+        int directionalDistance = motionFilter == DwellMotionFilter.Gentle ? 6 : 4;
+        bool horizontal = horizontalTravel.Observe((long)x - point.X, now, directionalDistance);
+        bool vertical = verticalTravel.Observe((long)y - point.Y, now, directionalDistance);
         return travelled || horizontal || vertical;
     }
 
     struct AxisTravel
     {
         const int MinSamples = 3;
-        const int MinDistancePx = 4;
         const int MaxMotionGapMs = 180;
         int direction, samples;
         long distance;
         double lastMove;
 
-        public bool Observe(long delta, double now)
+        public bool Observe(long delta, double now, int minDistancePx)
         {
             if (delta == 0) return false;
             int nextDirection = Math.Sign(delta);
@@ -100,8 +118,8 @@ sealed class DwellTracker
             }
             lastMove = now;
             samples = Math.Min(samples + 1, MinSamples);
-            distance = Math.Min(distance + Math.Abs(delta), MinDistancePx);
-            return samples >= MinSamples && distance >= MinDistancePx;
+            distance = Math.Min(distance + Math.Abs(delta), minDistancePx);
+            return samples >= MinSamples && distance >= minDistancePx;
         }
     }
 

@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 
+enum DwellMotionFilter { Standard, Gentle, Off }
+
 // Inställningar som sparas mellan starterna (settings.json i %AppData%\SoftKey).
 // Ny inställning = lägg till en rad här.
 class Settings
@@ -14,6 +16,7 @@ class Settings
     public int DwellMs { get; set; } = 800;      // tid pekaren ska vara stilla innan klick
     public int JitterPx { get; set; } = 10;      // Jitter Box: hur många pixlar pekaren får röra sig från startpunkten
     public bool Repeat { get; set; } = false;    // klicka om och om igen var DwellMs
+    public DwellMotionFilter MotionFilter { get; set; }
     public int ClickMode { get; set; } = 0;      // används inte just nu (reserverad för DragKey)
     public bool AlwaysOnTop { get; set; } = true;
     public bool RightDragEnabled { get; set; }
@@ -41,6 +44,7 @@ class Settings
     {
         DwellMs = Math.Clamp(DwellMs, MinDwellMs, MaxDwellMs);
         JitterPx = Math.Clamp(JitterPx, MinJitterPx, MaxJitterPx);
+        if (!Enum.IsDefined(MotionFilter)) MotionFilter = DwellMotionFilter.Standard;
         HorizontalKeyGap = Math.Clamp(HorizontalKeyGap, MinKeyGap, MaxKeyGap);
         VerticalKeyGap = Math.Clamp(VerticalKeyGap, MinKeyGap, MaxKeyGap);
         KeyFontSizePercent = Math.Clamp(KeyFontSizePercent, MinKeyFontSizePercent, MaxKeyFontSizePercent);

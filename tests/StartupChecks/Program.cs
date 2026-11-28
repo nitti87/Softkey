@@ -377,6 +377,21 @@ static class StartupChecks
         int[] tremor = [0, 2, -1, 1, -2];
         for (int now = 0; now < 750; now += 40) Sample(tremor[now / 40 % tremor.Length], 0, now);
         Check(Sample(1, 0, 750), "small reversible pointer movement still allows a click without extending the selected time");
+
+        tracker = new DwellTracker { MotionFilter = DwellMotionFilter.Gentle };
+        clicked = false;
+        for (int now = 0; now <= 1600; now += 40) clicked |= Sample(sweep[now / 40 % sweep.Length], 0, now);
+        Check(clicked, "the gentle filter tolerates wider reversible movement");
+        tracker = new DwellTracker { MotionFilter = DwellMotionFilter.Gentle };
+        clicked = false;
+        for (int now = 0; now <= 2400; now += 40) clicked |= Sample(0, now / 120, now);
+        Check(!clicked, "the gentle filter still restarts the dwell during uninterrupted steering");
+
+        tracker.MotionFilter = DwellMotionFilter.Off;
+        Check(!Sample(0, 0, 2600) && Sample(15, 0, 3350),
+            "switching off the motion filter starts a fresh dwell and allows movement within the aiming tolerance");
+        Check(!Sample(125, 0, 3400) && !Sample(125, 0, 4149) && Sample(125, 0, 4150),
+            "the aiming tolerance still restarts the dwell with the filter off");
     }
 
     static void ResponsiveWordFeedback()
@@ -511,13 +526,17 @@ static class StartupChecks
             && KeyboardLayoutSettings.Decode(new byte[] { 0, 13 }) == null
             && KeyboardLayoutSettings.Decode(new byte[] { 3, 7, 126 }) == null && config.Read() == new StartupChoices(false, false),
             "the helper stores spacing and legend size atomically, and reads legacy spacing at 100 percent");
-        var timing = new AutoclickTimingSettings(750, 35);
+        var timing = new AutoclickTimingSettings(750, 35, DwellMotionFilter.Gentle);
         request = JsonSerializer.Deserialize<StartupRequest>(JsonSerializer.Serialize(new StartupRequest { AutoclickTiming = timing }));
         request.AutoclickTiming.Value.WriteInstalled(store);
         var timingValue = store.Read(StartupHive.Machine, @"SOFTWARE\SoftKey", "AutoclickTiming");
-        Check(timingValue?.Kind == RegistryValueKind.Binary && AutoclickTimingSettings.Decode(timingValue.Value) == timing
+        var signInTiming = new Settings();
+        AutoclickTimingSettings.Decode(timingValue?.Value)?.ApplyTo(signInTiming);
+        Check(timingValue?.Kind == RegistryValueKind.Binary && AutoclickTimingSettings.From(signInTiming) == timing
+            && AutoclickTimingSettings.Decode(new byte[] { 238, 2, 35 }) == new AutoclickTimingSettings(750, 35)
             && AutoclickTimingSettings.Decode(new byte[] { 0, 0, 35 }) == null
             && AutoclickTimingSettings.Decode(new byte[] { 238, 2, 101 }) == null
+            && AutoclickTimingSettings.Decode(new byte[] { 238, 2, 35, 255 }) == null
             && store.Read(StartupHive.Machine, @"SOFTWARE\SoftKey", "KeyboardLayout") == sharedValue
             && config.Read() == new StartupChoices(false, false),
             "the signed helper request carries only validated timing values and leaves layout and startup choices intact");
@@ -1620,7 +1639,7 @@ static class StartupChecks
     {
         string folder = Path.Combine(Path.GetTempPath(), "SoftKey-dwell-pause-check-" + Guid.NewGuid().ToString("N"));
         var storage = new JsonFileStorage(folder);
-        storage.Save("settings.json", new Settings { AutoClick = true, AlwaysOnTop = false });
+        storage.Save("settings.json", new Settings { AutoClick = true, AlwaysOnTop = false, MotionFilter = DwellMotionFilter.Gentle });
         var keyboard = new KeyboardWindow(storage);
         keyboard.EnablePreviewClose();
         try
@@ -1634,6 +1653,8 @@ static class StartupChecks
             Call(keyboard, "PerformDwell", DwellTarget.External);
             Call(keyboard, "ToggleAutoClick");
             var settings = Field<Settings>(keyboard, "cfg");
+            Check(Field<DwellTracker>(keyboard, "dwellTracker").MotionFilter == DwellMotionFilter.Gentle,
+                "the main Autoclick tracker loads the saved motion filter");
             Check(!settings.AutoClick && !storage.Load("settings.json", new Settings()).AutoClick
                 && mouse.HeldDragButton.HasValue && clicks == 0 && Field<DispatcherTimer>(keyboard, "dwellTimer").IsEnabled,
                 "pausing prevents dwell clicks and persists even when Windows has not yet released the drag");
@@ -3819,6 +3840,17 @@ static class StartupChecks
             Render(mouse, Path.Combine(output, "dialog-autoclick-complete.png"));
             Check(!mouse.UpdateDwellPreview(new Native.POINT { X = area.Left, Y = area.Top }, 1700) && arc.Data.IsEmpty() && !checkmark.IsVisible,
                 "leaving the preview clears the trial");
+            var gentle = Field<RadioButton>(mouse, "gentleMotion");
+            gentle.IsChecked = true;
+            Check(mouseApply.IsEnabled && cfg.MotionFilter == DwellMotionFilter.Standard,
+                "editing just the motion filter enables Apply while the live profile keeps its saved filter");
+            var insideTolerance = new Native.POINT { X = sample.X + 8, Y = sample.Y };
+            Check(mouse.UpdateDwellPreview(sample, 1800) && mouse.UpdateDwellPreview(insideTolerance, 2600) && checkmark.IsVisible,
+                "the preview accepts a small shift in Gentle mode");
+            Field<RadioButton>(mouse, "standardMotion").IsChecked = true;
+            Check(!mouseApply.IsEnabled && mouse.UpdateDwellPreview(sample, 2700)
+                && mouse.UpdateDwellPreview(insideTolerance, 3500) && arc.Data.IsEmpty(),
+                "returning to Standard restarts the preview on the same shift");
             var dwell = Field<TextBox>(mouse, "dwell");
             dwell.Text = "0800";
             Check(!mouseApply.IsEnabled, "equivalent numeric formatting is not a new Autoclick value");
@@ -3831,12 +3863,14 @@ static class StartupChecks
                 "invalid numbers leave both field errors in the open autoclick dialog");
             dwell.Text = "650";
             Field<TextBox>(mouse, "jitter").Text = "15";
+            gentle.IsChecked = true;
             Check(!(bool)Call(mouse, "Apply") && changes == 1 && cfg.DwellMs == 800 && cfg.JitterPx == 20
-                && Field<TextBlock>(mouse, "saveError").IsVisible,
+                && cfg.MotionFilter == DwellMotionFilter.Standard && gentle.IsChecked == true && Field<TextBlock>(mouse, "saveError").IsVisible,
                 "a failed save leaves the previous dwell settings active and the new values available for retry");
             writable = true;
-            Check((bool)Call(mouse, "Apply") && changes == 2 && cfg.DwellMs == 650 && cfg.JitterPx == 15 && !mouseApply.IsEnabled,
-                "retrying a valid autoclick change saves and activates both values");
+            Check((bool)Call(mouse, "Apply") && changes == 2 && cfg.DwellMs == 650 && cfg.JitterPx == 15
+                && cfg.MotionFilter == DwellMotionFilter.Gentle && !mouseApply.IsEnabled,
+                "retrying a valid autoclick change saves the new timing, tolerance and filter");
         }
         finally { mouse.Close(); }
 
@@ -3858,10 +3892,11 @@ static class StartupChecks
             bool BesideField(Border icon, TextBox field) => icon.IsVisible && ToolTipService.GetIsEnabled(icon)
                 && icon.TranslatePoint(new Point(icon.ActualWidth, 0), sharedMouse).X <= field.TranslatePoint(default, sharedMouse).X
                 && AutomationProperties.GetHelpText(field).Contains(signInHelp);
-            Check(helpIcons.Length == 2 && BesideField(helpIcons[0], delayInput) && BesideField(helpIcons[1], toleranceInput)
+            Check(helpIcons.Length == 3 && BesideField(helpIcons[0], delayInput) && BesideField(helpIcons[1], toleranceInput)
+                && helpIcons[2].IsVisible && helpIcons[2] == Field<Border>(sharedMouse, "motionFilterSignInHelp")
                 && Math.Abs(helpIcons[0].TranslatePoint(default, sharedMouse).X - helpIcons[1].TranslatePoint(default, sharedMouse).X) < 1
                 && Descendants<TextBlock>(sharedMouse).All(block => !block.Text.Contains("Windows-inloggning")),
-                "both aligned autoclick help icons have hover tips and accessible field descriptions");
+                "the three autoclick help icons have hover tips and the numeric fields have accessible descriptions");
             Render(sharedMouse, Path.Combine(output, "dialog-autoclick-signin-help.png"));
             var helpTip = (ToolTip)helpIcons[0].ToolTip;
             try
@@ -3876,10 +3911,13 @@ static class StartupChecks
             finally { helpTip.IsOpen = false; }
             Field<TextBox>(sharedMouse, "dwell").Text = "750";
             Field<TextBox>(sharedMouse, "jitter").Text = "35";
+            var off = Field<RadioButton>(sharedMouse, "noMotionFilter");
+            off.IsChecked = true;
+            var expectedTiming = new AutoclickTimingSettings(750, 35, DwellMotionFilter.Off);
             var applyTiming = Field<Button>(sharedMouse, "apply");
             applyTiming.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(requestedTiming.Single() == new AutoclickTimingSettings(750, 35) && !applyTiming.IsEnabled,
-                "applying autoclick forwards both values together and waits for Windows confirmation");
+            Check(requestedTiming.Single() == expectedTiming && !applyTiming.IsEnabled && !off.IsEnabled,
+                "applying autoclick forwards the filter and timing together and waits for Windows confirmation");
             pendingTiming.SetException(new InvalidOperationException("Ändringen avbröts i Windows."));
             Pump();
             Check(sharedMouse.IsVisible && applyTiming.IsEnabled && Field<TextBlock>(sharedMouse, "saveError").IsVisible,
@@ -3888,7 +3926,7 @@ static class StartupChecks
             applyTiming.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             pendingTiming.SetResult();
             Pump();
-            Check(!sharedMouse.IsVisible && requestedTiming.SequenceEqual(new[] { new AutoclickTimingSettings(750, 35), new(750, 35) }),
+            Check(!sharedMouse.IsVisible && requestedTiming.SequenceEqual(new[] { expectedTiming, expectedTiming }),
                 "retrying forwards the same timing and closes the autoclick dialog on success");
         }
         finally { if (sharedMouse.IsVisible) sharedMouse.Close(); }

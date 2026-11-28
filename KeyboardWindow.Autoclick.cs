@@ -79,6 +79,7 @@ partial class KeyboardWindow
 
     void ApplyAutoclickSettings()
     {
+        dwellTracker.MotionFilter = cfg.MotionFilter;
         if (desktopSessionSuspended) { dwellTimer.Stop(); return; }
         dwellTracker.Reset();
         CancelMouseAction();
