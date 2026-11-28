@@ -100,6 +100,17 @@ function Initialize-AutoclickTiming {
             [byte[]]$timing = @(($delay -band 255), ($delay -shr 8), $tolerance)
             $filter = $settings.MotionFilter
             if (($filter -is [int] -or $filter -is [long]) -and $filter -in 1, 2) { $timing += [byte]$filter }
+            if (($filter -is [int] -or $filter -is [long]) -and $filter -eq 3) {
+                $distance = $settings.CustomMotion.RecentDistancePx
+                $period = $settings.CustomMotion.RecentPeriodMs
+                $directional = $settings.CustomMotion.DirectionalDistancePx
+                $gap = $settings.CustomMotion.DirectionalGapMs
+                $nonIntegers = @(@($distance, $period, $directional, $gap) | Where-Object { $_ -isnot [int] -and $_ -isnot [long] })
+                if ($nonIntegers.Count -eq 0 -and $distance -ge 2 -and $distance -le 40 -and $directional -ge 2 -and $directional -le 40 -and
+                    $period -ge 80 -and $period -le 500 -and $gap -ge 80 -and $gap -le 500) {
+                    $timing += [byte[]]@(3, $distance, ($period -band 255), ($period -shr 8), $directional, ($gap -band 255), ($gap -shr 8))
+                }
+            }
             $key.SetValue('AutoclickTiming', $timing, [Microsoft.Win32.RegistryValueKind]::Binary)
             return
         }

@@ -93,7 +93,7 @@ partial class KeyboardWindow
         if (AutoclickTimingSettings.ReadInstalled() is { } timing && timing != AutoclickTimingSettings.From(cfg))
         {
             timing.ApplyTo(cfg);
-            dwellTracker.MotionFilter = cfg.MotionFilter;
+            dwellTracker.SetMotionFilter(cfg.MotionFilter, cfg.CustomMotion);
             SuppressCurrentDwell();
         }
     }

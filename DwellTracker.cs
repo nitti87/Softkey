@@ -10,7 +10,6 @@ sealed class DwellTracker
     const int SameTargetRearmDistancePx = 12;
     const int RearmDelayMs = 120;
     const int MaxRearmSampleGapMs = 200;
-    const int RecentTravelWindowMs = 200;
     int anchorX, anchorY;
     double since;
     DwellTarget target;
@@ -19,7 +18,7 @@ sealed class DwellTracker
     (int X, int Y)? lastMotionPoint;
     readonly Queue<(int X, int Y, double Time)> recentMotion = new();
     AxisTravel horizontalTravel, verticalTravel;
-    DwellMotionFilter motionFilter;
+    DwellMotionTuning motion = DwellMotionTuning.Standard;
     (int X, int Y)? clickPoint;
     DwellTarget clickedTarget;
     object clickedControl;
@@ -30,18 +29,23 @@ sealed class DwellTracker
 
     public int VisitVersion { get; private set; }
 
-    public DwellMotionFilter MotionFilter
+    public DwellMotionFilter MotionFilter { get; private set; }
+
+    public void SetMotionFilter(DwellMotionFilter filter, DwellMotionTuning? custom = null)
     {
-        get => motionFilter;
-        set
+        var tuning = filter switch
         {
-            if (motionFilter == value) return;
-            motionFilter = value;
-            lastMotionPoint = null;
-            recentMotion.Clear();
-            horizontalTravel = verticalTravel = default;
-            Reset();
-        }
+            DwellMotionFilter.Gentle => DwellMotionTuning.Gentle,
+            DwellMotionFilter.Custom when custom is { IsValid: true } => custom.Value,
+            _ => DwellMotionTuning.Standard
+        };
+        if (MotionFilter == filter && motion == tuning) return;
+        MotionFilter = filter;
+        motion = tuning;
+        lastMotionPoint = null;
+        recentMotion.Clear();
+        horizontalTravel = verticalTravel = default;
+        Reset();
     }
 
     public void Reset()
@@ -59,7 +63,7 @@ sealed class DwellTracker
     // Sample movement even when control identification is still running on a worker.
     public bool ObserveMovement(int x, int y, int jitterPx, double now)
     {
-        bool moving = motionFilter != DwellMotionFilter.Off && ObserveTravel(x, y, now);
+        bool moving = MotionFilter != DwellMotionFilter.Off && ObserveTravel(x, y, now);
         if (clickPoint is { } origin) ObserveClickDeparture(x, y, origin, jitterPx, now);
         // The aiming area can be wide; a click still needs a stationary visit within it.
         if (initialized && (moving || MovedBeyond(x, y, anchorX, anchorY, jitterPx))) Reset();
@@ -77,8 +81,8 @@ sealed class DwellTracker
         }
         if (point.X == x && point.Y == y) return false;
 
-        while (recentMotion.TryPeek(out var oldest) && now - oldest.Time > RecentTravelWindowMs) recentMotion.Dequeue();
-        int recentTolerance = motionFilter == DwellMotionFilter.Gentle ? 10 : 6;
+        while (recentMotion.TryPeek(out var oldest) && now - oldest.Time > motion.RecentPeriodMs) recentMotion.Dequeue();
+        int recentTolerance = motion.RecentDistancePx;
         bool travelled = MovedBeyond(x, y, point.X, point.Y, recentTolerance);
         if (!travelled)
         {
@@ -92,25 +96,23 @@ sealed class DwellTracker
         recentMotion.Enqueue((x, y, now));
 
         // Slow movement in one direction can be meaningful before it leaves the recent movement area.
-        int directionalDistance = motionFilter == DwellMotionFilter.Gentle ? 6 : 4;
-        bool horizontal = horizontalTravel.Observe((long)x - point.X, now, directionalDistance);
-        bool vertical = verticalTravel.Observe((long)y - point.Y, now, directionalDistance);
+        bool horizontal = horizontalTravel.Observe((long)x - point.X, now, motion.DirectionalDistancePx, motion.DirectionalGapMs);
+        bool vertical = verticalTravel.Observe((long)y - point.Y, now, motion.DirectionalDistancePx, motion.DirectionalGapMs);
         return travelled || horizontal || vertical;
     }
 
     struct AxisTravel
     {
         const int MinSamples = 3;
-        const int MaxMotionGapMs = 180;
         int direction, samples;
         long distance;
         double lastMove;
 
-        public bool Observe(long delta, double now, int minDistancePx)
+        public bool Observe(long delta, double now, int minDistancePx, int maxGapMs)
         {
             if (delta == 0) return false;
             int nextDirection = Math.Sign(delta);
-            if (direction != nextDirection || now - lastMove > MaxMotionGapMs)
+            if (direction != nextDirection || now - lastMove > maxGapMs)
             {
                 direction = nextDirection;
                 samples = 0;

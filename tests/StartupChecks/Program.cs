@@ -378,20 +378,41 @@ static class StartupChecks
         for (int now = 0; now < 750; now += 40) Sample(tremor[now / 40 % tremor.Length], 0, now);
         Check(Sample(1, 0, 750), "small reversible pointer movement still allows a click without extending the selected time");
 
-        tracker = new DwellTracker { MotionFilter = DwellMotionFilter.Gentle };
+        tracker = new DwellTracker();
+        tracker.SetMotionFilter(DwellMotionFilter.Gentle);
         clicked = false;
         for (int now = 0; now <= 1600; now += 40) clicked |= Sample(sweep[now / 40 % sweep.Length], 0, now);
         Check(clicked, "the gentle filter tolerates wider reversible movement");
-        tracker = new DwellTracker { MotionFilter = DwellMotionFilter.Gentle };
+        tracker = new DwellTracker();
+        tracker.SetMotionFilter(DwellMotionFilter.Gentle);
         clicked = false;
         for (int now = 0; now <= 2400; now += 40) clicked |= Sample(0, now / 120, now);
         Check(!clicked, "the gentle filter still restarts the dwell during uninterrupted steering");
 
-        tracker.MotionFilter = DwellMotionFilter.Off;
+        tracker.SetMotionFilter(DwellMotionFilter.Off);
         Check(!Sample(0, 0, 2600) && Sample(15, 0, 3350),
             "switching off the motion filter starts a fresh dwell and allows movement within the aiming tolerance");
         Check(!Sample(125, 0, 3400) && !Sample(125, 0, 4149) && Sample(125, 0, 4150),
             "the aiming tolerance still restarts the dwell with the filter off");
+
+        bool CustomClick(DwellMotionTuning tuning, Func<int, int> position, int stepMs)
+        {
+            tracker = new DwellTracker();
+            tracker.SetMotionFilter(DwellMotionFilter.Custom, tuning);
+            for (int now = 0; now <= 900; now += stepMs)
+                if (Sample(position(now), 0, now)) return true;
+            return false;
+        }
+        var custom = new DwellMotionTuning(4, 180, 4, 180);
+        int[] reversible = [0, 3, 6, 3];
+        int Sweep(int time) => reversible[time / 50 % reversible.Length];
+        Check(!CustomClick(custom, Sweep, 50) && CustomClick(custom with { RecentDistancePx = 7 }, Sweep, 50)
+            && CustomClick(custom with { RecentPeriodMs = 80 }, Sweep, 50),
+            "the custom quick movement distance and sampling period independently control a dwell");
+        int Drift(int time) => time / 120;
+        Check(!CustomClick(custom, Drift, 120) && CustomClick(custom with { DirectionalDistancePx = 10 }, Drift, 120)
+            && CustomClick(custom with { DirectionalGapMs = 80 }, Drift, 120),
+            "the custom distance and gap independently control cancellation during directional drift");
     }
 
     static void ResponsiveWordFeedback()
@@ -540,6 +561,17 @@ static class StartupChecks
             && store.Read(StartupHive.Machine, @"SOFTWARE\SoftKey", "KeyboardLayout") == sharedValue
             && config.Read() == new StartupChoices(false, false),
             "the signed helper request carries only validated timing values and leaves layout and startup choices intact");
+        var customizedTiming = new AutoclickTimingSettings(750, 35, DwellMotionFilter.Custom, new(9, 310, 7, 270));
+        request = JsonSerializer.Deserialize<StartupRequest>(JsonSerializer.Serialize(new StartupRequest { AutoclickTiming = customizedTiming }));
+        request.AutoclickTiming.Value.WriteInstalled(store);
+        var customBytes = (byte[])store.Read(StartupHive.Machine, @"SOFTWARE\SoftKey", "AutoclickTiming").Value;
+        AutoclickTimingSettings.Decode(customBytes)?.ApplyTo(signInTiming);
+        Check(AutoclickTimingSettings.From(signInTiming) == customizedTiming
+            && AutoclickTimingSettings.Decode(customBytes[..4]) == null
+            && AutoclickTimingSettings.Decode(new byte[] { 238, 2, 35, 3, 9, 0, 0, 7, 14, 1 }) == null,
+            "the signed helper round trips valid custom settings and rejects missing or invalid values");
+        timing.WriteInstalled(store);
+        timingValue = store.Read(StartupHive.Machine, @"SOFTWARE\SoftKey", "AutoclickTiming");
         foreach (bool small in new[] { true, false })
         {
             request = JsonSerializer.Deserialize<StartupRequest>(JsonSerializer.Serialize(new StartupRequest { SmallDragKeyIcons = small }));
@@ -3871,6 +3903,39 @@ static class StartupChecks
             Check((bool)Call(mouse, "Apply") && changes == 2 && cfg.DwellMs == 650 && cfg.JitterPx == 15
                 && cfg.MotionFilter == DwellMotionFilter.Gentle && !mouseApply.IsEnabled,
                 "retrying a valid autoclick change saves the new timing, tolerance and filter");
+
+            var advanced = Field<StackPanel>(mouse, "advancedMotion");
+            var choice = Field<RadioButton>(mouse, "customMotion");
+            Check(!advanced.IsVisible, "autoclick starts with advanced values folded away for a preset");
+            choice.IsChecked = true;
+            Pump();
+            Check(advanced.IsVisible && mouseApply.IsEnabled && cfg.MotionFilter == DwellMotionFilter.Gentle,
+                "selecting the custom filter expands the controls without changing the live filter");
+            var recent = Field<TextBox>(mouse, "recentDistance");
+            recent.Text = "1";
+            Check(!(bool)Call(mouse, "Apply") && changes == 2 && Field<TextBlock>(mouse, "motionError").IsVisible,
+                "a custom motion value outside its allowed interval is reported without saving");
+            recent.Text = "9";
+            Field<TextBox>(mouse, "recentPeriod").Text = "310";
+            Field<TextBox>(mouse, "directionalDistance").Text = "7";
+            Field<TextBox>(mouse, "directionalGap").Text = "270";
+            var tuning = new DwellMotionTuning(9, 310, 7, 270);
+            var motionScroll = Descendants<ScrollViewer>(mouse).First();
+            motionScroll.ScrollToEnd();
+            Pump();
+            Render(mouse, Path.Combine(output, "dialog-autoclick-advanced.png"));
+            point = preview.PointToScreen(new Point(preview.ActualWidth / 2, preview.ActualHeight / 2));
+            sample = new Native.POINT { X = (int)point.X, Y = (int)point.Y };
+            insideTolerance = new Native.POINT { X = sample.X + 8, Y = sample.Y };
+            Check(mouse.UpdateDwellPreview(sample, 4000) && mouse.UpdateDwellPreview(insideTolerance, 4650) && checkmark.IsVisible,
+                "the pinned preview uses draft motion settings after scrolling the advanced controls");
+            Check((bool)Call(mouse, "Apply") && cfg.CustomMotion == tuning && !mouseApply.IsEnabled,
+                "custom motion values save together and clear the Apply button");
+            gentle.IsChecked = true;
+            Check((bool)Call(mouse, "Apply") && cfg.MotionFilter == DwellMotionFilter.Gentle && cfg.CustomMotion == tuning,
+                "saving a preset keeps the last saved custom values");
+            choice.IsChecked = true;
+            Check(recent.Text == "9", "reselecting the custom filter restores the draft values");
         }
         finally { mouse.Close(); }
 

@@ -1,7 +1,20 @@
 using System;
 using System.IO;
 
-enum DwellMotionFilter { Standard, Gentle, Off }
+enum DwellMotionFilter { Standard = 0, Gentle = 1, Off = 2, Custom = 3 }
+
+readonly record struct DwellMotionTuning(int RecentDistancePx, int RecentPeriodMs, int DirectionalDistancePx, int DirectionalGapMs)
+{
+    public const int MinDistancePx = 2, MaxDistancePx = 40;
+    public const int MinPeriodMs = 80, MaxPeriodMs = 500;
+    public static readonly DwellMotionTuning Standard = new(6, 200, 4, 180);
+    public static readonly DwellMotionTuning Gentle = new(10, 200, 6, 180);
+
+    internal bool IsValid => RecentDistancePx is >= MinDistancePx and <= MaxDistancePx
+        && DirectionalDistancePx is >= MinDistancePx and <= MaxDistancePx
+        && RecentPeriodMs is >= MinPeriodMs and <= MaxPeriodMs
+        && DirectionalGapMs is >= MinPeriodMs and <= MaxPeriodMs;
+}
 
 // Inställningar som sparas mellan starterna (settings.json i %AppData%\SoftKey).
 // Ny inställning = lägg till en rad här.
@@ -17,6 +30,7 @@ class Settings
     public int JitterPx { get; set; } = 10;      // Jitter Box: hur många pixlar pekaren får röra sig från startpunkten
     public bool Repeat { get; set; } = false;    // klicka om och om igen var DwellMs
     public DwellMotionFilter MotionFilter { get; set; }
+    public DwellMotionTuning? CustomMotion { get; set; }
     public int ClickMode { get; set; } = 0;      // används inte just nu (reserverad för DragKey)
     public bool AlwaysOnTop { get; set; } = true;
     public bool RightDragEnabled { get; set; }
@@ -44,7 +58,9 @@ class Settings
     {
         DwellMs = Math.Clamp(DwellMs, MinDwellMs, MaxDwellMs);
         JitterPx = Math.Clamp(JitterPx, MinJitterPx, MaxJitterPx);
-        if (!Enum.IsDefined(MotionFilter)) MotionFilter = DwellMotionFilter.Standard;
+        if (CustomMotion is { IsValid: false }) CustomMotion = null;
+        if (!Enum.IsDefined(MotionFilter) || (MotionFilter == DwellMotionFilter.Custom && !CustomMotion.HasValue))
+            MotionFilter = DwellMotionFilter.Standard;
         HorizontalKeyGap = Math.Clamp(HorizontalKeyGap, MinKeyGap, MaxKeyGap);
         VerticalKeyGap = Math.Clamp(VerticalKeyGap, MinKeyGap, MaxKeyGap);
         KeyFontSizePercent = Math.Clamp(KeyFontSizePercent, MinKeyFontSizePercent, MaxKeyFontSizePercent);
