@@ -3872,17 +3872,43 @@ static class StartupChecks
             Render(mouse, Path.Combine(output, "dialog-autoclick-complete.png"));
             Check(!mouse.UpdateDwellPreview(new Native.POINT { X = area.Left, Y = area.Top }, 1700) && arc.Data.IsEmpty() && !checkmark.IsVisible,
                 "leaving the preview clears the trial");
-            var gentle = Field<RadioButton>(mouse, "gentleMotion");
-            gentle.IsChecked = true;
+            var mouseTabs = Field<TabControl>(mouse, "tabs");
+            var generalTab = (TabItem)mouseTabs.Items[0];
+            var motionTab = (TabItem)mouseTabs.Items[1];
+            Border MouseTabMark(TabItem tab) => (Border)tab.Template.FindName("SelectionMark", tab);
+            Check(mouseTabs.SelectedIndex == 0 && Equals(generalTab.Header, "Grundval") && Equals(motionTab.Header, "Rörelsefilter")
+                && Math.Abs(generalTab.ActualWidth - motionTab.ActualWidth) <= 1
+                && MouseTabMark(generalTab).IsVisible && !MouseTabMark(motionTab).IsVisible,
+                "autoclick opens on Grundval with SoftKey's shared tab strip and a dedicated Rörelsefilter tab");
+            var enableMotion = Field<SoftKeyCheckBox>(mouse, "enableMotionFilter");
+            var advanced = Field<StackPanel>(mouse, "advancedMotion");
+            var recent = Field<TextBox>(mouse, "recentDistance");
+            var periodField = Field<TextBox>(mouse, "recentPeriod");
+            var directionalField = Field<TextBox>(mouse, "directionalDistance");
+            var gapField = Field<TextBox>(mouse, "directionalGap");
+            Check(!advanced.IsVisible && Descendants<RadioButton>(mouse).Count() == 0,
+                "autoclick has no Standard or Mjuk radio presets and keeps Rörelsefilter on its own tab");
+            mouseTabs.SelectedIndex = 1;
+            FinishTabTransition();
+            Check(enableMotion.IsVisible && enableMotion.IsChecked == true && advanced.IsVisible
+                && recent.Text == "6" && periodField.Text == "200" && directionalField.Text == "4" && gapField.Text == "180",
+                "opening the Rörelsefilter tab shows the custom values directly without an extra preset step");
+            recent.Text = "10";
+            directionalField.Text = "6";
             Check(mouseApply.IsEnabled && cfg.MotionFilter == DwellMotionFilter.Standard,
-                "editing just the motion filter enables Apply while the live profile keeps its saved filter");
+                "editing the motion filter values enables Apply while the live profile keeps its saved filter");
+            point = preview.PointToScreen(new Point(preview.ActualWidth / 2, preview.ActualHeight / 2));
+            sample = new Native.POINT { X = (int)point.X, Y = (int)point.Y };
             var insideTolerance = new Native.POINT { X = sample.X + 8, Y = sample.Y };
             Check(mouse.UpdateDwellPreview(sample, 1800) && mouse.UpdateDwellPreview(insideTolerance, 2600) && checkmark.IsVisible,
-                "the preview accepts a small shift in Gentle mode");
-            Field<RadioButton>(mouse, "standardMotion").IsChecked = true;
-            Check(!mouseApply.IsEnabled && mouse.UpdateDwellPreview(sample, 2700)
-                && mouse.UpdateDwellPreview(insideTolerance, 3500) && arc.Data.IsEmpty(),
-                "returning to Standard restarts the preview on the same shift");
+                "the pinned preview accepts a small shift when the custom threshold is raised");
+            Field<Button>(mouse, "resetMotion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!mouseApply.IsEnabled && recent.Text == "6" && directionalField.Text == "4"
+                && mouse.UpdateDwellPreview(sample, 2700) && mouse.UpdateDwellPreview(insideTolerance, 3500) && arc.Data.IsEmpty(),
+                "resetting restores the baseline values and restarts the preview on the same shift");
+
+            mouseTabs.SelectedIndex = 0;
+            FinishTabTransition();
             var dwell = Field<TextBox>(mouse, "dwell");
             dwell.Text = "0800";
             Check(!mouseApply.IsEnabled, "equivalent numeric formatting is not a new Autoclick value");
@@ -3895,47 +3921,36 @@ static class StartupChecks
                 "invalid numbers leave both field errors in the open autoclick dialog");
             dwell.Text = "650";
             Field<TextBox>(mouse, "jitter").Text = "15";
-            gentle.IsChecked = true;
-            Check(!(bool)Call(mouse, "Apply") && changes == 1 && cfg.DwellMs == 800 && cfg.JitterPx == 20
-                && cfg.MotionFilter == DwellMotionFilter.Standard && gentle.IsChecked == true && Field<TextBlock>(mouse, "saveError").IsVisible,
-                "a failed save leaves the previous dwell settings active and the new values available for retry");
-            writable = true;
-            Check((bool)Call(mouse, "Apply") && changes == 2 && cfg.DwellMs == 650 && cfg.JitterPx == 15
-                && cfg.MotionFilter == DwellMotionFilter.Gentle && !mouseApply.IsEnabled,
-                "retrying a valid autoclick change saves the new timing, tolerance and filter");
-
-            var advanced = Field<StackPanel>(mouse, "advancedMotion");
-            var choice = Field<RadioButton>(mouse, "customMotion");
-            Check(!advanced.IsVisible, "autoclick starts with advanced values folded away for a preset");
-            choice.IsChecked = true;
-            Pump();
-            Check(advanced.IsVisible && mouseApply.IsEnabled && cfg.MotionFilter == DwellMotionFilter.Gentle,
-                "selecting the custom filter expands the controls without changing the live filter");
-            var recent = Field<TextBox>(mouse, "recentDistance");
+            mouseTabs.SelectedIndex = 1;
+            FinishTabTransition();
             recent.Text = "1";
-            Check(!(bool)Call(mouse, "Apply") && changes == 2 && Field<TextBlock>(mouse, "motionError").IsVisible,
+            Check(!(bool)Call(mouse, "Apply") && changes == 0 && Field<TextBlock>(mouse, "motionError").IsVisible,
                 "a custom motion value outside its allowed interval is reported without saving");
             recent.Text = "9";
-            Field<TextBox>(mouse, "recentPeriod").Text = "310";
-            Field<TextBox>(mouse, "directionalDistance").Text = "7";
-            Field<TextBox>(mouse, "directionalGap").Text = "270";
+            periodField.Text = "310";
+            directionalField.Text = "7";
+            gapField.Text = "270";
             var tuning = new DwellMotionTuning(9, 310, 7, 270);
-            var motionScroll = Descendants<ScrollViewer>(mouse).First();
-            motionScroll.ScrollToEnd();
-            Pump();
             Render(mouse, Path.Combine(output, "dialog-autoclick-advanced.png"));
+            Check(!(bool)Call(mouse, "Apply") && changes == 1 && cfg.DwellMs == 800 && cfg.JitterPx == 20
+                && cfg.MotionFilter == DwellMotionFilter.Standard && recent.Text == "9" && Field<TextBlock>(mouse, "saveError").IsVisible,
+                "a failed save leaves the previous dwell settings active and the new values available for retry");
+            writable = true;
             point = preview.PointToScreen(new Point(preview.ActualWidth / 2, preview.ActualHeight / 2));
             sample = new Native.POINT { X = (int)point.X, Y = (int)point.Y };
             insideTolerance = new Native.POINT { X = sample.X + 8, Y = sample.Y };
             Check(mouse.UpdateDwellPreview(sample, 4000) && mouse.UpdateDwellPreview(insideTolerance, 4650) && checkmark.IsVisible,
-                "the pinned preview uses draft motion settings after scrolling the advanced controls");
-            Check((bool)Call(mouse, "Apply") && cfg.CustomMotion == tuning && !mouseApply.IsEnabled,
-                "custom motion values save together and clear the Apply button");
-            gentle.IsChecked = true;
-            Check((bool)Call(mouse, "Apply") && cfg.MotionFilter == DwellMotionFilter.Gentle && cfg.CustomMotion == tuning,
-                "saving a preset keeps the last saved custom values");
-            choice.IsChecked = true;
-            Check(recent.Text == "9", "reselecting the custom filter restores the draft values");
+                "the pinned preview uses the custom motion settings directly");
+            Check((bool)Call(mouse, "Apply") && changes == 2 && cfg.DwellMs == 650 && cfg.JitterPx == 15
+                && cfg.MotionFilter == DwellMotionFilter.Custom && cfg.CustomMotion == tuning && !mouseApply.IsEnabled,
+                "retrying a valid autoclick change saves the new timing, tolerance and custom motion values");
+            enableMotion.IsChecked = false;
+            Check(!advanced.IsVisible && (bool)Call(mouse, "Apply") && cfg.MotionFilter == DwellMotionFilter.Off && cfg.CustomMotion == tuning,
+                "turning off the motion filter folds the fields and keeps the last saved custom values");
+            enableMotion.IsChecked = true;
+            Check(advanced.IsVisible && recent.Text == "9" && (bool)Call(mouse, "Apply")
+                && cfg.MotionFilter == DwellMotionFilter.Custom && !mouseApply.IsEnabled,
+                "turning the motion filter back on restores the saved custom values");
         }
         finally { mouse.Close(); }
 
@@ -3958,7 +3973,7 @@ static class StartupChecks
                 && icon.TranslatePoint(new Point(icon.ActualWidth, 0), sharedMouse).X <= field.TranslatePoint(default, sharedMouse).X
                 && AutomationProperties.GetHelpText(field).Contains(signInHelp);
             Check(helpIcons.Length == 3 && BesideField(helpIcons[0], delayInput) && BesideField(helpIcons[1], toleranceInput)
-                && helpIcons[2].IsVisible && helpIcons[2] == Field<Border>(sharedMouse, "motionFilterSignInHelp")
+                && helpIcons[2] == Field<Border>(sharedMouse, "motionFilterSignInHelp")
                 && Math.Abs(helpIcons[0].TranslatePoint(default, sharedMouse).X - helpIcons[1].TranslatePoint(default, sharedMouse).X) < 1
                 && Descendants<TextBlock>(sharedMouse).All(block => !block.Text.Contains("Windows-inloggning")),
                 "the three autoclick help icons have hover tips and the numeric fields have accessible descriptions");
@@ -3976,12 +3991,15 @@ static class StartupChecks
             finally { helpTip.IsOpen = false; }
             Field<TextBox>(sharedMouse, "dwell").Text = "750";
             Field<TextBox>(sharedMouse, "jitter").Text = "35";
-            var off = Field<RadioButton>(sharedMouse, "noMotionFilter");
-            off.IsChecked = true;
+            Field<TabControl>(sharedMouse, "tabs").SelectedIndex = 1;
+            FinishTabTransition();
+            var sharedMotionToggle = Field<SoftKeyCheckBox>(sharedMouse, "enableMotionFilter");
+            Check(helpIcons[2].IsVisible, "the motion-filter sign-in help icon is visible on the Rörelsefilter tab");
+            sharedMotionToggle.IsChecked = false;
             var expectedTiming = new AutoclickTimingSettings(750, 35, DwellMotionFilter.Off);
             var applyTiming = Field<Button>(sharedMouse, "apply");
             applyTiming.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(requestedTiming.Single() == expectedTiming && !applyTiming.IsEnabled && !off.IsEnabled,
+            Check(requestedTiming.Single() == expectedTiming && !applyTiming.IsEnabled && !sharedMotionToggle.IsEnabled,
                 "applying autoclick forwards the filter and timing together and waits for Windows confirmation");
             pendingTiming.SetException(new InvalidOperationException("Ändringen avbröts i Windows."));
             Pump();

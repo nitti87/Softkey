@@ -19,6 +19,7 @@ class MouseSettingsWindow : Window
     const string PreviewPrompt = "Vila här";
     const string PreviewInvalid = "Justera värdena";
     const string SignInHelp = "Den här inställningen sparas också för Windows-inloggningen.";
+    const string FilterIconOutline = "M 3,4.5 H 17 L 11.8,10.6 V 16.2 L 8.2,14.6 V 10.6 Z";
     static readonly ControlTemplate HelpTipTemplate = new(typeof(ToolTip))
     {
         VisualTree = new FrameworkElementFactory(typeof(ContentPresenter))
@@ -41,8 +42,11 @@ class MouseSettingsWindow : Window
     readonly TextBox dwell = new(), jitter = new();
     readonly TextBox recentDistance = new(), recentPeriod = new(), directionalDistance = new(), directionalGap = new();
     readonly TextBlock motionError = ErrorMessage();
-    readonly StackPanel advancedMotion = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 4, 0, 0) };
+    readonly StackPanel advancedMotion = new() { Margin = new Thickness(0, 9, 0, 0) };
     readonly Border dwellSignInHelp, jitterSignInHelp, motionFilterSignInHelp;
+    readonly TabControl tabs = SoftKeyTabDesign.Headers("Grundval", "Rörelsefilter");
+    readonly SoftKeyCheckBox enableMotionFilter;
+    readonly Button resetMotion = SoftKeyButtonDesign.Action("Återställ standardvärden");
     readonly TextBlock dwellError = ErrorMessage(), jitterError = ErrorMessage(), saveError = ErrorMessage();
     readonly Border preview = new()
     {
@@ -79,15 +83,6 @@ class MouseSettingsWindow : Window
     readonly SoftKeyCheckBox repeat = SoftKeySettingsDesign.CheckOption("Upprepa klick",
         "Fortsätt klicka medan pekaren står stilla.",
         SoftKeySettingsDesign.Icon("M 3,9 A 7,7 0 0 1 15,5 L 17,7 M 17,3 V 7 H 13 M 17,11 A 7,7 0 0 1 5,15 L 3,13 M 3,17 V 13 H 7"));
-    readonly RadioButton standardMotion = MotionFilterOption("Standard", "Startar om väntetiden vid tydlig rörelse, även inom rörelsetoleransen.");
-    readonly RadioButton gentleMotion = MotionFilterOption("Mjuk", "Ger små rörelser mer svängrum. Tydlig styrning startar om väntetiden.");
-    readonly RadioButton customMotion = MotionFilterOption("Anpassat", "Finjustera när rörelser startar om väntetiden.");
-    readonly RadioButton noMotionFilter = MotionFilterOption("Av", "Stänger av filtret. Rörelsetoleransen gäller fortfarande.");
-    readonly TextBlock motionFilterDetail = new()
-    {
-        FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText, TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(0, 6, 0, 0), MinHeight = 32
-    };
     readonly Button apply = SoftKeyButtonDesign.Apply(primary: true);
     bool signInTimingPending;
     readonly Button cancel = SoftKeyButtonDesign.Action("Avbryt");
@@ -95,9 +90,7 @@ class MouseSettingsWindow : Window
     readonly Dictionary<TextBox, Rectangle> carets = new();   // vår egen markör för varje ruta
     internal bool IsPointerOverSignInHelp => dwellSignInHelp?.IsMouseOver == true || jitterSignInHelp?.IsMouseOver == true
         || motionFilterSignInHelp?.IsMouseOver == true;
-    DwellMotionFilter SelectedMotionFilter => noMotionFilter.IsChecked == true ? DwellMotionFilter.Off
-        : customMotion.IsChecked == true ? DwellMotionFilter.Custom
-        : gentleMotion.IsChecked == true ? DwellMotionFilter.Gentle : DwellMotionFilter.Standard;
+    bool IsMotionFilterEnabled => enableMotionFilter.IsChecked == true;
 
     public MouseSettingsWindow(Settings cfg, Func<bool> save, Func<AutoclickTimingSettings, Task> shareTiming = null)
     {
@@ -113,30 +106,44 @@ class MouseSettingsWindow : Window
         // Klick på något annat än en talruta avslutar "skriv i rutan"-läget.
         PreviewMouseLeftButtonDown += (_, e) => { if (e.Source is not TextBox && !IsPointerOverSignInHelp) Select(null); };
 
-        var options = new StackPanel { Children = { SoftKeySettingsDesign.Heading("Klickbeteende") } };
-        autoClick.Margin = new Thickness(0, 0, 0, 8);
-        options.Children.Add(autoClick);
-        options.Children.Add(repeat);
-        options.Children.Add(SoftKeyPopupDesign.Separator(new Thickness(1, 14, 1, 13)));
-        options.Children.Add(SoftKeySettingsDesign.Heading("Tid och rörelse"));
         if (shareTiming != null)
         {
             dwellSignInHelp = SignInHelpIcon("Tid före klick");
             jitterSignInHelp = SignInHelpIcon("Rörelsetolerans");
             motionFilterSignInHelp = SignInHelpIcon("Rörelsefilter");
         }
+
+        // Flik 1: Grundval (befintlig layout oförändrad)
+        var generalOptions = new StackPanel { Children = { SoftKeySettingsDesign.Heading("Klickbeteende") } };
+        autoClick.Margin = new Thickness(0, 0, 0, 8);
+        generalOptions.Children.Add(autoClick);
+        generalOptions.Children.Add(repeat);
+        generalOptions.Children.Add(SoftKeyPopupDesign.Separator(new Thickness(1, 14, 1, 13)));
+        generalOptions.Children.Add(SoftKeySettingsDesign.Heading("Tid och rörelse"));
         var timing = new StackPanel();
         timing.Children.Add(Row("Tid före klick", dwell, "ms  (200–5000)", dwellError, dwellSignInHelp));
         const string toleranceHelp = "Största avståndet från punkten där väntetiden började.";
         timing.Children.Add(Row("Rörelsetolerans", jitter, "px  (2–100)", jitterError, jitterSignInHelp, toleranceHelp));
-        var timingCard = new StackPanel();
-        timingCard.Children.Add(timing);
-        timingCard.Children.Add(SoftKeyPopupDesign.Separator(new Thickness(0, 9, 0, 9)));
-        timingCard.Children.Add(BuildMotionFilter());
-        options.Children.Add(SoftKeySettingsDesign.Card(timingCard));
-        saveError.Margin = new Thickness(10, 2, 10, 2);
+        generalOptions.Children.Add(SoftKeySettingsDesign.Card(timing));
+
+        // Flik 2: Rörelsefilter (direkt öppen utan Standard/Mjuk)
+        enableMotionFilter = BuildMotionToggleCard();
+        BuildAdvancedMotion();
+        var motionOptions = new StackPanel { Children = { enableMotionFilter, advancedMotion } };
+
+        var generalPage = new ScrollViewer { Content = generalOptions, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var motionPage = new ScrollViewer
+        {
+            Content = motionOptions, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Visibility = Visibility.Collapsed
+        };
+        var pages = new Grid { Margin = new Thickness(0, 12, 0, 0), Children = { generalPage, motionPage } };
+        var pageViewport = new StackPanel { ClipToBounds = true, Children = { pages } };
+        tabs.SelectedIndex = 0;
+
+        saveError.Margin = new Thickness(2, 8, 2, 0);
         AutomationProperties.SetLiveSetting(saveError, AutomationLiveSetting.Polite);
-        options.Children.Add(saveError);
+        var content = new StackPanel { Children = { tabs, pageViewport, saveError } };
 
         jitter.MaxLength = 3; dwell.MaxLength = 4;
         autoClick.Checked += (_, _) => RefreshApplyButton();
@@ -148,94 +155,106 @@ class MouseSettingsWindow : Window
         apply.Click += async (_, _) => await ApplyAndCloseAsync();
         cancel.Click += (_, _) => Close();
         Closing += (_, e) => { if (isSaving && Owner?.IsVisible == true) e.Cancel = true; };
-        var scroll = new ScrollViewer { Content = options, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, scroll, BuildFooter());
+        var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, content, BuildFooter());
         Content = SoftKeyPopupDesign.Frame("Autoklick", panel, Close, () => { if (!isSaving) DragMove(); });
-        SoftKeySettingsDesign.FitDialog(this, panel, scroll, 176, cancel, apply);
+        SoftKeyPopupDesign.ConfigureWindow(this, available =>
+        {
+            panel.Width = Math.Min(SoftKeySettingsDesign.Width, Math.Max(280, available.Width - 20));
+            double maxPageHeight = Math.Max(80, available.Height - 230);
+            generalPage.MaxHeight = motionPage.MaxHeight = maxPageHeight;
+            cancel.Width = apply.Width = Math.Min(90, (panel.Width - 44) / 2);
+        });
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
+        tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.Source != tabs) return;
+            bool showMotion = tabs.SelectedIndex == 1;
+            generalPage.Visibility = showMotion ? Visibility.Collapsed : Visibility.Visible;
+            motionPage.Visibility = showMotion ? Visibility.Visible : Visibility.Collapsed;
+            if (activeBox != null && !activeBox.IsVisible) Select(null);
+            double contentWidth = Math.Max(240, panel.Width - 32);
+            SoftKeyTabDesign.ResizePage(pageViewport, pages, contentWidth, animate: IsLoaded);
+        };
         Reload();
         Loaded += (_, _) =>
         {
-            Select(dwell);
-            dwell.SelectAll();
-            RevealAdvancedMotion();
+            if (tabs.SelectedIndex == 0)
+            {
+                Select(dwell);
+                dwell.SelectAll();
+            }
         };
     }
 
-    static RadioButton MotionFilterOption(string label, string detail)
+    SoftKeyCheckBox BuildMotionToggleCard()
     {
-        var option = SoftKeyCheckBox.RadioRow("AutoclickMotionFilter", new TextBlock
+        const string label = "Aktivera rörelsefilter";
+        const string detail = "Nollställer väntetiden vid medveten rörelse, även inom rörelsetoleransen.";
+        var titleRow = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        titleRow.Children.Add(new TextBlock
         {
-            Text = label, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap
+            Text = label, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0)
         });
-        option.Margin = new Thickness(3, 0, 3, 4);
-        option.Padding = new Thickness(7, 7, 7, 7);
-        AutomationProperties.SetName(option, label);
-        AutomationProperties.SetHelpText(option, detail);
-        return option;
-    }
-
-    StackPanel BuildMotionFilter()
-    {
-        var header = new DockPanel();
         if (motionFilterSignInHelp != null)
         {
-            DockPanel.SetDock(motionFilterSignInHelp, Dock.Right);
-            header.Children.Add(motionFilterSignInHelp);
+            motionFilterSignInHelp.Margin = new Thickness(0);
+            titleRow.Children.Add(motionFilterSignInHelp);
         }
-        header.Children.Add(SoftKeySettingsDesign.Heading("Rörelsefilter"));
-        var choices = new UniformGrid { Columns = 4, Margin = new Thickness(-3, 0, -3, 0) };
-        foreach (var option in new[] { standardMotion, gentleMotion, customMotion, noMotionFilter })
+        var text = new StackPanel
         {
-            choices.Children.Add(option);
-            option.Checked += (_, _) =>
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
             {
-                motionFilterDetail.Text = AutomationProperties.GetHelpText(option);
-                advancedMotion.Visibility = option == customMotion ? Visibility.Visible : Visibility.Collapsed;
-                if (activeBox?.IsVisible == false) Select(null);
-                saveError.Visibility = Visibility.Collapsed;
-                ReadPreviewSettings();
-                RefreshApplyButton();
-                if (IsLoaded) RevealAdvancedMotion();
-            };
-        }
-        choices.SizeChanged += (_, e) =>
-        {
-            if (e.WidthChanged) choices.Columns = e.NewSize.Width < 425 ? 2 : 4;
+                titleRow,
+                new TextBlock
+                {
+                    Text = detail, FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText,
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2.5, 0, 0)
+                }
+            }
         };
-        BuildAdvancedMotion();
-        return new StackPanel { Children = { header, choices, motionFilterDetail, advancedMotion } };
+        var icon = SoftKeySettingsDesign.Icon(FilterIconOutline);
+        DockPanel.SetDock(icon, Dock.Left);
+        var card = SoftKeyCheckBox.SettingsRow(new DockPanel { Children = { icon, text } });
+        card.MinHeight = 68;
+        card.Padding = new Thickness(13, 10, 14, 10);
+        card.Margin = new Thickness(0);
+        AutomationProperties.SetName(card, label);
+        AutomationProperties.SetHelpText(card, motionFilterSignInHelp == null ? detail : detail + " " + SignInHelp);
+        card.Checked += (_, _) => OnMotionToggleChanged();
+        card.Unchecked += (_, _) => OnMotionToggleChanged();
+        return card;
+    }
+
+    void OnMotionToggleChanged()
+    {
+        advancedMotion.Visibility = IsMotionFilterEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (activeBox != null && !activeBox.IsVisible) Select(null);
+        saveError.Visibility = motionError.Visibility = Visibility.Collapsed;
+        ReadPreviewSettings();
+        RefreshApplyButton();
     }
 
     void BuildAdvancedMotion()
     {
         advancedMotion.Children.Add(MotionGroup("Snabba rörelser",
-            "Väntetiden börjar om om pekaren rör sig längre än gränsen under mätperioden.",
+            "Väntetiden börjar om när pekaren rör sig längre än gränsen under mätperioden.",
             MotionField("Rörelsegräns", recentDistance, "px", DwellMotionTuning.MinDistancePx, DwellMotionTuning.MaxDistancePx),
             MotionField("Mätperiod", recentPeriod, "ms", DwellMotionTuning.MinPeriodMs, DwellMotionTuning.MaxPeriodMs)));
         advancedMotion.Children.Add(MotionGroup("Rörelse åt samma håll",
-            "Små rörelser åt samma håll startar om väntetiden när den riktade sträckan uppnås. En längre paus bryter följden.",
+            "Små rörelser i samma riktning startar om väntetiden när sträckan uppnås.",
             MotionField("Riktad sträcka", directionalDistance, "px", DwellMotionTuning.MinDistancePx, DwellMotionTuning.MaxDistancePx),
             MotionField("Längsta paus", directionalGap, "ms", DwellMotionTuning.MinPeriodMs, DwellMotionTuning.MaxPeriodMs)));
+        motionError.Margin = new Thickness(2, 2, 2, 4);
         advancedMotion.Children.Add(motionError);
-        var reset = SoftKeyButtonDesign.Action("Återställ värden");
-        reset.Width = 120;
-        reset.MinHeight = 36;
-        reset.HorizontalAlignment = HorizontalAlignment.Right;
-        reset.Margin = new Thickness(0, 4, 0, 0);
-        AutomationProperties.SetHelpText(reset, "Återställ de fyra rörelsevärdena till Standard.");
-        reset.Click += (_, _) => DisplayMotionValues(DwellMotionTuning.Standard);
-        advancedMotion.Children.Add(reset);
-    }
-
-    void RevealAdvancedMotion()
-    {
-        if (SelectedMotionFilter != DwellMotionFilter.Custom) return;
-        Dispatcher.InvokeAsync(() =>
-        {
-            if (advancedMotion.IsVisible && advancedMotion.Children[0] is FrameworkElement firstGroup)
-                firstGroup.BringIntoView();
-        }, System.Windows.Threading.DispatcherPriority.Loaded);
+        resetMotion.Width = 172;
+        resetMotion.Height = 32;
+        resetMotion.HorizontalAlignment = HorizontalAlignment.Right;
+        resetMotion.Margin = new Thickness(0, 2, 0, 0);
+        AutomationProperties.SetHelpText(resetMotion, "Återställ de fyra rörelsevärdena till grundvärdena.");
+        resetMotion.Click += (_, _) => DisplayMotionValues(DwellMotionTuning.Standard);
+        advancedMotion.Children.Add(resetMotion);
     }
 
     static Border MotionGroup(string title, string detail, UIElement first, UIElement second)
@@ -255,8 +274,7 @@ class MouseSettingsWindow : Window
                 fields
             }
         });
-        card.Background = SoftKeyPopupDesign.DialogSurface;
-        card.Margin = new Thickness(0, 0, 0, 8);
+        card.Margin = new Thickness(0, 0, 0, 9);
         return card;
     }
 
@@ -348,10 +366,10 @@ class MouseSettingsWindow : Window
     {
         bool validDelay = TrySettingValue(dwell, Settings.MinDwellMs, Settings.MaxDwellMs, out int delay);
         bool validTolerance = TrySettingValue(jitter, Settings.MinJitterPx, Settings.MaxJitterPx, out previewTolerance);
-        bool validMotion = TryReadMotion(out var tuning, out _);
+        bool validMotion = TryReadMotion(out var filter, out var tuning, out _);
         previewDelay = validDelay && validTolerance && validMotion ? delay : 0;
         previewTracker = new DwellTracker();
-        previewTracker.SetMotionFilter(SelectedMotionFilter, tuning);
+        previewTracker.SetMotionFilter(filter, tuning);
         ResetDwellPreview();
     }
 
@@ -631,19 +649,54 @@ class MouseSettingsWindow : Window
     static bool TrySettingValue(TextBox field, int min, int max, out int value)
         => int.TryParse(field.Text, out value) && value >= min && value <= max;
 
-    bool TryReadMotion(out DwellMotionTuning? tuning, out TextBox invalid)
+    static DwellMotionTuning EffectiveTuning(Settings s) => s.MotionFilter switch
+    {
+        DwellMotionFilter.Custom when s.CustomMotion is { IsValid: true } custom => custom,
+        DwellMotionFilter.Gentle => DwellMotionTuning.Gentle,
+        _ => s.CustomMotion is { IsValid: true } saved ? saved : DwellMotionTuning.Standard
+    };
+
+    static (DwellMotionFilter Filter, DwellMotionTuning? Custom) StoredMotionChoice(Settings s) => s.MotionFilter switch
+    {
+        DwellMotionFilter.Off => (DwellMotionFilter.Off, null),
+        DwellMotionFilter.Gentle => (DwellMotionFilter.Custom, DwellMotionTuning.Gentle),
+        DwellMotionFilter.Custom when s.CustomMotion is { IsValid: true } custom && custom != DwellMotionTuning.Standard
+            => (DwellMotionFilter.Custom, custom),
+        _ => (DwellMotionFilter.Standard, null)
+    };
+
+    bool TryReadMotion(out DwellMotionFilter filter, out DwellMotionTuning? tuning, out TextBox invalid)
     {
         tuning = null;
         invalid = null;
-        if (SelectedMotionFilter != DwellMotionFilter.Custom) return true;
+        if (!IsMotionFilterEnabled)
+        {
+            filter = DwellMotionFilter.Off;
+            return true;
+        }
         bool Distance(TextBox box, out int value) => TrySettingValue(box, DwellMotionTuning.MinDistancePx, DwellMotionTuning.MaxDistancePx, out value);
         bool Period(TextBox box, out int value) => TrySettingValue(box, DwellMotionTuning.MinPeriodMs, DwellMotionTuning.MaxPeriodMs, out value);
         if (!Distance(recentDistance, out int distance)) invalid = recentDistance;
         else if (!Period(recentPeriod, out int period)) invalid = recentPeriod;
         else if (!Distance(directionalDistance, out int directional)) invalid = directionalDistance;
         else if (!Period(directionalGap, out int gap)) invalid = directionalGap;
-        else tuning = new(distance, period, directional, gap);
-        return invalid == null;
+        else
+        {
+            var parsed = new DwellMotionTuning(distance, period, directional, gap);
+            if (parsed == DwellMotionTuning.Standard)
+            {
+                filter = DwellMotionFilter.Standard;
+                tuning = null;
+            }
+            else
+            {
+                filter = DwellMotionFilter.Custom;
+                tuning = parsed;
+            }
+            return true;
+        }
+        filter = DwellMotionFilter.Custom;
+        return false;
     }
 
     void DisplayMotionValues(DwellMotionTuning tuning)
@@ -661,15 +714,10 @@ class MouseSettingsWindow : Window
         dwell.Text = cfg.DwellMs.ToString();
         jitter.Text = cfg.JitterPx.ToString();
         repeat.IsChecked = cfg.Repeat;
-        DisplayMotionValues(cfg.CustomMotion ?? (cfg.MotionFilter == DwellMotionFilter.Gentle
-            ? DwellMotionTuning.Gentle : DwellMotionTuning.Standard));
-        (cfg.MotionFilter switch
-        {
-            DwellMotionFilter.Gentle => gentleMotion,
-            DwellMotionFilter.Custom => customMotion,
-            DwellMotionFilter.Off => noMotionFilter,
-            _ => standardMotion
-        }).IsChecked = true;
+        DisplayMotionValues(EffectiveTuning(cfg));
+        enableMotionFilter.IsChecked = cfg.MotionFilter != DwellMotionFilter.Off;
+        advancedMotion.Visibility = IsMotionFilterEnabled ? Visibility.Visible : Visibility.Collapsed;
+        ReadPreviewSettings();
         RefreshApplyButton();
     }
 
@@ -682,8 +730,8 @@ class MouseSettingsWindow : Window
     bool HasChanges() => signInTimingPending || (autoClick.IsChecked == true) != cfg.AutoClick
         || (repeat.IsChecked == true) != cfg.Repeat || !int.TryParse(dwell.Text, out int delay) || delay != cfg.DwellMs
         || !int.TryParse(jitter.Text, out int tolerance) || tolerance != cfg.JitterPx
-        || SelectedMotionFilter != cfg.MotionFilter
-        || (SelectedMotionFilter == DwellMotionFilter.Custom && (!TryReadMotion(out var tuning, out _) || tuning != cfg.CustomMotion));
+        || !TryReadMotion(out var filter, out var tuning, out _)
+        || (filter, tuning) != StoredMotionChoice(cfg);
 
     void RefreshApplyButton() => SoftKeyButtonDesign.SetApplyState(apply, HasChanges(), isSaving);
 
@@ -722,8 +770,8 @@ class MouseSettingsWindow : Window
     void SetSaving(bool saving)
     {
         isSaving = saving;
-        cancel.IsEnabled = autoClick.IsEnabled = repeat.IsEnabled = dwell.IsEnabled = jitter.IsEnabled = !saving;
-        standardMotion.IsEnabled = gentleMotion.IsEnabled = customMotion.IsEnabled = noMotionFilter.IsEnabled = advancedMotion.IsEnabled = !saving;
+        tabs.IsEnabled = cancel.IsEnabled = autoClick.IsEnabled = repeat.IsEnabled = dwell.IsEnabled = jitter.IsEnabled = !saving;
+        enableMotionFilter.IsEnabled = advancedMotion.IsEnabled = !saving;
         RefreshApplyButton();
         KeyAvailabilityChanged?.Invoke();
     }
@@ -734,12 +782,16 @@ class MouseSettingsWindow : Window
         bool validJitter = ReadValue(jitter, jitterError, Settings.MinJitterPx, Settings.MaxJitterPx, "px", out int tolerance);
         if (!validDwell || !validJitter)
         {
+            tabs.SelectedIndex = 0;
+            UpdateLayout();
             Select(validDwell ? jitter : dwell);
             activeBox.SelectAll();
             return false;
         }
-        if (!TryReadMotion(out var tuning, out var invalid))
+        if (!TryReadMotion(out var filter, out var tuning, out var invalid))
         {
+            tabs.SelectedIndex = 1;
+            UpdateLayout();
             motionError.Text = $"Ange ett värde i intervallet vid {AutomationProperties.GetName(invalid).ToLowerInvariant()}.";
             motionError.Visibility = Visibility.Visible;
             invalid.BringIntoView();
@@ -752,8 +804,9 @@ class MouseSettingsWindow : Window
         cfg.DwellMs = delay;
         cfg.JitterPx = tolerance;
         cfg.Repeat = repeat.IsChecked == true;
-        cfg.MotionFilter = SelectedMotionFilter;
-        if (tuning.HasValue) cfg.CustomMotion = tuning;
+        cfg.MotionFilter = filter;
+        if (filter == DwellMotionFilter.Custom) cfg.CustomMotion = tuning;
+        else if (filter == DwellMotionFilter.Standard) cfg.CustomMotion = null;
         if (save())
         {
             RefreshApplyButton();
