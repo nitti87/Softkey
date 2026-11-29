@@ -121,7 +121,22 @@ static class EdgeLaunch
 
     const string FlyoutKeyboardGlyph = "M 3.5,5.5 H 16.5 Q 18,5.5 18,7 V 13 Q 18,14.5 16.5,14.5 H 3.5 Q 2,14.5 2,13 V 7 Q 2,5.5 3.5,5.5 Z M 4.8,8.2 H 6.2 M 7.8,8.2 H 9.2 M 10.8,8.2 H 12.2 M 13.8,8.2 H 15.2 M 4.8,10.3 H 6.2 M 7.8,10.3 H 9.2 M 10.8,10.3 H 12.2 M 13.8,10.3 H 15.2 M 6.2,12.4 H 13.8";
 
-    internal static Border CreateFlyoutCard(out ProgressBar progress)
+    internal sealed class FlyoutVisuals
+    {
+        public Border OuterFrame;
+        public Border InnerCard;
+        public Border IconTile;
+        public System.Windows.Shapes.Path IconGlyph;
+        public StackPanel HeaderPanel;
+        public TextBlock Title;
+        public TextBlock Subtitle;
+        public ProgressBar Progress;
+    }
+
+    internal static Border CreateFlyoutCard(out ProgressBar progress) =>
+        CreateFlyoutCard(out progress, out _);
+
+    internal static Border CreateFlyoutCard(out ProgressBar progress, out FlyoutVisuals visuals)
     {
         var icon = new System.Windows.Shapes.Path
         {
@@ -137,35 +152,43 @@ static class EdgeLaunch
         };
         var iconTile = new Border
         {
-            Width = 36, Height = 36, CornerRadius = new CornerRadius(8),
+            Width = 34, Height = 34, CornerRadius = new CornerRadius(8),
             Background = SoftKeyPopupDesign.ActionSurface,
-            Margin = new Thickness(0, 0, 11, 0),
+            Margin = new Thickness(0, 0, 10, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
             Child = icon
         };
-        DockPanel.SetDock(iconTile, Dock.Left);
 
-        var text = new StackPanel
+        var title = new TextBlock
+        {
+            Text = "Starta SoftKey",
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.PrimaryText,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var subtitle = new TextBlock
+        {
+            Text = "Håll kvar pekaren ett ögonblick…",
+            FontSize = 11.5,
+            Foreground = SoftKeyPopupDesign.SecondaryText,
+            Margin = new Thickness(0, 1.5, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var textStack = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = "Starta SoftKey",
-                    FontSize = 14,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = SoftKeyPopupDesign.PrimaryText
-                },
-                new TextBlock
-                {
-                    Text = "Håll kvar pekaren ett ögonblick…",
-                    FontSize = 11.5,
-                    Foreground = SoftKeyPopupDesign.SecondaryText,
-                    Margin = new Thickness(0, 1.5, 0, 0)
-                }
-            }
+            Children = { title, subtitle }
+        };
+
+        var header = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { iconTile, textStack }
         };
 
         progress = new ProgressBar
@@ -175,33 +198,133 @@ static class EdgeLaunch
             Background = SoftKeyPopupDesign.ActionSurface,
             Template = SoftKeyPopupDesign.ProgressTemplate,
             BorderThickness = new Thickness(0),
-            Margin = new Thickness(0, 9, 0, 0)
+            VerticalAlignment = VerticalAlignment.Bottom
         };
+
+        var bodyGrid = new Grid();
+        bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        bodyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(header, 0);
+        Grid.SetRow(progress, 1);
+        bodyGrid.Children.Add(header);
+        bodyGrid.Children.Add(progress);
 
         var innerCard = new Border
         {
             Background = SoftKeyPopupDesign.CardSurface,
             BorderBrush = SoftKeyPopupDesign.CardBorder,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(12, 10, 13, 10),
-            MinWidth = 228,
-            Child = new StackPanel
-            {
-                Children =
-                {
-                    new DockPanel { Children = { iconTile, text } },
-                    progress
-                }
-            }
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(10, 8, 10, 8),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Child = bodyGrid
         };
 
-        var frame = SoftKeyPopupDesign.SurfaceFrame(new Border
+        // Ingen yttre skuggmarginal så att startbrickan får exakt samma mått som den valda aktiveringsytan.
+        var outerFrame = new Border
         {
-            Padding = new Thickness(5),
+            Background = SoftKeyPopupDesign.DialogSurface,
+            BorderBrush = SoftKeyPopupDesign.ActionBorder,
+            BorderThickness = new Thickness(1.5),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(3.5),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            SnapsToDevicePixels = true,
             Child = innerCard
-        }, SoftKeyPopupDesign.DialogSurface);
-        return frame;
+        };
+
+        visuals = new FlyoutVisuals
+        {
+            OuterFrame = outerFrame,
+            InnerCard = innerCard,
+            IconTile = iconTile,
+            IconGlyph = icon,
+            HeaderPanel = header,
+            Title = title,
+            Subtitle = subtitle,
+            Progress = progress
+        };
+        AdaptFlyoutToBounds(visuals, 260, 84);
+        return outerFrame;
+    }
+
+    internal static void AdaptFlyoutToBounds(FlyoutVisuals v, double widthDip, double heightDip)
+    {
+        bool tiny = widthDip < 64 || heightDip < 44;
+        bool compact = widthDip < 165 || heightDip < 68;
+        bool wide = widthDip >= 230 && heightDip >= 76;
+
+        v.OuterFrame.Padding = tiny ? new Thickness(1.5) : new Thickness(3);
+        v.OuterFrame.CornerRadius = new CornerRadius(tiny ? 5 : 8);
+        v.InnerCard.CornerRadius = new CornerRadius(tiny ? 3.5 : 6.5);
+        v.InnerCard.Padding = tiny ? new Thickness(3, 2, 3, 3)
+            : compact ? new Thickness(6, 5, 6, 6)
+            : new Thickness(11, 8, 12, 9);
+
+        v.Progress.Height = heightDip < 28 ? Math.Max(3, heightDip * 0.22) : tiny ? 4 : 6;
+        v.Progress.Margin = new Thickness(0, tiny ? 2 : compact ? 4 : 7, 0, 0);
+
+        if (heightDip < 24 || widthDip < 24)
+        {
+            v.HeaderPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        v.HeaderPanel.Visibility = Visibility.Visible;
+        if (tiny)
+        {
+            v.HeaderPanel.Orientation = Orientation.Vertical;
+            double tile = Math.Clamp(Math.Min(widthDip - 10, heightDip - 12), 14, 26);
+            v.IconTile.Width = v.IconTile.Height = tile;
+            v.IconTile.CornerRadius = new CornerRadius(Math.Max(4, tile * 0.24));
+            v.IconTile.Margin = new Thickness(0);
+            v.IconGlyph.Width = v.IconGlyph.Height = Math.Max(10, tile * 0.6);
+            v.Title.Parent?.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
+        }
+        else if (compact)
+        {
+            bool vertical = widthDip < 135 && heightDip >= 72;
+            v.HeaderPanel.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
+            v.IconTile.Width = v.IconTile.Height = 28;
+            v.IconTile.CornerRadius = new CornerRadius(6.5);
+            v.IconTile.Margin = vertical ? new Thickness(0, 0, 0, 4) : new Thickness(0, 0, 8, 0);
+            v.IconGlyph.Width = v.IconGlyph.Height = 16;
+            if (v.Title.Parent is UIElement textContainer)
+                textContainer.Visibility = widthDip >= 88 || vertical ? Visibility.Visible : Visibility.Collapsed;
+            v.Title.Text = widthDip < 125 ? "SoftKey" : "Starta SoftKey";
+            v.Title.FontSize = 12;
+            v.Title.HorizontalAlignment = vertical ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            v.Subtitle.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            v.HeaderPanel.Orientation = Orientation.Horizontal;
+            v.IconTile.Width = v.IconTile.Height = 34;
+            v.IconTile.CornerRadius = new CornerRadius(8);
+            v.IconTile.Margin = new Thickness(0, 0, 10, 0);
+            v.IconGlyph.Width = v.IconGlyph.Height = 20;
+            if (v.Title.Parent is UIElement textContainer) textContainer.Visibility = Visibility.Visible;
+            v.Title.Text = "Starta SoftKey";
+            v.Title.FontSize = 13.5;
+            v.Title.HorizontalAlignment = HorizontalAlignment.Left;
+            v.Subtitle.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    internal static void PositionFlyoutToZone(Window panel, FlyoutVisuals visuals, Native.RECT zone)
+    {
+        int zoneWidth = Math.Max(1, zone.Right - zone.Left);
+        int zoneHeight = Math.Max(1, zone.Bottom - zone.Top);
+        var dpi = VisualTreeHelper.GetDpi(panel);
+        double widthDip = zoneWidth / dpi.DpiScaleX;
+        double heightDip = zoneHeight / dpi.DpiScaleY;
+        AdaptFlyoutToBounds(visuals, widthDip, heightDip);
+        panel.Width = widthDip;
+        panel.Height = heightDip;
+        var handle = new WindowInteropHelper(panel).Handle;
+        if (handle != IntPtr.Zero) Native.MoveWithoutActivation(handle, zone.Left, zone.Top);
     }
 
     internal static int Run()
@@ -224,9 +347,10 @@ static class EdgeLaunch
         var panel = new Window
         {
             Title = "Starta SoftKey", Topmost = true, ShowActivated = false, ShowInTaskbar = false,
-            Content = CreateFlyoutCard(out var progress)
+            Content = CreateFlyoutCard(out var progress, out var visuals)
         };
         SoftKeyPopupDesign.ConfigureWindow(panel);
+        panel.SizeToContent = SizeToContent.Manual;
         panel.WindowStartupLocation = WindowStartupLocation.Manual;
         panel.SourceInitialized += (_, _) => Native.NoActivate(new WindowInteropHelper(panel).Handle);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -250,7 +374,8 @@ static class EdgeLaunch
                 gesture.Observe(false, now);
                 if (panel.IsVisible) panel.Hide();
             }
-            double? value = gesture.Observe(EdgeLaunchSettings.Contains(settings.Target(area), point), now);
+            var zone = settings.Target(area);
+            double? value = gesture.Observe(EdgeLaunchSettings.Contains(zone, point), now);
             if (value is null) { if (panel.IsVisible) panel.Hide(); return; }
             progress.Value = value.Value;
             if (value == 1)
@@ -261,15 +386,8 @@ static class EdgeLaunch
                 { LogonDiagnostics.Record("corner-launch-failed"); }
                 return;
             }
-            if (panel.IsVisible) return;
-            panel.Show();
-            var handle = new WindowInteropHelper(panel).Handle;
-            if (Native.GetWindowRect(handle, out var bounds))
-            {
-                var position = settings.Align(area, Math.Min(area.Right - area.Left, bounds.Right - bounds.Left),
-                    Math.Min(area.Bottom - area.Top, bounds.Bottom - bounds.Top));
-                Native.MoveWithoutActivation(handle, position.Left, position.Top);
-            }
+            if (!panel.IsVisible) panel.Show();
+            PositionFlyoutToZone(panel, visuals, zone);
         };
         timer.Start();
         try { return app.Run(); }

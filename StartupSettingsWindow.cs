@@ -147,14 +147,6 @@ class StartupSettingsWindow : Window
             option.Checked += (_, _) => RefreshState();
             option.Unchecked += (_, _) => RefreshState();
         }
-        edgeSettings.EnableToggle.Checked += (_, _) =>
-        {
-            if (cornerLaunch.IsChecked != true) cornerLaunch.IsChecked = true;
-        };
-        edgeSettings.EnableToggle.Unchecked += (_, _) =>
-        {
-            if (cornerLaunch.IsChecked == true) cornerLaunch.IsChecked = false;
-        };
         edgeSettings.Changed += RefreshApplyButton;
         RefreshState();
     }
@@ -266,7 +258,12 @@ class StartupSettingsWindow : Window
     void RefreshState()
     {
         bool edgeAvailable = cornerLaunch.IsChecked == true;
-        edgeSettings.SetEnabledChecked(edgeAvailable);
+        if (!edgeAvailable && tabs.SelectedIndex != 0) tabs.SelectedIndex = 0;
+        if (tabs.Items.Count > 1 && tabs.Items[1] is TabItem edgeTab)
+        {
+            edgeTab.IsEnabled = edgeAvailable;
+            edgeTab.Opacity = edgeAvailable ? 1.0 : 0.45;
+        }
         int activeCount = (login.IsChecked == true ? 1 : 0)
             + (automatic.IsChecked == true ? 1 : 0)
             + (afterUnlock.IsChecked == true ? 1 : 0)
@@ -379,7 +376,7 @@ class StartupSettingsWindow : Window
     void ShowCornerLaunch(EdgeLaunchConfiguration configuration)
     {
         savedCornerLaunch = configuration;
-        edgeSettings.Load(configuration.Settings, configuration.Enabled);
+        edgeSettings.Load(configuration.Settings);
         cornerLaunch.IsChecked = configuration.Enabled;
         RefreshState();
     }

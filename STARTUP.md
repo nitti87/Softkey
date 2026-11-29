@@ -2,7 +2,7 @@
 
 ## Start från skärmkant eller hörn
 
-I **Arkiv → Startup…** har dialogen två fasta flikar: **Startval** och **Kantstart**. Kantstart kan aktiveras både från **Startval** (**Starta från en skärmkant eller ett hörn**) och direkt högst upp i fliken **Kantstart** (**Aktivera kantstart**). I **Kantstart** visas en interaktiv skärmmodell med aktuell aktiveringsyta, startbrickans placering och exakta pixelmått på huvudskärmen. Välj bland fyra kanter och fyra hörn på enradsbrickor (eller direkt i skärmbilden), och justera storleken mellan 1 och 20 procent av arbetsytans kortsida via skjutregeln eller snabblägena (**Smal 3 %**, **Standard 6 %**, **Bred 12 %**, **Stor 18 %**). Vid kantstart ligger ytan mitt på kanten. För tidigare installationer utan sparad placering används övre högra hörnet och 6 procent. Spara ändringarna med **Verkställ** eller **OK**.
+I **Arkiv → Startup…** aktiveras funktionen på ett enda ställe under **Startval → Starta från en skärmkant eller ett hörn**. När valet är aktiverat kan fliken **Kantstart** öppnas för att välja placering på en ren skärmmodell (fyra kanter och fyra hörn via enradsbrickor eller direkt i skärmbilden) och justera storleken mellan 1 och 20 procent av arbetsytans kortsida via skjutregeln eller snabblägena (**Smal 3 %**, **Standard 6 %**, **Bred 12 %**, **Stor 18 %**). Startbrickan som visas vid skärmkanten har samma bredd och höjd som den valda aktiveringsytan. Spara ändringarna med **Verkställ** eller **OK**.
 
 Med tangentbordet stängt börjar nedräkningen när pekaren förs in i aktiveringsytan. Håll kvar någonstans i ytan i två sekunder för att starta SoftKey. Nedräkningen avbryts om du lämnar ytan, datorn låses eller skrivbordet blir inaktivt.
 

@@ -11,7 +11,6 @@ using System.Windows.Shapes;
 
 sealed class EdgeLaunchSettingsPage : StackPanel
 {
-    const string CornerLaunchGlyph = "M 10.5,5 H 4.5 Q 3,5 3,6.5 V 13.5 Q 3,15 4.5,15 H 15.5 Q 17,15 17,13.5 V 10.5 M 1.8,17.2 H 18.2 M 17.1,5.5 A 2.3,2.3 0 1 1 12.5,5.5 A 2.3,2.3 0 1 1 17.1,5.5 M 14.8,2.1 V 3.2 M 14.8,7.8 V 8.9 M 11.4,5.5 H 12.5 M 17.1,5.5 H 18.2";
     const string MiniMonitorGlyph = "M 2.5,3.5 H 13.5 Q 14.5,3.5 14.5,4.5 V 10.5 Q 14.5,11.5 13.5,11.5 H 2.5 Q 1.5,11.5 1.5,10.5 V 4.5 Q 1.5,3.5 2.5,3.5 Z M 8,11.5 V 13.8 M 5.2,13.8 H 10.8";
 
     static readonly (EdgeLaunchPosition Position, string Label, string Glyph)[] Placements =
@@ -39,68 +38,53 @@ sealed class EdgeLaunchSettingsPage : StackPanel
     static readonly Brush ScreenSurfaceBrush = FrozenBrush(0xF5, 0xF3, 0xEE);
     static readonly Brush TaskbarSurfaceBrush = FrozenBrush(0xE4, 0xE1, 0xD9);
     static readonly Brush GuideTickBrush = FrozenBrush(0xA7, 0xA2, 0x98);
-    static readonly Brush ActiveZoneFillBrush = FrozenArgb(0xCC, 0xD6, 0xE3, 0xEE);
+    static readonly Brush BrickFillBrush = FrozenArgb(0xE6, 0xD6, 0xE3, 0xEE);
     static readonly ControlTemplate ChipRadioTemplate = CreateChipRadioTemplate();
 
     readonly Dictionary<EdgeLaunchPosition, RadioButton> positions = new();
     readonly Dictionary<int, Button> presetButtons = new();
     readonly Dictionary<EdgeLaunchPosition, Border> screenHitZones = new();
-    readonly SoftKeyCheckBox enableToggle;
-    readonly Border statusBadge;
-    readonly TextBlock statusBadgeText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
-    readonly StackPanel configurationBody = new();
     readonly Slider areaSize = new();
     readonly TextBlock sizeBadgeText = new()
     {
         FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText
     };
-    readonly Grid monitorStage = new() { Height = 138 };
-    readonly Border monitorBezel;
+    readonly TextBlock previewSize = new()
+    {
+        FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = SoftKeyPopupDesign.SecondaryText
+    };
+    readonly Grid monitorStage = new() { Height = 142 };
     readonly Canvas simulator = new() { Background = ScreenSurfaceBrush, ClipToBounds = true };
     readonly Border taskbarStrip = new() { Background = TaskbarSurfaceBrush, IsHitTestVisible = false };
     readonly Canvas guideTicks = new() { IsHitTestVisible = false };
-    readonly Border target = new()
+    readonly Border targetProgressBar = new()
     {
-        Background = ActiveZoneFillBrush,
-        BorderBrush = SoftKeyPopupDesign.Accent,
-        BorderThickness = new Thickness(1.5),
-        CornerRadius = new CornerRadius(3),
-        IsHitTestVisible = false
+        Height = 2.5,
+        CornerRadius = new CornerRadius(1.25),
+        Background = SoftKeyPopupDesign.Accent,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(2, 0, 2, 1.5),
+        Visibility = Visibility.Collapsed
     };
-    readonly Border startPanel;
-    readonly Border previewPill;
-    readonly TextBlock previewSize = new()
-    {
-        FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = SoftKeyPopupDesign.PrimaryText,
-        TextAlignment = TextAlignment.Center
-    };
+    readonly Border target;
 
     EdgeLaunchPosition position = EdgeLaunchSettings.Default.Position;
     bool updatingControls;
 
     internal event Action Changed;
-    internal SoftKeyCheckBox EnableToggle => enableToggle;
     internal EdgeLaunchSettings Settings => new(position, (int)Math.Round(areaSize.Value));
 
     internal EdgeLaunchSettingsPage()
     {
-        statusBadge = CreatePill(statusBadgeText, new Thickness(0));
-        enableToggle = BuildEnableToggleCard(statusBadge);
-        enableToggle.Margin = new Thickness(0, 0, 0, 12);
-        Children.Add(enableToggle);
-
-        startPanel = BuildMiniStartBadge();
-        previewPill = new Border
+        target = new Border
         {
-            Background = SoftKeyPopupDesign.CardSurface,
-            BorderBrush = SoftKeyPopupDesign.CardBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(11),
-            Padding = new Thickness(10, 2.5, 10, 3),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
+            Background = BrickFillBrush,
+            BorderBrush = SoftKeyPopupDesign.Accent,
+            BorderThickness = new Thickness(1.5),
+            CornerRadius = new CornerRadius(2.5),
             IsHitTestVisible = false,
-            Child = previewSize
+            Child = targetProgressBar
         };
 
         simulator.Children.Add(taskbarStrip);
@@ -123,13 +107,8 @@ sealed class EdgeLaunchSettingsPage : StackPanel
             simulator.Children.Add(hitZone);
         }
         simulator.Children.Add(target);
-        simulator.Children.Add(startPanel);
 
-        var screenFrame = new Grid
-        {
-            Children = { simulator, previewPill }
-        };
-        monitorBezel = new Border
+        var monitorBezel = new Border
         {
             Background = BezelBrush,
             CornerRadius = new CornerRadius(7),
@@ -139,7 +118,7 @@ sealed class EdgeLaunchSettingsPage : StackPanel
             {
                 CornerRadius = new CornerRadius(3.5),
                 ClipToBounds = true,
-                Child = screenFrame
+                Child = simulator
             }
         };
         var standNeck = new Border
@@ -184,6 +163,19 @@ sealed class EdgeLaunchSettingsPage : StackPanel
             grid.Columns = !narrow ? 3 : e.NewSize.Width >= 230 ? 2 : 1;
         };
 
+        var placementHeader = new DockPanel { Margin = new Thickness(2, 0, 0, 8) };
+        var placementSummaryPill = CreatePill(previewSize, new Thickness(8, 0, 0, 0));
+        DockPanel.SetDock(placementSummaryPill, Dock.Right);
+        placementHeader.Children.Add(placementSummaryPill);
+        placementHeader.Children.Add(new TextBlock
+        {
+            Text = "Placering på huvudskärmen",
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
         var placementCard = new Border
         {
             Background = SoftKeyPopupDesign.CardSurface,
@@ -204,27 +196,16 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         };
 
         var sizeCard = BuildSizeCard();
-        configurationBody.Children.Add(SoftKeySettingsDesign.Heading("Placering på huvudskärmen"));
-        configurationBody.Children.Add(placementCard);
-        configurationBody.Children.Add(SoftKeySettingsDesign.Heading("Aktiveringsytans storlek"));
-        configurationBody.Children.Add(sizeCard);
-        Children.Add(configurationBody);
+        Children.Add(placementHeader);
+        Children.Add(placementCard);
+        Children.Add(SoftKeySettingsDesign.Heading("Aktiveringsytans storlek"));
+        Children.Add(sizeCard);
 
         updatingControls = true;
         positions[position].IsChecked = true;
         areaSize.Value = EdgeLaunchSettings.Default.SizePercent;
         updatingControls = false;
 
-        enableToggle.Checked += (_, _) =>
-        {
-            RefreshEnabledVisuals();
-            if (!updatingControls) Changed?.Invoke();
-        };
-        enableToggle.Unchecked += (_, _) =>
-        {
-            RefreshEnabledVisuals();
-            if (!updatingControls) Changed?.Invoke();
-        };
         areaSize.ValueChanged += (_, _) =>
         {
             RefreshPreview();
@@ -233,11 +214,10 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         };
 
         RefreshPresetSelection();
-        RefreshEnabledVisuals();
         RefreshPreview();
     }
 
-    internal void Load(EdgeLaunchSettings settings, bool? enabled = null)
+    internal void Load(EdgeLaunchSettings settings)
     {
         updatingControls = true;
         try
@@ -246,39 +226,13 @@ sealed class EdgeLaunchSettingsPage : StackPanel
             position = settings.Position;
             positions[settings.Position].IsChecked = true;
             areaSize.Value = settings.SizePercent;
-            if (enabled.HasValue) enableToggle.IsChecked = enabled.Value;
         }
         finally
         {
             updatingControls = false;
         }
         RefreshPresetSelection();
-        RefreshEnabledVisuals();
         RefreshPreview();
-    }
-
-    internal void SetEnabledChecked(bool enabled)
-    {
-        if ((enableToggle.IsChecked == true) == enabled)
-        {
-            RefreshEnabledVisuals();
-            return;
-        }
-        updatingControls = true;
-        try { enableToggle.IsChecked = enabled; }
-        finally { updatingControls = false; }
-        RefreshEnabledVisuals();
-    }
-
-    void RefreshEnabledVisuals()
-    {
-        bool active = enableToggle.IsChecked == true;
-        string label = PositionLabel(position);
-        statusBadgeText.Text = active ? $"Aktiv · {label}" : "Avstängd";
-        statusBadge.Background = active ? SoftKeyPopupDesign.DialogFooter : SoftKeyPopupDesign.DialogSurface;
-        statusBadgeText.Foreground = active ? SoftKeyPopupDesign.PrimaryText : SoftKeyPopupDesign.SecondaryText;
-        configurationBody.IsEnabled = active;
-        configurationBody.Opacity = active ? 1.0 : 0.56;
     }
 
     void RefreshPresetSelection()
@@ -304,16 +258,14 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         var zone = settings.Target(area);
         int zoneWidth = Math.Max(1, zone.Right - zone.Left);
         int zoneHeight = Math.Max(1, zone.Bottom - zone.Top);
-        int shortEdgeDepth = Math.Min(zoneWidth, zoneHeight);
         string label = PositionLabel(settings.Position);
 
-        previewSize.Text = $"{label} · {zoneWidth} × {zoneHeight} px · 2 sek vila";
-        sizeBadgeText.Text = $"{settings.SizePercent} % · {shortEdgeDepth} px";
+        previewSize.Text = $"{label} · {zoneWidth} × {zoneHeight} px";
+        sizeBadgeText.Text = $"{settings.SizePercent} % · {zoneWidth} × {zoneHeight} px";
         AutomationProperties.SetName(simulator, previewSize.Text);
-        RefreshEnabledVisuals();
 
         double stageWidth = monitorStage.ActualWidth > 0 ? monitorStage.ActualWidth : 400;
-        double maxScreenHeight = 114;
+        double maxScreenHeight = 118;
         double maxScreenWidth = Math.Max(180, stageWidth - 24);
         double areaWidth = Math.Max(1, area.Right - area.Left);
         double areaHeight = Math.Max(1, area.Bottom - area.Top);
@@ -332,34 +284,18 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         DrawGuideTicks(screenWidth, screenHeight);
         PlaceHitZones(screenWidth, screenHeight);
 
-        double targetLeft = (zone.Left - area.Left) * scale;
-        double targetTop = (zone.Top - area.Top) * scale;
-        double targetW = Math.Max(14, zoneWidth * scale);
-        double targetH = Math.Max(10, zoneHeight * scale);
-        if (targetLeft + targetW > screenWidth) targetLeft = Math.Max(0, screenWidth - targetW);
-        if (targetTop + targetH > screenHeight) targetTop = Math.Max(0, screenHeight - targetH);
-        Canvas.SetLeft(target, targetLeft);
-        Canvas.SetTop(target, targetTop);
-        target.Width = targetW;
-        target.Height = targetH;
-
-        startPanel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        double badgeW = Math.Min(screenWidth - 6, Math.Max(68, startPanel.DesiredSize.Width));
-        double badgeH = Math.Min(screenHeight - 6, Math.Max(20, startPanel.DesiredSize.Height));
-        double badgeLeft = settings.Position switch
-        {
-            EdgeLaunchPosition.TopLeft or EdgeLaunchPosition.Left or EdgeLaunchPosition.BottomLeft => 4,
-            EdgeLaunchPosition.TopRight or EdgeLaunchPosition.Right or EdgeLaunchPosition.BottomRight => screenWidth - badgeW - 4,
-            _ => (screenWidth - badgeW) / 2
-        };
-        double badgeTop = settings.Position switch
-        {
-            EdgeLaunchPosition.TopLeft or EdgeLaunchPosition.Top or EdgeLaunchPosition.TopRight => 4,
-            EdgeLaunchPosition.BottomLeft or EdgeLaunchPosition.Bottom or EdgeLaunchPosition.BottomRight => screenHeight - badgeH - 6,
-            _ => (screenHeight - badgeH) / 2
-        };
-        Canvas.SetLeft(startPanel, badgeLeft);
-        Canvas.SetTop(startPanel, badgeTop);
+        // Startbrickan i skärmmodellen har exakt samma skalenliga mått som aktiveringsytan.
+        double brickW = Math.Max(3, zoneWidth * scale);
+        double brickH = Math.Max(3, zoneHeight * scale);
+        double brickLeft = (zone.Left - area.Left) * scale;
+        double brickTop = (zone.Top - area.Top) * scale;
+        if (brickLeft + brickW > screenWidth) brickLeft = Math.Max(0, screenWidth - brickW);
+        if (brickTop + brickH > screenHeight) brickTop = Math.Max(0, screenHeight - brickH);
+        Canvas.SetLeft(target, brickLeft);
+        Canvas.SetTop(target, brickTop);
+        target.Width = brickW;
+        target.Height = brickH;
+        targetProgressBar.Visibility = brickW >= 14 && brickH >= 9 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void DrawGuideTicks(double width, double height)
@@ -424,7 +360,6 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         areaSize.IsMoveToPointEnabled = true;
         areaSize.Height = 34;
 
-        // Reuse shared slider visual template via SliderRow, then replace its top header with our custom px-enriched header.
         var sliderBlock = (StackPanel)SoftKeySettingsDesign.SliderRow("Storlek vid skärmkanten", areaSize,
             EdgeLaunchSettings.Default.SizePercent, EdgeLaunchSettings.MinSize, EdgeLaunchSettings.MaxSize, 1, "%");
         var rail = sliderBlock.Children[1];
@@ -457,94 +392,14 @@ sealed class EdgeLaunchSettingsPage : StackPanel
             presetGrid.Children.Add(preset);
         }
 
-        var caption = new TextBlock
-        {
-            Text = "Större yta är lättare att träffa med HeadMouse. Mindre yta undviker krock med fönsterknappar.",
-            FontSize = 11.5,
-            Foreground = SoftKeyPopupDesign.SecondaryText,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 8, 0, 0)
-        };
-
         return new Border
         {
             Background = SoftKeyPopupDesign.CardSurface,
             BorderBrush = SoftKeyPopupDesign.CardBorder,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(SoftKeyPopupDesign.CardCornerRadius),
-            Padding = new Thickness(13, 11, 13, 11),
-            Child = new StackPanel { Children = { header, rail, presetGrid, caption } }
-        };
-    }
-
-    static SoftKeyCheckBox BuildEnableToggleCard(Border badge)
-    {
-        const string label = "Aktivera kantstart";
-        const string detail = "Vila pekaren i den valda ytan i två sekunder när SoftKey är stängt.";
-        var titleRow = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        titleRow.Children.Add(new TextBlock
-        {
-            Text = label, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
-        });
-        titleRow.Children.Add(badge);
-
-        var text = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                titleRow,
-                new TextBlock
-                {
-                    Text = detail, FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText,
-                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2.5, 0, 0)
-                }
-            }
-        };
-        var icon = SoftKeySettingsDesign.Icon(CornerLaunchGlyph);
-        DockPanel.SetDock(icon, Dock.Left);
-        var card = SoftKeyCheckBox.SettingsRow(new DockPanel { Children = { icon, text } });
-        card.MinHeight = 68;
-        card.Padding = new Thickness(13, 10, 14, 10);
-        card.Focusable = false;
-        AutomationProperties.SetName(card, label);
-        AutomationProperties.SetHelpText(card, detail);
-        return card;
-    }
-
-    static Border BuildMiniStartBadge()
-    {
-        var bar = new Border
-        {
-            Height = 3, CornerRadius = new CornerRadius(1.5), Background = SoftKeyPopupDesign.ActionSurface,
-            Margin = new Thickness(0, 2.5, 0, 0),
-            Child = new Border
-            {
-                Width = 34, HorizontalAlignment = HorizontalAlignment.Left,
-                CornerRadius = new CornerRadius(1.5), Background = SoftKeyPopupDesign.Accent
-            }
-        };
-        return new Border
-        {
-            Background = SoftKeyPopupDesign.CardSurface,
-            BorderBrush = SoftKeyPopupDesign.ActionBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(6, 2, 6, 3),
-            IsHitTestVisible = false,
-            Child = new StackPanel
-            {
-                Children =
-                {
-                    new TextBlock
-                    {
-                        Text = "Starta SoftKey", FontSize = 9, FontWeight = FontWeights.SemiBold,
-                        Foreground = SoftKeyPopupDesign.PrimaryText
-                    },
-                    bar
-                }
-            }
+            Padding = new Thickness(13, 11, 13, 12),
+            Child = new StackPanel { Children = { header, rail, presetGrid } }
         };
     }
 
