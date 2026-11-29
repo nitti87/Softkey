@@ -102,8 +102,7 @@ class StartupSettingsWindow : Window
             Children = { overviewCard, heading, login, automatic, afterUnlock, recoveryHeading, cornerLaunch, infoStrip }
         };
         tabs.SelectedIndex = 0;
-        tabs.Visibility = Visibility.Collapsed;
-        tabs.Margin = new Thickness(0, 0, 0, 10);
+        tabs.Margin = new Thickness(0, 0, 0, 12);
         edgeSettings.Visibility = Visibility.Collapsed;
         var pages = new Grid { Children = { options, edgeSettings } };
         var viewport = new StackPanel { ClipToBounds = true, Children = { pages } };
@@ -115,7 +114,7 @@ class StartupSettingsWindow : Window
         var actions = SoftKeyButtonDesign.Row(cancel, apply, ok);
         var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, content, actions);
         Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!busy) DragMove(); });
-        SoftKeySettingsDesign.FitDialog(this, panel, scroll, 180, cancel, apply, ok);
+        SoftKeySettingsDesign.FitDialog(this, panel, scroll, 185, cancel, apply, ok);
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
         tabs.SelectionChanged += (_, e) =>
         {
@@ -140,13 +139,22 @@ class StartupSettingsWindow : Window
         catch (Exception ex)
         {
             ShowError(ex.Message);
-            ok.IsEnabled = apply.IsEnabled = login.IsEnabled = automatic.IsEnabled = afterUnlock.IsEnabled = cornerLaunch.IsEnabled = false;
+            ok.IsEnabled = apply.IsEnabled = login.IsEnabled = automatic.IsEnabled
+                = afterUnlock.IsEnabled = cornerLaunch.IsEnabled = edgeSettings.IsEnabled = false;
         }
         foreach (var option in new[] { login, automatic, afterUnlock, cornerLaunch })
         {
             option.Checked += (_, _) => RefreshState();
             option.Unchecked += (_, _) => RefreshState();
         }
+        edgeSettings.EnableToggle.Checked += (_, _) =>
+        {
+            if (cornerLaunch.IsChecked != true) cornerLaunch.IsChecked = true;
+        };
+        edgeSettings.EnableToggle.Unchecked += (_, _) =>
+        {
+            if (cornerLaunch.IsChecked == true) cornerLaunch.IsChecked = false;
+        };
         edgeSettings.Changed += RefreshApplyButton;
         RefreshState();
     }
@@ -258,12 +266,11 @@ class StartupSettingsWindow : Window
     void RefreshState()
     {
         bool edgeAvailable = cornerLaunch.IsChecked == true;
-        if (!edgeAvailable && tabs.SelectedIndex != 0) tabs.SelectedIndex = 0;
-        tabs.Visibility = edgeAvailable ? Visibility.Visible : Visibility.Collapsed;
+        edgeSettings.SetEnabledChecked(edgeAvailable);
         int activeCount = (login.IsChecked == true ? 1 : 0)
             + (automatic.IsChecked == true ? 1 : 0)
             + (afterUnlock.IsChecked == true ? 1 : 0)
-            + (cornerLaunch.IsChecked == true ? 1 : 0);
+            + (edgeAvailable ? 1 : 0);
         activeCountText.Text = activeCount switch
         {
             0 => "Ingen aktiv",
@@ -372,7 +379,7 @@ class StartupSettingsWindow : Window
     void ShowCornerLaunch(EdgeLaunchConfiguration configuration)
     {
         savedCornerLaunch = configuration;
-        edgeSettings.Load(configuration.Settings);
+        edgeSettings.Load(configuration.Settings, configuration.Enabled);
         cornerLaunch.IsChecked = configuration.Enabled;
         RefreshState();
     }

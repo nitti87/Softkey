@@ -7,6 +7,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -118,6 +119,91 @@ static class EdgeLaunch
         catch { signal.Dispose(); throw; }
     }
 
+    const string FlyoutKeyboardGlyph = "M 3.5,5.5 H 16.5 Q 18,5.5 18,7 V 13 Q 18,14.5 16.5,14.5 H 3.5 Q 2,14.5 2,13 V 7 Q 2,5.5 3.5,5.5 Z M 4.8,8.2 H 6.2 M 7.8,8.2 H 9.2 M 10.8,8.2 H 12.2 M 13.8,8.2 H 15.2 M 4.8,10.3 H 6.2 M 7.8,10.3 H 9.2 M 10.8,10.3 H 12.2 M 13.8,10.3 H 15.2 M 6.2,12.4 H 13.8";
+
+    internal static Border CreateFlyoutCard(out ProgressBar progress)
+    {
+        var icon = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse(FlyoutKeyboardGlyph),
+            Stroke = SoftKeyPopupDesign.Accent,
+            StrokeThickness = 1.5,
+            Width = 20, Height = 20, Stretch = Stretch.Uniform,
+            StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var iconTile = new Border
+        {
+            Width = 36, Height = 36, CornerRadius = new CornerRadius(8),
+            Background = SoftKeyPopupDesign.ActionSurface,
+            Margin = new Thickness(0, 0, 11, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Child = icon
+        };
+        DockPanel.SetDock(iconTile, Dock.Left);
+
+        var text = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = "Starta SoftKey",
+                    FontSize = 14,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = SoftKeyPopupDesign.PrimaryText
+                },
+                new TextBlock
+                {
+                    Text = "Håll kvar pekaren ett ögonblick…",
+                    FontSize = 11.5,
+                    Foreground = SoftKeyPopupDesign.SecondaryText,
+                    Margin = new Thickness(0, 1.5, 0, 0)
+                }
+            }
+        };
+
+        progress = new ProgressBar
+        {
+            Minimum = 0, Maximum = 1, Height = 6,
+            Foreground = SoftKeyPopupDesign.Accent,
+            Background = SoftKeyPopupDesign.ActionSurface,
+            Template = SoftKeyPopupDesign.ProgressTemplate,
+            BorderThickness = new Thickness(0),
+            Margin = new Thickness(0, 9, 0, 0)
+        };
+
+        var innerCard = new Border
+        {
+            Background = SoftKeyPopupDesign.CardSurface,
+            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 10, 13, 10),
+            MinWidth = 228,
+            Child = new StackPanel
+            {
+                Children =
+                {
+                    new DockPanel { Children = { iconTile, text } },
+                    progress
+                }
+            }
+        };
+
+        var frame = SoftKeyPopupDesign.SurfaceFrame(new Border
+        {
+            Padding = new Thickness(5),
+            Child = innerCard
+        }, SoftKeyPopupDesign.DialogSurface);
+        return frame;
+    }
+
     internal static int Run()
     {
         var root = AppContext.BaseDirectory;
@@ -135,17 +221,10 @@ static class EdgeLaunch
         var gesture = new EdgeLaunchGesture();
         EdgeLaunchSettings settings = null;
         Native.RECT lastArea = default;
-        var title = new TextBlock
-        {
-            Text = "Starta SoftKey", FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText
-        };
-        var progress = new ProgressBar { Minimum = 0, Maximum = 1, Height = 5,
-            Foreground = SoftKeyPopupDesign.Accent, Background = SoftKeyPopupDesign.ActionSurface,
-            Template = SoftKeyPopupDesign.ProgressTemplate, Margin = new Thickness(0, 7, 0, 0) };
         var panel = new Window
         {
             Title = "Starta SoftKey", Topmost = true, ShowActivated = false, ShowInTaskbar = false,
-            Content = SoftKeySettingsDesign.Card(new StackPanel { Children = { title, progress } })
+            Content = CreateFlyoutCard(out var progress)
         };
         SoftKeyPopupDesign.ConfigureWindow(panel);
         panel.WindowStartupLocation = WindowStartupLocation.Manual;

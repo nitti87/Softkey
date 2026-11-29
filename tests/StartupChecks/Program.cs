@@ -887,23 +887,34 @@ static class StartupChecks
         var cornerToggle = Field<SoftKeyCheckBox>(cornerWindow, "cornerLaunch");
         var cornerApply = Field<Button>(cornerWindow, "apply");
         var cornerTabs = Field<TabControl>(cornerWindow, "tabs");
-        Check(!cornerTabs.IsVisible, "the corner-launch page is unavailable until the option is checked");
+        var cornerPage = Field<EdgeLaunchSettingsPage>(cornerWindow, "edgeSettings");
+        Check(cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0 && cornerPage.EnableToggle.IsChecked == false
+            && Field<TextBlock>(cornerPage, "statusBadgeText").Text == "Avstängd",
+            "the Startup tab strip stays visible and Kantstart begins in its disabled state");
         cornerToggle.IsChecked = true;
         Check(cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0 && cornerApply.IsEnabled
+            && cornerPage.EnableToggle.IsChecked == true
+            && Field<TextBlock>(cornerPage, "statusBadgeText").Text == "Aktiv · Övre höger"
             && Field<TextBlock>(cornerWindow, "activeCountText").Text == "4 av 4 aktiva",
-            "toggling corner launch updates the 4-option count badge and enables Verkställ");
+            "toggling corner launch updates both synchronized toggles, status badge and the 4-option count badge");
         Render(cornerWindow, Path.Combine(output, "startup-corner-active.png"));
         cornerTabs.SelectedIndex = 1;
-        var cornerPage = Field<EdgeLaunchSettingsPage>(cornerWindow, "edgeSettings");
+        Pump(200);
         var size = Field<Slider>(cornerPage, "areaSize");
         var choices = Field<Dictionary<EdgeLaunchPosition, RadioButton>>(cornerPage, "positions");
+        var presets = Field<Dictionary<int, Button>>(cornerPage, "presetButtons");
+        Check(choices.Values.All(chip => chip.ActualHeight is >= 32 and <= 40),
+            "all 8 spatial placement chips render cleanly on a single row without wrapping");
+        Render(cornerWindow, Path.Combine(output, "startup-edge-topright.png"));
         choices[EdgeLaunchPosition.Bottom].IsChecked = true;
-        size.Value = 12;
+        presets[12].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Pump(200);
         var shown = Field<TextBlock>(cornerPage, "previewSize");
         Check(cornerPage.IsVisible && shown.Text.StartsWith("Nederkant", StringComparison.Ordinal)
+            && Field<TextBlock>(cornerPage, "statusBadgeText").Text == "Aktiv · Nederkant"
+            && Field<TextBlock>(cornerPage, "sizeBadgeText").Text.StartsWith("12 % · ", StringComparison.Ordinal)
             && cornerPage.Settings == new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 12),
-            "placement and size update the corner-launch preview while the draft is open");
+            "placement chips and quick-preset buttons update the corner-launch preview while the draft is open");
         Render(cornerWindow, Path.Combine(output, "startup-edge-preview.png"));
         cornerWindow.ApplyAsync(false).GetAwaiter().GetResult();
         Check(cornerSaved == new EdgeLaunchConfiguration(true, new(EdgeLaunchPosition.Bottom, 12))
@@ -915,13 +926,35 @@ static class StartupChecks
         size.Value = 12;
         Check(!cornerApply.IsEnabled, "reverting the activation area clears the pending change");
         allowCornerSave = false;
-        cornerToggle.IsChecked = false;
-        Check(!cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0, "turning off edge launch returns to the start choices");
+        cornerPage.EnableToggle.IsChecked = false;
+        Check(cornerTabs.IsVisible && cornerTabs.SelectedIndex == 1 && cornerToggle.IsChecked == false
+            && Field<TextBlock>(cornerPage, "statusBadgeText").Text == "Avstängd"
+            && Field<TextBlock>(cornerWindow, "activeCountText").Text == "3 av 4 aktiva",
+            "turning off edge launch inside Kantstart keeps the tab open and syncs Startval");
         cornerWindow.ApplyAsync(true).GetAwaiter().GetResult();
         Check(cornerWindow.IsVisible && cornerApply.IsEnabled
             && Field<TextBlock>(cornerWindow, "status").Foreground == SoftKeyPopupDesign.ErrorText,
             "a failed corner launch change keeps Startup open with a visible error");
         cornerWindow.Close();
+
+        var flyoutWindow = new Window
+        {
+            Title = "Starta SoftKey", ShowActivated = false, ShowInTaskbar = false,
+            Content = EdgeLaunch.CreateFlyoutCard(out var flyoutProgress)
+        };
+        SoftKeyPopupDesign.ConfigureWindow(flyoutWindow);
+        flyoutWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+        flyoutWindow.Left = -10000;
+        flyoutWindow.Top = -10000;
+        flyoutProgress.Value = 0.65;
+        flyoutWindow.Show();
+        Pump();
+        Check(Descendants<TextBlock>(flyoutWindow).Any(t => t.Text == "Starta SoftKey")
+            && Descendants<TextBlock>(flyoutWindow).Any(t => t.Text == "Håll kvar pekaren ett ögonblick…")
+            && flyoutProgress.Value == 0.65,
+            "the edge-launch flyout card displays its keyboard icon, subtitle and progress bar");
+        Render(flyoutWindow, Path.Combine(output, "edge-launch-flyout.png"));
+        flyoutWindow.Close();
 
         CornerLaunchGesture();
         EdgeLaunchGeometry();
