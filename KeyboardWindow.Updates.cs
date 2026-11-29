@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
@@ -13,19 +14,22 @@ partial class KeyboardWindow
     const long MenuOpenCheckCooldownMs = 15_000;
     static readonly TimeSpan InitialUpdateDelay = TimeSpan.FromSeconds(2);
     static readonly TimeSpan PowerWakeRetryDelay = TimeSpan.FromSeconds(10);
-    static readonly TimeSpan OfflineStatusInterval = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan ConnectivityStatusInterval = TimeSpan.FromSeconds(2);
     static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromMinutes(2);
     readonly CancellationTokenSource updateCancellation = new();
     Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetchUpdate;
     Func<bool> hasUpdateInternetAccess = SoftKeyUpdates.HasInternetAccess;
     DispatcherTimer updateTimer;
+    DispatcherTimer connectivityTimer;
     HwndSource updatePowerSource;
     bool updateCheckDeferred;
     bool powerWakeRetryPending;
+    bool updateOffline;
     long lastUpdateCheckTick = long.MinValue / 2;
     SoftKeyUpdateWindow updateWindow;
     SoftKeyUpdates.Preview availableUpdate;
     Task<SoftKeyUpdates.Preview> pendingUpdateCheck;
+    CancellationTokenSource activeUpdateCheck;
 
     internal void EnableUpdateChecks(Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetch = null, Func<bool> hasInternetAccess = null)
     {
@@ -34,6 +38,8 @@ partial class KeyboardWindow
         hasUpdateInternetAccess = hasInternetAccess ?? SoftKeyUpdates.HasInternetAccess;
         updateTimer = new DispatcherTimer(DispatcherPriority.Background);
         updateTimer.Tick += CheckForUpdateOnTimer;
+        connectivityTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ConnectivityStatusInterval };
+        connectivityTimer.Tick += RefreshUpdateConnectivityOnTimer;
         AttachUpdatePowerHook();
         SourceInitialized += AttachUpdatePowerHookOnSourceInitialized;
         Closed += (_, _) =>
@@ -43,9 +49,13 @@ partial class KeyboardWindow
             updatePowerSource = null;
             updateTimer.Stop();
             updateTimer.Tick -= CheckForUpdateOnTimer;
+            connectivityTimer.Stop();
+            connectivityTimer.Tick -= RefreshUpdateConnectivityOnTimer;
             updateCancellation.Cancel();
             updateCancellation.Dispose();
         };
+        connectivityTimer.Start();
+        RefreshUpdateConnectivityOnTimer(null, EventArgs.Empty);
         ScheduleUpdateCheck(InitialUpdateDelay);
     }
 
@@ -79,7 +89,7 @@ partial class KeyboardWindow
 
     internal void CheckUpdateOnMenuOpen()
     {
-        if (updateTimer == null || desktopSessionSuspended || availableUpdate != null
+        if (updateTimer == null || desktopSessionSuspended || updateOffline || availableUpdate != null
             || pendingUpdateCheck?.IsCompleted == false) return;
         if (Environment.TickCount64 - lastUpdateCheckTick < MenuOpenCheckCooldownMs) return;
         ScheduleUpdateCheck(TimeSpan.FromMilliseconds(1));
@@ -88,18 +98,44 @@ partial class KeyboardWindow
     void ScheduleUpdateCheck(TimeSpan delay)
     {
         updateCheckDeferred = desktopSessionSuspended;
-        if (updateCheckDeferred) return;
+        if (updateCheckDeferred || updateOffline) return;
         updateTimer.Interval = delay;
         updateTimer.Start();
     }
 
     void ResumeUpdateChecks()
     {
-        if (updateCheckDeferred || updateTimer?.IsEnabled == true)
+        if (updateTimer == null || !RefreshUpdateConnectivity()) return;
+        if (updateCheckDeferred || updateTimer.IsEnabled)
         {
             updateTimer.Stop();
             ScheduleUpdateCheck(InitialUpdateDelay);
         }
+    }
+
+    void RefreshUpdateConnectivityOnTimer(object sender, EventArgs e)
+    {
+        if (!desktopSessionSuspended) RefreshUpdateConnectivity();
+    }
+
+    bool RefreshUpdateConnectivity()
+    {
+        bool offline = !hasUpdateInternetAccess();
+        if (offline == updateOffline) return !offline;
+
+        updateOffline = offline;
+        updateConnectionStatus.Visibility = offline ? Visibility.Visible : Visibility.Collapsed;
+        updateWindow?.SetOffline(offline);
+        if (offline)
+        {
+            updateTimer?.Stop();
+            activeUpdateCheck?.Cancel();
+        }
+        else if (updateTimer != null && pendingUpdateCheck?.IsCompleted != false)
+        {
+            ScheduleUpdateCheck(InitialUpdateDelay);
+        }
+        return !offline;
     }
 
     async void CheckForUpdateOnTimer(object sender, EventArgs e)
@@ -118,19 +154,17 @@ partial class KeyboardWindow
 
     Task<SoftKeyUpdates.Preview> CheckForUpdateAsync()
     {
+        if (!RefreshUpdateConnectivity()) return Task.FromException<SoftKeyUpdates.Preview>(new SoftKeyUpdates.OfflineException());
         if (pendingUpdateCheck?.IsCompleted == false) return pendingUpdateCheck;
         updateTimer?.Stop();
-        if (!hasUpdateInternetAccess())
-        {
-            if (updateTimer != null) ScheduleUpdateCheck(OfflineStatusInterval);
-            return Task.FromException<SoftKeyUpdates.Preview>(new SoftKeyUpdates.OfflineException());
-        }
         return pendingUpdateCheck = FetchAndDisplayUpdateAsync();
     }
 
     async Task<SoftKeyUpdates.Preview> FetchAndDisplayUpdateAsync()
     {
-        var cancel = updateCancellation.Token;
+        using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
+        activeUpdateCheck = requestCancellation;
+        var cancel = requestCancellation.Token;
         lastUpdateCheckTick = Environment.TickCount64;
         bool succeeded = false;
         try
@@ -144,11 +178,17 @@ partial class KeyboardWindow
             updateWindow?.SetAvailable(preview);
             return preview;
         }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested && !updateCancellation.IsCancellationRequested)
+        {
+            throw new SoftKeyUpdates.OfflineException();
+        }
         finally
         {
-            if (!cancel.IsCancellationRequested && updateTimer != null)
+            activeUpdateCheck = null;
+            if (!updateCancellation.IsCancellationRequested && updateTimer != null)
             {
-                var nextDelay = !succeeded && powerWakeRetryPending ? PowerWakeRetryDelay : UpdateCheckInterval;
+                var nextDelay = cancel.IsCancellationRequested ? InitialUpdateDelay
+                    : !succeeded && powerWakeRetryPending ? PowerWakeRetryDelay : UpdateCheckInterval;
                 powerWakeRetryPending = false;
                 ScheduleUpdateCheck(nextDelay);
             }
@@ -158,6 +198,7 @@ partial class KeyboardWindow
     void OpenUpdateSettings()
     {
         if (secureMode || desktopSessionSuspended) return;
+        RefreshUpdateConnectivity();
         if (updateWindow != null) { Native.KeepOnTop(new WindowInteropHelper(updateWindow).Handle); return; }
         updateWindow = new SoftKeyUpdateWindow(availableUpdate, CheckForUpdateAsync, async (preview, progress) =>
         {
@@ -168,7 +209,7 @@ partial class KeyboardWindow
             var dialog = updateWindow;
             await SoftKeyUpdates.StartInstallAsync(preview, package, dialog.Left, dialog.Top, Math.Max(280, dialog.ActualWidth - 18));
             _ = Dispatcher.BeginInvoke(new Action(CloseForDesktopTransition), DispatcherPriority.ApplicationIdle);
-        }) { Owner = this, Topmost = cfg.AlwaysOnTop };
+        }, offline: updateOffline) { Owner = this, Topmost = cfg.AlwaysOnTop };
         updateWindow.Closed += (_, _) => updateWindow = null;
         updateWindow.Show();
     }

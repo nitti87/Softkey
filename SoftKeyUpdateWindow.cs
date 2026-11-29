@@ -105,15 +105,19 @@ sealed class SoftKeyUpdateWindow : Window
     readonly TimeSpan checkRetryDelay;
     readonly CancellationTokenSource windowLifetime = new();
     SoftKeyUpdates.Preview available;
+    bool hasCheckedForUpdates;
+    bool offline;
     bool busy;
     bool installing;
 
     public SoftKeyUpdateWindow(SoftKeyUpdates.Preview initial, Func<Task<SoftKeyUpdates.Preview>> fetch,
-        Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, Task> apply, TimeSpan? retryDelay = null)
+        Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, Task> apply, TimeSpan? retryDelay = null, bool offline = false)
     {
         Title = "Uppdateringar";
         this.fetch = fetch;
         this.apply = apply;
+        this.offline = offline;
+        available = initial;
         checkRetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(1200);
         ShowInTaskbar = false;
         ShowActivated = false;
@@ -216,7 +220,7 @@ sealed class SoftKeyUpdateWindow : Window
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
         Closing += (_, e) => { if (installing) e.Cancel = true; };
         Closed += (_, _) => { windowLifetime.Cancel(); windowLifetime.Dispose(); };
-        SetAvailable(initial);
+        RenderUpdateStatus();
         if (initial == null) Loaded += async (_, _) => await Check();
     }
 
@@ -328,23 +332,41 @@ sealed class SoftKeyUpdateWindow : Window
     {
         if (busy) return;
         available = preview;
+        hasCheckedForUpdates = true;
+        RenderUpdateStatus();
+    }
+
+    public void SetOffline(bool value)
+    {
+        if (offline == value) return;
+        offline = value;
+        if (offline) hasCheckedForUpdates = false;
+        if (!installing) RenderUpdateStatus();
+    }
+
+    void RenderUpdateStatus()
+    {
         searchProgress.Visibility = Visibility.Collapsed;
         long currentBuild = SoftKeyUpdates.CurrentBuildNumber;
         UpdateFooterVersion(currentBuild);
-        if (preview == null)
+        if (offline || available == null)
         {
-            SetGlyph(CheckIconOutline, showSparkle: false);
-            title.Text = "SoftKey är uppdaterat";
+            bool upToDate = !offline && hasCheckedForUpdates;
+            SetGlyph(upToDate ? CheckIconOutline : InfoIconOutline, showSparkle: false);
+            title.Text = offline ? SoftKeyUpdates.OfflineMessage : upToDate ? "SoftKey är uppdaterat" : "Sök efter uppdateringar";
             versionBadge.Visibility = Visibility.Collapsed;
             metaStrip.Visibility = Visibility.Collapsed;
             metadata.Visibility = Visibility.Visible;
-            metadata.Text = currentBuild > 0
+            if (offline) metadata.Text = "Uppdateringssökningen är pausad.";
+            else if (!upToDate) metadata.Text = "SoftKey hämtar versionsinformation från GitHub.";
+            else metadata.Text = currentBuild > 0
                 ? $"Installerad version: SoftKey {currentBuild}  ·  Du använder den senaste versionen."
                 : "Du använder den senaste tillgängliga versionen.";
             notesHeaderRow.Visibility = description.Visibility = reassuranceBanner.Visibility = Visibility.Collapsed;
         }
         else
         {
+            var preview = available;
             SetGlyph(DownloadArrowOutline, showSparkle: true);
             title.Text = $"SoftKey {preview.BuildNumber} är redo";
             versionBadgeText.Text = currentBuild > 0 ? $"v{currentBuild} → v{preview.BuildNumber}" : $"v{preview.BuildNumber}";
@@ -466,11 +488,11 @@ sealed class SoftKeyUpdateWindow : Window
     {
         check.Visibility = available == null ? Visibility.Visible : Visibility.Collapsed;
         install.Visibility = available != null ? Visibility.Visible : Visibility.Collapsed;
-        check.IsEnabled = !busy;
+        check.IsEnabled = !busy && !offline;
         close.IsEnabled = !installing;
         check.Opacity = check.IsEnabled ? 1 : 0.55;
         close.Opacity = close.IsEnabled ? 1 : 0.55;
-        install.IsEnabled = !busy && available != null && SoftKeyUpdates.CanInstall;
+        install.IsEnabled = !busy && !offline && available != null && SoftKeyUpdates.CanInstall;
         install.Opacity = install.IsEnabled ? 1 : 0.55;
         install.ToolTip = SoftKeyUpdates.CanInstall ? null : "Öppna den installerade SoftKey för att installera uppdateringen.";
     }
@@ -483,6 +505,7 @@ sealed class SoftKeyUpdateWindow : Window
 
     async Task Check()
     {
+        if (busy || offline) return;
         busy = true;
         SetButtons();
         SetGlyph(SearchIconOutline, showSparkle: false);
@@ -505,7 +528,7 @@ sealed class SoftKeyUpdateWindow : Window
                     result = await fetch();
                     break;
                 }
-                catch (Exception ex) when (attempt < maxAttempts && !windowLifetime.IsCancellationRequested &&
+                catch (Exception ex) when (attempt < maxAttempts && !offline && !windowLifetime.IsCancellationRequested &&
                     ex is IOException or HttpRequestException or UnauthorizedAccessException or JsonException or
                     InvalidOperationException or Win32Exception or OperationCanceledException)
                 {
@@ -519,14 +542,12 @@ sealed class SoftKeyUpdateWindow : Window
         catch (OperationCanceledException) when (windowLifetime.IsCancellationRequested) { }
         catch (SoftKeyUpdates.OfflineException)
         {
-            SetGlyph(InfoIconOutline, showSparkle: false);
-            searchProgress.Visibility = Visibility.Collapsed;
-            title.Text = "Ingen internetanslutning";
-            metadata.Text = "Anslut till internet för att söka efter uppdateringar.";
+            if (!windowLifetime.IsCancellationRequested) RenderUpdateStatus();
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException or UnauthorizedAccessException or JsonException or
             InvalidOperationException or Win32Exception or OperationCanceledException)
         {
+            if (offline) { RenderUpdateStatus(); return; }
             SetGlyph(InfoIconOutline, showSparkle: false);
             searchProgress.Visibility = Visibility.Collapsed;
             title.Text = "Sökningen kunde inte slutföras";
@@ -559,6 +580,7 @@ sealed class SoftKeyUpdateWindow : Window
         catch (Exception ex) when (ex is Win32Exception or IOException or HttpRequestException or UnauthorizedAccessException or
             InvalidOperationException or CryptographicException or JsonException or OperationCanceledException)
         {
+            if (offline) RenderUpdateStatus();
             ShowFeedback(ex switch
             {
                 Win32Exception { NativeErrorCode: 1223 } => "Installationen avbröts när Windows bad om godkännande.",

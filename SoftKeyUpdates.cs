@@ -23,6 +23,7 @@ static class SoftKeyUpdates
     internal sealed record Preview(long BuildNumber, string Commit, string Published, string Notes, Asset Asset);
     internal sealed record Progress(double Percent, string Status, string Detail);
     internal sealed class OfflineException : Exception { }
+    internal const string OfflineMessage = "Ingen internetanslutning";
 
     const string Repository = "nitti87/Softkey";
     const string ReleasesApi = "https://api.github.com/repos/" + Repository + "/releases";

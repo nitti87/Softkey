@@ -46,7 +46,7 @@ jobs:
       - name: Run targeted startup checks
         run: |
           $checks = './tests/StartupChecks/bin/Release/net10.0-windows/StartupChecks.dll'
-          foreach ($suite in '--autoclick', '--desktop-recovery', '--word-list') {
+          foreach ($suite in '--autoclick', '--desktop-recovery', '--word-list', '--update-ui') {
               dotnet $checks $suite
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

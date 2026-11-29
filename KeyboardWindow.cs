@@ -43,6 +43,7 @@ partial class KeyboardWindow : Window
     readonly DispatcherTimer topmostTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(250) };
     readonly DispatcherTimer dwellTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
     TextBlock statusText;
+    TextBlock updateConnectionStatus;
     TextBlock dragKeyStatus;
     TextBlock modifierStatus;
     ScrollViewer suggestionViewport;
@@ -501,6 +502,7 @@ partial class KeyboardWindow : Window
         }
         statusText.FontSize = Math.Min(StatusFontSize, fs);
         if (dragKeyStatus != null) dragKeyStatus.FontSize = statusText.FontSize;
+        if (updateConnectionStatus != null) updateConnectionStatus.FontSize = statusText.FontSize;
         ScaleMenuText(fs);
     }
 
@@ -547,6 +549,16 @@ partial class KeyboardWindow : Window
         row.Children.Add(statusText);
         if (!secureMode)
         {
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            updateConnectionStatus = new TextBlock
+            {
+                Text = SoftKeyUpdates.OfflineMessage, Foreground = SoftKeyKeyDesign.SlateAccentText,
+                FontSize = StatusFontSize, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 8, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false
+            };
+            AutomationProperties.SetLiveSetting(updateConnectionStatus, AutomationLiveSetting.Polite);
+            Grid.SetColumn(updateConnectionStatus, nextColumn++);
+            row.Children.Add(updateConnectionStatus);
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             dragKeyStatus = new TextBlock
             {

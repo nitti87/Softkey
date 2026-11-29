@@ -67,6 +67,17 @@ static class StartupChecks
                 Console.WriteLine($"All {checks} word-list checks passed.");
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--update-ui")
+            {
+                string output = Path.GetFullPath("obj/UpdateUiChecks");
+                Directory.CreateDirectory(output);
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                UpdateUiChecks(output);
+                app.Shutdown();
+                Console.WriteLine($"All {checks} update UI checks passed.");
+                return 0;
+            }
             if (args.Length == 2 && args[0] is "--keyboard-spacing" or "--keyboard-resize")
             {
                 string output = Path.GetFullPath(args[1]);
@@ -4451,10 +4462,12 @@ static class StartupChecks
         public string ETag { get; set; }
         public bool RateLimitApi { get; set; }
         public string FallbackJson { get; set; }
+        public Func<CancellationToken, Task<HttpResponseMessage>> HoldResponse { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests++;
+            if (HoldResponse != null) return HoldResponse(cancellationToken);
             if (request.RequestUri.Host == "github.com"
                 && request.RequestUri.AbsolutePath.EndsWith("/releases/download/softkey-feed/latest-preview.json"))
             {
@@ -4508,34 +4521,44 @@ static class StartupChecks
 
                 var feed = new ReleaseFeed();
                 using var client = new HttpClient(feed);
-                bool internetAvailable = false;
+                bool internetAvailable = true;
                 var suspended = typeof(KeyboardWindow).GetField("desktopSessionSuspended", Fields);
                 suspended.SetValue(keyboard, true);
                 keyboard.EnableUpdateChecks(cancel => SoftKeyUpdates.CheckAsync(client, 41, cancel), () => internetAvailable);
                 var timer = Field<DispatcherTimer>(keyboard, "updateTimer");
+                var connectivityTimer = Field<DispatcherTimer>(keyboard, "connectivityTimer");
+                var offlineStatus = Field<TextBlock>(keyboard, "updateConnectionStatus");
                 Check(!timer.IsEnabled && feed.Requests == 0, "a suspended launch defers the initial update check");
                 suspended.SetValue(keyboard, false);
                 Call(keyboard, "ResumeUpdateChecks");
                 Check(timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(2),
                     "resuming schedules the initial background check");
-                RunScheduledCheck();
-                Check(feed.Requests == 0 && timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(10),
-                    "starting offline schedules a local connectivity recheck without contacting GitHub");
+                internetAvailable = false;
+                ObserveConnectivityChange();
+                Check(feed.Requests == 0 && !timer.IsEnabled && connectivityTimer.IsEnabled
+                    && offlineStatus.IsVisible && offlineStatus.Text == "Ingen internetanslutning" && !offlineStatus.IsHitTestVisible
+                    && Field<SoftKeyUpdateWindow>(keyboard, "updateWindow") == null,
+                    "losing internet shows the message in the keyboard before any update check or dialog opens");
+                Render(keyboard, Path.Combine(output, "update-keyboard-offline.png"));
                 keyboard.CheckUpdateOnMenuOpen();
-                RunScheduledCheck();
-                Check(feed.Requests == 0 && timer.Interval == TimeSpan.FromSeconds(10),
+                Pump();
+                Check(feed.Requests == 0 && !timer.IsEnabled,
                     "opening Arkiv while offline skips the release feed");
                 Call(keyboard, "OpenUpdateSettings");
                 Pump();
                 var offlineDialog = Field<SoftKeyUpdateWindow>(keyboard, "updateWindow");
                 Field<Button>(offlineDialog, "check").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
-                Check(feed.Requests == 0 && timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(10)
+                Check(feed.Requests == 0 && !timer.IsEnabled && !Field<Button>(offlineDialog, "check").IsEnabled
                     && Field<TextBlock>(offlineDialog, "title").Text == "Ingen internetanslutning"
                     && Field<ProgressBar>(offlineDialog, "searchProgress").Visibility == Visibility.Collapsed,
                     "opening the dialog and clicking Check while offline show status without querying the feed");
+                Render(offlineDialog, Path.Combine(output, "dialog-update-offline.png"));
 
                 internetAvailable = true;
+                ObserveConnectivityChange();
+                Check(!offlineStatus.IsVisible && timer.IsEnabled && Field<Button>(offlineDialog, "check").IsEnabled,
+                    "reconnecting clears offline status immediately from the keyboard and the open dialog");
                 RunScheduledCheck();
                 Check(feed.Requests == 1 && timer.IsEnabled && timer.Interval == TimeSpan.FromMinutes(2),
                     "restoring internet automatically restarts background checks even if GitHub is unavailable");
@@ -4601,6 +4624,39 @@ static class StartupChecks
                 Check(feed.RequestsArePublicAndRevalidated && indicator.IsVisible
                     && Field<SoftKeyUpdates.Preview>(keyboard, "availableUpdate")?.BuildNumber == 45,
                     "HTTP 403 rate limiting on GitHub API falls back seamlessly to the non-API release feed");
+
+                Call(keyboard, "OpenUpdateSettings");
+                var cachedDialog = Field<SoftKeyUpdateWindow>(keyboard, "updateWindow");
+                CancellationToken requestToken = default;
+                feed.HoldResponse = async cancel =>
+                {
+                    requestToken = cancel;
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancel);
+                    return new HttpResponseMessage(HttpStatusCode.OK);
+                };
+                RunScheduledCheck();
+                Check(requestToken.CanBeCanceled && !requestToken.IsCancellationRequested,
+                    "an update check is in progress while the dialog shows a known release");
+                internetAvailable = false;
+                ObserveConnectivityChange();
+                Check(requestToken.IsCancellationRequested && offlineStatus.IsVisible && !timer.IsEnabled
+                    && Field<TextBlock>(cachedDialog, "title").Text == "Ingen internetanslutning"
+                    && !Field<Button>(cachedDialog, "install").IsEnabled,
+                    "losing internet cancels an in-flight check and marks an already-open dialog offline");
+                feed.HoldResponse = null;
+                internetAvailable = true;
+                ObserveConnectivityChange();
+                RunScheduledCheck();
+                Check(!offlineStatus.IsVisible && Field<TextBlock>(cachedDialog, "title").Text == "SoftKey 45 är redo",
+                    "the open dialog shows the available release again after reconnecting");
+                cachedDialog.Close();
+
+                void ObserveConnectivityChange()
+                {
+                    connectivityTimer.Interval = TimeSpan.FromMilliseconds(1);
+                    Pump();
+                    connectivityTimer.Interval = TimeSpan.FromSeconds(2);
+                }
 
                 void RunScheduledCheck()
                 {
