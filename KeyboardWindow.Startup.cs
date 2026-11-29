@@ -14,8 +14,8 @@ partial class KeyboardWindow
         if (!ReleaseHeldModifiers()) return;
         startupWin = new StartupSettingsWindow(
             new StartupClient(cfg),
-            () => EdgeLaunch.IsEnabled(AppContext.BaseDirectory),
-            EdgeLaunch.SetEnabled) { Owner = this, Topmost = cfg.AlwaysOnTop };
+            EdgeLaunch.ReadConfiguration,
+            EdgeLaunch.ApplyConfiguration) { Owner = this, Topmost = cfg.AlwaysOnTop };
         startupWin.Closed += (_, _) =>
         {
             startupWin = null; SetMainWindowActionsAvailable(true);

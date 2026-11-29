@@ -46,6 +46,9 @@ static class WindowPositioning
         return area.Right > area.Left && area.Bottom > area.Top;
     }
 
+    public static bool TryPrimaryWorkArea(out Native.RECT area) =>
+        TryWorkArea(new Native.RECT { Right = 1, Bottom = 1 }, out area);
+
     [StructLayout(LayoutKind.Sequential)] struct MonitorInfo
     {
         public int Size;

@@ -11,8 +11,9 @@ class StartupSettingsWindow : Window
 {
     const string CornerLaunchGlyph = "M 10.5,5 H 4.5 Q 3,5 3,6.5 V 13.5 Q 3,15 4.5,15 H 15.5 Q 17,15 17,13.5 V 10.5 M 1.8,17.2 H 18.2 M 17.1,5.5 A 2.3,2.3 0 1 1 12.5,5.5 A 2.3,2.3 0 1 1 17.1,5.5 M 14.8,2.1 V 3.2 M 14.8,7.8 V 8.9 M 11.4,5.5 H 12.5 M 17.1,5.5 H 18.2";
     readonly ISoftKeyStartupService service;
-    readonly Func<bool> readCornerLaunch;
-    readonly Func<bool, bool> applyCornerLaunch;
+    readonly Func<EdgeLaunchConfiguration, bool> applyCornerLaunch;
+    readonly TabControl tabs = SoftKeyTabDesign.Headers("Startval", "Kantstart");
+    readonly EdgeLaunchSettingsPage edgeSettings = new();
     readonly SoftKeyCheckBox login = SoftKeySettingsDesign.CheckOption("Visa SoftKey före inloggning",
         "Använd tangentbordet på lås- och inloggningsskärmen, även för PIN-kod och lösenord.",
         SoftKeySettingsDesign.Icon(SoftKeySettingsDesign.LockGlyph));
@@ -22,8 +23,8 @@ class StartupSettingsWindow : Window
     readonly SoftKeyCheckBox afterUnlock = SoftKeySettingsDesign.CheckOption("Starta SoftKey när du låser upp datorn",
         "Öppna skrivbordstangentbordet igen efter att datorn har varit låst.",
         SoftKeySettingsDesign.Icon("M 14,10 V 7 A 4,4 0 0 0 6.3,5.5 M 6,10 H 14 Q 16,10 16,12 V 16 Q 16,18 14,18 H 6 Q 4,18 4,16 V 12 Q 4,10 6,10 Z M 10,13 V 15"));
-    readonly SoftKeyCheckBox cornerLaunch = SoftKeySettingsDesign.CheckOption("Starta från skärmens hörn",
-        "Vila pekaren i övre högra hörnet i två sekunder när SoftKey är stängt.",
+    readonly SoftKeyCheckBox cornerLaunch = SoftKeySettingsDesign.CheckOption("Starta från en skärmkant eller ett hörn",
+        "Vila pekaren i den valda ytan i två sekunder när SoftKey är stängt.",
         SoftKeySettingsDesign.Icon(CornerLaunchGlyph));
     readonly Button ok = SoftKeyButtonDesign.Action("OK", true);
     readonly Button apply = SoftKeyButtonDesign.Apply();
@@ -48,17 +49,17 @@ class StartupSettingsWindow : Window
         FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
         Foreground = SoftKeyPopupDesign.PrimaryText
     };
-    bool busy, hasError, savedCornerLaunch, isolatedCornerLaunch;
+    bool busy, hasError;
+    EdgeLaunchConfiguration savedCornerLaunch;
     StartupChoices savedChoices;
     int operation;
     internal bool IsApplying => busy;
 
     public StartupSettingsWindow(ISoftKeyStartupService service,
-        Func<bool> readCornerLaunch = null, Func<bool, bool> applyCornerLaunch = null)
+        Func<EdgeLaunchConfiguration> readCornerLaunch = null, Func<EdgeLaunchConfiguration, bool> applyCornerLaunch = null)
     {
         this.service = service;
-        this.readCornerLaunch = readCornerLaunch ?? (() => isolatedCornerLaunch);
-        this.applyCornerLaunch = applyCornerLaunch ?? (enable => { isolatedCornerLaunch = enable; return true; });
+        this.applyCornerLaunch = applyCornerLaunch ?? (_ => true);
         Title = "Startup";
         ShowInTaskbar = false; ShowActivated = false;
         SourceInitialized += (_, _) => Native.NoActivate(new WindowInteropHelper(this).Handle);
@@ -98,14 +99,33 @@ class StartupSettingsWindow : Window
 
         var options = new StackPanel
         {
-            Children = { overviewCard, heading, login, automatic, afterUnlock, recoveryHeading, cornerLaunch, infoStrip, feedbackCard }
+            Children = { overviewCard, heading, login, automatic, afterUnlock, recoveryHeading, cornerLaunch, infoStrip }
         };
-        var scroll = new ScrollViewer { Content = options, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        tabs.SelectedIndex = 0;
+        tabs.Visibility = Visibility.Collapsed;
+        tabs.Margin = new Thickness(0, 0, 0, 10);
+        edgeSettings.Visibility = Visibility.Collapsed;
+        var pages = new Grid { Children = { options, edgeSettings } };
+        var viewport = new StackPanel { ClipToBounds = true, Children = { pages } };
+        var scroll = new ScrollViewer
+        {
+            Content = new StackPanel { Children = { viewport, feedbackCard } }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        var content = new StackPanel { Children = { tabs, scroll } };
         var actions = SoftKeyButtonDesign.Row(cancel, apply, ok);
-        var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, scroll, actions);
+        var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, content, actions);
         Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!busy) DragMove(); });
-        SoftKeySettingsDesign.FitDialog(this, panel, scroll, 132, cancel, apply, ok);
+        SoftKeySettingsDesign.FitDialog(this, panel, scroll, 180, cancel, apply, ok);
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
+        tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.Source != tabs) return;
+            bool showEdge = tabs.SelectedIndex == 1;
+            options.Visibility = showEdge ? Visibility.Collapsed : Visibility.Visible;
+            edgeSettings.Visibility = showEdge ? Visibility.Visible : Visibility.Collapsed;
+            scroll.ScrollToTop();
+            SoftKeyTabDesign.ResizePage(viewport, pages, Math.Max(240, scroll.ViewportWidth), animate: IsLoaded);
+        };
         ok.IsDefault = true; cancel.IsCancel = true;
         ok.Click += async (_, _) => await ApplyAsync(true);
         apply.Click += async (_, _) => await ApplyAsync(false);
@@ -113,7 +133,7 @@ class StartupSettingsWindow : Window
         Closing += (_, e) => { if (busy) e.Cancel = true; };
         try
         {
-            ShowCornerLaunch(this.readCornerLaunch());
+            ShowCornerLaunch(readCornerLaunch?.Invoke() ?? new(false, EdgeLaunchSettings.Default));
             ShowChoices(service.Read());
             ShowIdleNote();
         }
@@ -127,6 +147,7 @@ class StartupSettingsWindow : Window
             option.Checked += (_, _) => RefreshState();
             option.Unchecked += (_, _) => RefreshState();
         }
+        edgeSettings.Changed += RefreshApplyButton;
         RefreshState();
     }
 
@@ -230,11 +251,15 @@ class StartupSettingsWindow : Window
     }
 
     StartupChoices ReadChoices() => new(login.IsChecked == true, automatic.IsChecked == true, afterUnlock.IsChecked == true);
+    EdgeLaunchConfiguration ReadCornerLaunch() => new(cornerLaunch.IsChecked == true, edgeSettings.Settings);
     bool HasChanges => savedChoices != null
-        && (ReadChoices() != savedChoices || (cornerLaunch.IsChecked == true) != savedCornerLaunch);
+        && (ReadChoices() != savedChoices || ReadCornerLaunch() != savedCornerLaunch);
 
     void RefreshState()
     {
+        bool edgeAvailable = cornerLaunch.IsChecked == true;
+        if (!edgeAvailable && tabs.SelectedIndex != 0) tabs.SelectedIndex = 0;
+        tabs.Visibility = edgeAvailable ? Visibility.Visible : Visibility.Collapsed;
         int activeCount = (login.IsChecked == true ? 1 : 0)
             + (automatic.IsChecked == true ? 1 : 0)
             + (afterUnlock.IsChecked == true ? 1 : 0)
@@ -274,13 +299,14 @@ class StartupSettingsWindow : Window
         progress.Visibility = Visibility.Collapsed;
         infoStrip.Visibility = Visibility.Collapsed;
         feedbackCard.Visibility = Visibility.Visible;
+        feedbackCard.BringIntoView();
     }
 
     internal async Task ApplyAsync(bool closeWhenFinished)
     {
         if (busy || savedChoices == null) return;
         var desired = ReadChoices();
-        bool desiredCorner = cornerLaunch.IsChecked == true;
+        var desiredCorner = ReadCornerLaunch();
         bool choicesChanged = desired != savedChoices;
         bool cornerChanged = desiredCorner != savedCornerLaunch;
         if (!choicesChanged && !cornerChanged)
@@ -288,46 +314,39 @@ class StartupSettingsWindow : Window
             if (closeWhenFinished) Close();
             return;
         }
-        if (!choicesChanged)
-        {
-            if (!applyCornerLaunch(desiredCorner))
-            {
-                ShowError("Kantstarten kunde inte ändras.");
-                RefreshState();
-                return;
-            }
-            ShowCornerLaunch(desiredCorner);
-            ShowIdleNote();
-            status.Text = "Inställningarna har verkställts.";
-            if (closeWhenFinished) Close();
-            return;
-        }
         int currentOperation = ++operation;
-        SetBusy(true);
-        status.Text = "Förbereder startinställningarna…";
+        if (choicesChanged)
+        {
+            SetBusy(true);
+            status.Text = "Förbereder startinställningarna…";
+        }
         bool succeeded = false;
         try
         {
-            var updates = new Progress<StartupProgress>(p =>
+            if (choicesChanged)
             {
-                if (!busy || operation != currentOperation) return;
-                progress.IsIndeterminate = p.Percent <= 0 && !p.Complete;
-                progress.Value = Math.Clamp(p.Percent, 0, 100);
-                status.Text = p.Message;
-            });
-            var actual = await service.ApplyAsync(desired, updates);
-            if (actual != desired)
-            {
-                if (actual != null) savedChoices = actual;
-                throw new InvalidOperationException("Windows kunde inte bekräfta de valda inställningarna.");
+                var updates = new Progress<StartupProgress>(p =>
+                {
+                    if (!busy || operation != currentOperation) return;
+                    progress.IsIndeterminate = p.Percent <= 0 && !p.Complete;
+                    progress.Value = Math.Clamp(p.Percent, 0, 100);
+                    status.Text = p.Message;
+                });
+                var actual = await service.ApplyAsync(desired, updates);
+                if (actual != desired)
+                {
+                    if (actual != null) savedChoices = actual;
+                    throw new InvalidOperationException("Windows kunde inte bekräfta de valda inställningarna.");
+                }
+                ShowChoices(actual);
             }
-            ShowChoices(actual);
             if (cornerChanged)
             {
                 if (!applyCornerLaunch(desiredCorner))
                     throw new InvalidOperationException("Kantstarten kunde inte ändras.");
                 ShowCornerLaunch(desiredCorner);
             }
+            ShowIdleNote();
             status.Text = "Inställningarna har verkställts.";
             succeeded = true;
         }
@@ -337,7 +356,7 @@ class StartupSettingsWindow : Window
                 ? "Ändringen tog för lång tid. Kontrollera startinställningarna innan du försöker igen."
                 : ex.Message);
         }
-        finally { SetBusy(false); }
+        finally { if (choicesChanged) SetBusy(false); }
         if (succeeded && closeWhenFinished) Close();
     }
 
@@ -350,10 +369,11 @@ class StartupSettingsWindow : Window
         RefreshState();
     }
 
-    void ShowCornerLaunch(bool enabled)
+    void ShowCornerLaunch(EdgeLaunchConfiguration configuration)
     {
-        savedCornerLaunch = enabled;
-        cornerLaunch.IsChecked = enabled;
+        savedCornerLaunch = configuration;
+        edgeSettings.Load(configuration.Settings);
+        cornerLaunch.IsChecked = configuration.Enabled;
         RefreshState();
     }
 
@@ -362,7 +382,7 @@ class StartupSettingsWindow : Window
         busy = value;
         if (savedChoices != null)
             login.IsEnabled = automatic.IsEnabled = afterUnlock.IsEnabled = cornerLaunch.IsEnabled
-                = ok.IsEnabled = cancel.IsEnabled = !value;
+                = tabs.IsEnabled = edgeSettings.IsEnabled = ok.IsEnabled = cancel.IsEnabled = !value;
         ok.Opacity = cancel.Opacity = value ? 0.5 : 1;
         RefreshApplyButton();
         if (value)

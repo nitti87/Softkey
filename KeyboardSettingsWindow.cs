@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -33,15 +32,15 @@ sealed class KeyboardSettingsWindow : Window
         var controls = new StackPanel();
         controls.Children.Add(BuildPreview());
         var spacing = new StackPanel { Children = { SoftKeySettingsDesign.Heading("Tangentavstånd") } };
-        spacing.Children.Add(SliderRow("Horisontellt mellanrum", horizontal, settings.HorizontalKeyGap,
+        spacing.Children.Add(SoftKeySettingsDesign.SliderRow("Horisontellt mellanrum", horizontal, settings.HorizontalKeyGap,
             Settings.MinKeyGap, Settings.MaxKeyGap, 1, "px", scaleWith: fontSize));
         spacing.Children.Add(SoftKeyPopupDesign.Separator(new Thickness(0, 8, 0, 8)));
-        spacing.Children.Add(SliderRow("Vertikalt mellanrum", vertical, settings.VerticalKeyGap,
+        spacing.Children.Add(SoftKeySettingsDesign.SliderRow("Vertikalt mellanrum", vertical, settings.VerticalKeyGap,
             Settings.MinKeyGap, Settings.MaxKeyGap, 1, "px", scaleWith: fontSize));
         var spacingCard = SoftKeySettingsDesign.Card(spacing);
         spacingCard.Margin = new Thickness(0, 0, 0, 10);
         controls.Children.Add(spacingCard);
-        controls.Children.Add(SoftKeySettingsDesign.Card(SliderRow("Teckenstorlek", fontSize, settings.KeyFontSizePercent,
+        controls.Children.Add(SoftKeySettingsDesign.Card(SoftKeySettingsDesign.SliderRow("Teckenstorlek", fontSize, settings.KeyFontSizePercent,
             Settings.MinKeyFontSizePercent, Settings.MaxKeyFontSizePercent, 5, "%")));
         SoftKeyCheckBox signIn = null;
         if (canApplyToSignIn)
@@ -267,131 +266,4 @@ sealed class KeyboardSettingsWindow : Window
         }
         error.Visibility = Visibility.Collapsed;
     }
-
-    static FrameworkElement SliderRow(string label, Slider slider, int value, int minimum, int maximum,
-        int step, string unit, Slider scaleWith = null)
-    {
-        slider.Minimum = minimum;
-        slider.Maximum = maximum;
-        slider.Value = value;
-        slider.SmallChange = step;
-        slider.LargeChange = step;
-        slider.TickFrequency = step;
-        slider.IsSnapToTickEnabled = true;
-        slider.IsMoveToPointEnabled = true;
-        slider.Template = SliderTemplate;
-        slider.Height = 36;
-        slider.Background = SoftKeyKeyDesign.TraySurface;
-        slider.Foreground = SoftKeyPopupDesign.Accent;
-        slider.Resources["SliderThumb"] = SoftKeyPopupDesign.CardSurface;
-        slider.Resources["SliderThumbHover"] = SoftKeyPopupDesign.ActionSurface;
-        slider.Resources["SliderThumbPressed"] = SoftKeyPopupDesign.ActionHover;
-        AutomationProperties.SetName(slider, label);
-
-        var amount = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText };
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        var badge = new Border
-        {
-            MinWidth = 52, CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 2, 8, 2),
-            Background = SoftKeyPopupDesign.DialogFooter, BorderBrush = SoftKeyPopupDesign.CardBorder,
-            BorderThickness = new Thickness(1), Child = amount
-        };
-        amount.TextAlignment = TextAlignment.Center;
-        DockPanel.SetDock(badge, Dock.Right);
-        header.Children.Add(badge);
-        header.Children.Add(new TextBlock
-        {
-            Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
-        });
-        var stepDown = StepButton("−", "Minska " + label.ToLowerInvariant(), -1);
-        var stepUp = StepButton("+", "Öka " + label.ToLowerInvariant(), 1);
-        void ShowValue()
-        {
-            int chosen = (int)slider.Value;
-            int scaled = scaleWith is { Value: > 0 } ? KeyboardLayout.ScaledGap(chosen, (int)scaleWith.Value) : chosen;
-            amount.Text = scaled == chosen ? $"{chosen} {unit}" : $"{chosen} → {scaled} {unit}";
-            stepDown.IsEnabled = slider.Value > slider.Minimum;
-            stepUp.IsEnabled = slider.Value < slider.Maximum;
-            stepDown.Opacity = stepDown.IsEnabled ? 1 : 0.45;
-            stepUp.Opacity = stepUp.IsEnabled ? 1 : 0.45;
-        }
-        slider.ValueChanged += (_, _) => ShowValue();
-        if (scaleWith != null) scaleWith.ValueChanged += (_, _) => ShowValue();
-        ShowValue();
-
-        Button StepButton(string text, string help, int amount)
-        {
-            var button = SoftKeyButtonDesign.Action(text);
-            button.Width = button.Height = 36;
-            button.FontSize = 16;
-            button.FontWeight = FontWeights.SemiBold;
-            button.Margin = new Thickness(0);
-            button.ToolTip = help;
-            AutomationProperties.SetName(button, help);
-            button.Click += (_, _) => slider.Value += amount * step;
-            return button;
-        }
-
-        var rail = new DockPanel();
-        DockPanel.SetDock(stepDown, Dock.Left);
-        DockPanel.SetDock(stepUp, Dock.Right);
-        rail.Children.Add(stepDown);
-        rail.Children.Add(stepUp);
-        slider.Margin = new Thickness(8, 0, 8, 0);
-        rail.Children.Add(slider);
-        return new StackPanel { Children = { header, rail } };
-    }
-
-    static readonly ControlTemplate SliderTemplate = (ControlTemplate)XamlReader.Parse("""
-        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="{x:Type Slider}">
-            <Grid Background="Transparent">
-                <Border Background="{TemplateBinding Background}" CornerRadius="3" Height="6"
-                        VerticalAlignment="Center" Margin="10,0"/>
-                <Track x:Name="PART_Track">
-                    <Track.DecreaseRepeatButton>
-                        <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False">
-                            <RepeatButton.Template>
-                                <ControlTemplate TargetType="{x:Type RepeatButton}">
-                                    <Grid Background="Transparent">
-                                        <Border Height="6" VerticalAlignment="Center" CornerRadius="3"
-                                                Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}"/>
-                                    </Grid>
-                                </ControlTemplate>
-                            </RepeatButton.Template>
-                        </RepeatButton>
-                    </Track.DecreaseRepeatButton>
-                    <Track.Thumb>
-                        <Thumb Width="24">
-                            <Thumb.Template>
-                                <ControlTemplate TargetType="{x:Type Thumb}">
-                                    <Grid Background="Transparent">
-                                        <Ellipse x:Name="Handle" Width="19" Height="19" Fill="{DynamicResource SliderThumb}" StrokeThickness="2"
-                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}"/>
-                                    </Grid>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Handle" Property="Fill" Value="{DynamicResource SliderThumbHover}"/>
-                                        </Trigger>
-                                        <Trigger Property="IsDragging" Value="True">
-                                            <Setter TargetName="Handle" Property="Fill" Value="{DynamicResource SliderThumbPressed}"/>
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Thumb.Template>
-                        </Thumb>
-                    </Track.Thumb>
-                    <Track.IncreaseRepeatButton>
-                        <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False">
-                            <RepeatButton.Template>
-                                <ControlTemplate TargetType="{x:Type RepeatButton}">
-                                    <Border Background="Transparent"/>
-                                </ControlTemplate>
-                            </RepeatButton.Template>
-                        </RepeatButton>
-                    </Track.IncreaseRepeatButton>
-                </Track>
-            </Grid>
-        </ControlTemplate>
-        """);
 }

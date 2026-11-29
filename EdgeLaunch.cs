@@ -18,12 +18,12 @@ sealed class EdgeLaunchGesture
     long lastSample;
     bool triggered;
 
-    public double? Observe(bool atCorner, bool inTarget, long now)
+    public double? Observe(bool inTarget, long now)
     {
         if (!inTarget) { entered = null; triggered = false; }
         if (entered.HasValue && now - lastSample > MaxSampleGapMilliseconds) entered = null;
         lastSample = now;
-        if (triggered || !inTarget || (entered == null && !atCorner)) return null;
+        if (triggered || !inTarget) return null;
         entered ??= now;
         double progress = Math.Clamp((now - entered.Value) / (double)HoldMilliseconds, 0, 1);
         triggered = progress == 1;
@@ -36,11 +36,29 @@ static class EdgeLaunch
     internal const string Argument = "--corner-launcher";
     const string RunPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     const string RunValue = "SoftKeyCornerLauncher";
+    const string SettingsFile = "edge-launch.json";
     static string MutexName(string sid) => @"Local\SoftKey.CornerLauncher." + sid;
     static string PauseName(string sid) => @"Local\SoftKey.CornerPause." + sid;
     static string Command(string root) => $"\"{Path.Combine(root, "SoftKey.Startup.exe")}\" {Argument}";
 
-    internal static bool IsEnabled(string root)
+    static EdgeLaunchSettings ReadSettings() =>
+        SoftKeyStorage.Default.Load(SettingsFile, EdgeLaunchSettings.Default).Normalize();
+
+    internal static EdgeLaunchConfiguration ReadConfiguration() =>
+        new(IsEnabled(AppContext.BaseDirectory), ReadSettings());
+
+    internal static bool ApplyConfiguration(EdgeLaunchConfiguration desired)
+    {
+        var previous = ReadConfiguration();
+        var settings = desired.Settings.Normalize();
+        bool changedSettings = settings != previous.Settings;
+        if (changedSettings && !SoftKeyStorage.Default.Save(SettingsFile, settings)) return false;
+        if (desired.Enabled == previous.Enabled || SetEnabled(desired.Enabled)) return true;
+        if (changedSettings) SoftKeyStorage.Default.Save(SettingsFile, previous.Settings);
+        return false;
+    }
+
+    static bool IsEnabled(string root)
     {
         try
         {
@@ -50,7 +68,7 @@ static class EdgeLaunch
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException) { return false; }
     }
 
-    internal static bool SetEnabled(bool enable)
+    static bool SetEnabled(bool enable)
     {
         try
         {
@@ -115,8 +133,14 @@ static class EdgeLaunch
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var gesture = new EdgeLaunchGesture();
-        var title = new TextBlock { Text = "Starta SoftKey", FontWeight = FontWeights.SemiBold };
+        EdgeLaunchSettings settings = null;
+        Native.RECT lastArea = default;
+        var title = new TextBlock
+        {
+            Text = "Starta SoftKey", FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText
+        };
         var progress = new ProgressBar { Minimum = 0, Maximum = 1, Height = 5,
+            Foreground = SoftKeyPopupDesign.Accent, Background = SoftKeyPopupDesign.ActionSurface,
             Template = SoftKeyPopupDesign.ProgressTemplate, Margin = new Thickness(0, 7, 0, 0) };
         var panel = new Window
         {
@@ -133,17 +157,21 @@ static class EdgeLaunch
             long now = Environment.TickCount64;
             if (DesktopStartupReady.IsSet(sid) || !StartupLauncher.IsUnlockedDesktop() || Native.LeftMouseButtonDown ||
                 !Native.GetCursorPos(out var point) ||
-                !WindowPositioning.TryWorkArea(new Native.RECT { Right = 1, Bottom = 1 }, out var area))
+                !WindowPositioning.TryPrimaryWorkArea(out var area))
             {
-                gesture.Observe(false, false, now);
+                settings = null;
+                gesture.Observe(false, now);
                 if (panel.IsVisible) panel.Hide();
                 return;
             }
-            bool atCorner = point.X >= area.Right - 12 && point.X < area.Right && point.Y >= area.Top && point.Y < area.Top + 12;
-            bool inTarget = atCorner;
-            if (panel.IsVisible && Native.GetWindowRect(new WindowInteropHelper(panel).Handle, out var target))
-                inTarget = point.X >= target.Left && point.X < target.Right && point.Y >= target.Top && point.Y < target.Bottom;
-            double? value = gesture.Observe(atCorner, inTarget, now);
+            settings ??= ReadSettings();
+            if (!lastArea.Equals(area))
+            {
+                lastArea = area;
+                gesture.Observe(false, now);
+                if (panel.IsVisible) panel.Hide();
+            }
+            double? value = gesture.Observe(EdgeLaunchSettings.Contains(settings.Target(area), point), now);
             if (value is null) { if (panel.IsVisible) panel.Hide(); return; }
             progress.Value = value.Value;
             if (value == 1)
@@ -158,7 +186,11 @@ static class EdgeLaunch
             panel.Show();
             var handle = new WindowInteropHelper(panel).Handle;
             if (Native.GetWindowRect(handle, out var bounds))
-                Native.MoveWithoutActivation(handle, area.Right - (bounds.Right - bounds.Left), area.Top);
+            {
+                var position = settings.Align(area, Math.Min(area.Right - area.Left, bounds.Right - bounds.Left),
+                    Math.Min(area.Bottom - area.Top, bounds.Bottom - bounds.Top));
+                Native.MoveWithoutActivation(handle, position.Left, position.Top);
+            }
         };
         timer.Start();
         try { return app.Run(); }

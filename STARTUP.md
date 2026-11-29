@@ -1,8 +1,10 @@
 # Startup-inställningar
 
-## Start från skärmens hörn
+## Start från skärmkant eller hörn
 
-I **Arkiv → Startup…** finns valet **Starta från skärmens hörn** under **Reservstart med HeadMouse**. När tangentbordet är stängt kan du föra pekaren till övre högra hörnet på huvudskärmens arbetsyta. Håll kvar i den synliga ytan i två sekunder för att starta SoftKey. Nedräkningen avbryts om du lämnar ytan, datorn låses eller skrivbordet blir inaktivt.
+I **Arkiv → Startup…** aktiverar du **Starta från en skärmkant eller ett hörn** under **Reservstart med HeadMouse**. Fliken **Kantstart** visar placeringen på huvudskärmen och de aktuella måtten. Välj bland fyra kanter och fyra hörn och justera aktiveringsytan mellan 1 och 20 procent av arbetsytans kortsida. Vid kantstart ligger ytan mitt på kanten. För tidigare installationer utan sparad placering används övre högra hörnet och en storlek på 6 procent. Spara ändringarna med **Verkställ** eller **OK**.
+
+Med tangentbordet stängt börjar nedräkningen när pekaren förs in i aktiveringsytan. Håll kvar någonstans i ytan i två sekunder för att starta SoftKey. Nedräkningen avbryts om du lämnar ytan, datorn låses eller skrivbordet blir inaktivt.
 
 Valet gäller den aktuella Windows-användaren och kan slås på eller av i **Startup** utan administratörsgodkännande när övriga startval är oförändrade. Den signerade startkomponenten kör separat från tangentbordet och validerar installationen inför start. Den skickar ingen artificiell musinmatning. Uppdateraren pausar startprocessen vid filbyte.
 

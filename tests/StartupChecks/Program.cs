@@ -42,6 +42,7 @@ static class StartupChecks
             {
                 DesktopRecovery();
                 CornerLaunchGesture();
+                EdgeLaunchGeometry();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 DesktopRecoveryDialog();
                 app.Shutdown();
@@ -874,26 +875,48 @@ static class StartupChecks
         cancelWindow.ApplyAsync(true).GetAwaiter().GetResult();
         Check(cancelled.Calls == 0, "OK without an edited Startup setting makes no startup changes");
 
-        bool cornerSaved = false;
+        var cornerSaved = new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default);
         bool allowCornerSave = true;
         var cornerService = new Service { State = new(true, true, true) };
         var cornerWindow = new StartupSettingsWindow(
             cornerService,
             () => cornerSaved,
-            enable => { if (!allowCornerSave) return false; cornerSaved = enable; return true; })
+            desired => { if (!allowCornerSave) return false; cornerSaved = desired; return true; })
         { WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000 };
         cornerWindow.Show(); Pump();
         var cornerToggle = Field<SoftKeyCheckBox>(cornerWindow, "cornerLaunch");
         var cornerApply = Field<Button>(cornerWindow, "apply");
+        var cornerTabs = Field<TabControl>(cornerWindow, "tabs");
+        Check(!cornerTabs.IsVisible, "the corner-launch page is unavailable until the option is checked");
         cornerToggle.IsChecked = true;
-        Check(cornerApply.IsEnabled && Field<TextBlock>(cornerWindow, "activeCountText").Text == "4 av 4 aktiva",
+        Check(cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0 && cornerApply.IsEnabled
+            && Field<TextBlock>(cornerWindow, "activeCountText").Text == "4 av 4 aktiva",
             "toggling corner launch updates the 4-option count badge and enables Verkställ");
         Render(cornerWindow, Path.Combine(output, "startup-corner-active.png"));
+        cornerTabs.SelectedIndex = 1;
+        var cornerPage = Field<EdgeLaunchSettingsPage>(cornerWindow, "edgeSettings");
+        var size = Field<Slider>(cornerPage, "areaSize");
+        var choices = Field<Dictionary<EdgeLaunchPosition, RadioButton>>(cornerPage, "positions");
+        choices[EdgeLaunchPosition.Bottom].IsChecked = true;
+        size.Value = 12;
+        Pump(200);
+        var shown = Field<TextBlock>(cornerPage, "previewSize");
+        Check(cornerPage.IsVisible && shown.Text.StartsWith("Nederkant", StringComparison.Ordinal)
+            && cornerPage.Settings == new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 12),
+            "placement and size update the corner-launch preview while the draft is open");
+        Render(cornerWindow, Path.Combine(output, "startup-edge-preview.png"));
         cornerWindow.ApplyAsync(false).GetAwaiter().GetResult();
-        Check(cornerSaved && cornerService.Calls == 0 && !cornerApply.IsEnabled,
-            "saving only corner launch applies directly for the user without invoking elevated StartupClient");
+        Check(cornerSaved == new EdgeLaunchConfiguration(true, new(EdgeLaunchPosition.Bottom, 12))
+            && cornerService.Calls == 0 && !cornerApply.IsEnabled,
+            "saving only edge settings applies the exact preview directly without invoking the elevated StartupClient");
+        size.Value = 14;
+        Check(cornerApply.IsEnabled && cornerSaved.Settings.SizePercent == 12,
+            "editing only the size keeps the live activation area unchanged until Apply");
+        size.Value = 12;
+        Check(!cornerApply.IsEnabled, "reverting the activation area clears the pending change");
         allowCornerSave = false;
         cornerToggle.IsChecked = false;
+        Check(!cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0, "turning off edge launch returns to the start choices");
         cornerWindow.ApplyAsync(true).GetAwaiter().GetResult();
         Check(cornerWindow.IsVisible && cornerApply.IsEnabled
             && Field<TextBlock>(cornerWindow, "status").Foreground == SoftKeyPopupDesign.ErrorText,
@@ -901,6 +924,7 @@ static class StartupChecks
         cornerWindow.Close();
 
         CornerLaunchGesture();
+        EdgeLaunchGeometry();
         ProfileBackupRoundTrip();
         OtherDialogs(output);
         WordListRowActions(output);
@@ -3829,17 +3853,42 @@ static class StartupChecks
     static void CornerLaunchGesture()
     {
         var gesture = new EdgeLaunchGesture();
-        Check(gesture.Observe(false, true, 0) == null, "approaching the corner panel from the side cannot arm the launcher");
-        Check(gesture.Observe(true, true, 100) == 0, "entering the small corner starts a fresh countdown");
-        for (int time = 200; time < 1200; time += 100) gesture.Observe(false, true, time);
-        Check(gesture.Observe(false, false, 1200) == null && gesture.Observe(false, true, 1300) == null,
-            "leaving the visible launch target cancels the countdown");
-        gesture.Observe(true, true, 1400);
-        Check(gesture.Observe(false, true, 2000) == null, "missing motion samples cannot complete a corner countdown");
-        gesture.Observe(true, true, 2100);
-        for (int time = 2200; time < 4100; time += 100) gesture.Observe(false, true, time);
-        Check(gesture.Observe(false, true, 4100) == 1 && gesture.Observe(true, true, 4200) == null,
+        Check(gesture.Observe(false, 0) == null, "outside the chosen area the launcher stays hidden");
+        Check(gesture.Observe(true, 100) == 0, "entering the configured target starts a fresh countdown");
+        for (int time = 200; time < 1200; time += 100) gesture.Observe(true, time);
+        Check(gesture.Observe(false, 1200) == null && gesture.Observe(true, 1300) == 0,
+            "leaving the activation area cancels the countdown");
+        Check(gesture.Observe(true, 3100) == 0, "missing motion samples restart the countdown");
+        for (int time = 3200; time < 5100; time += 100) gesture.Observe(true, time);
+        Check(gesture.Observe(true, 5100) == 1 && gesture.Observe(true, 5200) == null,
             "two seconds of continuous dwell launches once until the pointer leaves");
+    }
+
+    static void EdgeLaunchGeometry()
+    {
+        var area = new Native.RECT { Left = -1200, Top = 20, Right = 0, Bottom = 820 };
+        (EdgeLaunchPosition Position, int Left, int Top, int Width, int Height)[] expected =
+        [
+            (EdgeLaunchPosition.TopLeft, -1200, 20, 80, 80), (EdgeLaunchPosition.Top, -760, 20, 320, 80),
+            (EdgeLaunchPosition.TopRight, -80, 20, 80, 80), (EdgeLaunchPosition.Left, -1200, 260, 80, 320),
+            (EdgeLaunchPosition.Right, -80, 260, 80, 320), (EdgeLaunchPosition.BottomLeft, -1200, 740, 80, 80),
+            (EdgeLaunchPosition.Bottom, -760, 740, 320, 80), (EdgeLaunchPosition.BottomRight, -80, 740, 80, 80)
+        ];
+        foreach (var (position, x, y, width, height) in expected)
+        {
+            var selection = new EdgeLaunchSettings(position, 10);
+            var zone = selection.Target(area);
+            Check(zone.Left == x && zone.Top == y && zone.Right == x + width && zone.Bottom == y + height,
+                "the preview and worker geometry anchor and size " + position + " within the actual work area");
+        }
+        var small = new EdgeLaunchSettings(EdgeLaunchPosition.TopRight, 1);
+        var large = small with { SizePercent = 20 };
+        var point = new Native.POINT { X = -150, Y = 50 };
+        Check(!EdgeLaunchSettings.Contains(small.Target(area), point) && EdgeLaunchSettings.Contains(large.Target(area), point)
+            && !EdgeLaunchSettings.Contains(large.Target(area), new Native.POINT { X = 0, Y = 50 }),
+            "increasing the activation area admits more starting and holding points, without crossing the work area");
+        Check(new EdgeLaunchSettings((EdgeLaunchPosition)99, 40).Normalize() == new EdgeLaunchSettings(EdgeLaunchPosition.TopRight, 20),
+            "legacy defaults and malformed saved values use known positions and bounded sizes");
     }
 
     static void ProfileBackupRoundTrip()
