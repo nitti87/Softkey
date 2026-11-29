@@ -354,7 +354,9 @@ partial class KeyboardWindow
         if (mouseActions.IsDragging) return DwellTarget.DragDrop;
         if (!cfg.AutoClick) return DwellTarget.None;
         if (!ownWindow) return DwellTarget.External;
-        if (mouseWin?.IsPointerOverSignInHelp == true) return DwellTarget.None;
+        if (mouseWin?.IsPointerOverSignInHelp == true
+            || (updateConnectionStatus?.IsVisible == true && IsPointInside(updateConnectionStatus, screen)))
+            return DwellTarget.None;
         if (!mainWindowActionsLocked && mouseActions.IsDragSelected)
         {
             int hit = Native.HitTestAt(point, new WindowInteropHelper(this).Handle);

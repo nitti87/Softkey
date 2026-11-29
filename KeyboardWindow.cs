@@ -43,7 +43,8 @@ partial class KeyboardWindow : Window
     readonly DispatcherTimer topmostTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(250) };
     readonly DispatcherTimer dwellTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
     TextBlock statusText;
-    TextBlock updateConnectionStatus;
+    Border updateConnectionStatus;
+    Viewbox updateConnectionIconBox;
     TextBlock dragKeyStatus;
     TextBlock modifierStatus;
     ScrollViewer suggestionViewport;
@@ -502,7 +503,8 @@ partial class KeyboardWindow : Window
         }
         statusText.FontSize = Math.Min(StatusFontSize, fs);
         if (dragKeyStatus != null) dragKeyStatus.FontSize = statusText.FontSize;
-        if (updateConnectionStatus != null) updateConnectionStatus.FontSize = statusText.FontSize;
+        if (updateConnectionIconBox != null)
+            updateConnectionIconBox.Width = updateConnectionIconBox.Height = Math.Clamp(statusText.FontSize + 1.5, 11, 13.5);
         ScaleMenuText(fs);
     }
 
@@ -550,16 +552,6 @@ partial class KeyboardWindow : Window
         if (!secureMode)
         {
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            updateConnectionStatus = new TextBlock
-            {
-                Text = SoftKeyUpdates.OfflineMessage, Foreground = SoftKeyKeyDesign.SlateAccentText,
-                FontSize = StatusFontSize, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 8, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false
-            };
-            AutomationProperties.SetLiveSetting(updateConnectionStatus, AutomationLiveSetting.Polite);
-            Grid.SetColumn(updateConnectionStatus, nextColumn++);
-            row.Children.Add(updateConnectionStatus);
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             dragKeyStatus = new TextBlock
             {
                 Foreground = SoftKeyKeyDesign.SlateAccentText, FontSize = StatusFontSize, FontWeight = FontWeights.SemiBold,
@@ -575,8 +567,12 @@ partial class KeyboardWindow : Window
                 Foreground = SoftKeyKeyDesign.SlateAccent, FontSize = StatusFontSize,
                 FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetColumn(modifierStatus, nextColumn);
+            Grid.SetColumn(modifierStatus, nextColumn++);
             row.Children.Add(modifierStatus);
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            updateConnectionStatus = CreateDiscreetOfflineIcon(out updateConnectionIconBox);
+            Grid.SetColumn(updateConnectionStatus, nextColumn);
+            row.Children.Add(updateConnectionStatus);
         }
         return new Border
         {
@@ -587,6 +583,68 @@ partial class KeyboardWindow : Window
             UseLayoutRounding = true,
             Child = row
         };
+    }
+
+    static Border CreateDiscreetOfflineIcon(out Viewbox iconBox)
+    {
+        var subtleStroke = new SolidColorBrush(Color.FromRgb(0x7A, 0x75, 0x6B));
+        subtleStroke.Freeze();
+
+        var canvas = new Canvas { Width = 14, Height = 14 };
+        canvas.Children.Add(new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 2.4,6.7 A 6.5,6.5 0 0 1 11.6,6.7 M 4.6,8.8 A 3.4,3.4 0 0 1 9.4,8.8"),
+            Stroke = subtleStroke,
+            StrokeThickness = 1.35,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round
+        });
+        var dot = new System.Windows.Shapes.Ellipse
+        {
+            Width = 1.9, Height = 1.9, Fill = subtleStroke
+        };
+        Canvas.SetLeft(dot, 6.05);
+        Canvas.SetTop(dot, 10.35);
+        canvas.Children.Add(dot);
+
+        // Tunn halo i statusradens egen färg så att snedstrecket avtecknar sig rent även vid låg kontrast.
+        canvas.Children.Add(new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 2.3,2.3 L 11.7,11.7"),
+            Stroke = WindowSurface,
+            StrokeThickness = 2.8,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round
+        });
+        canvas.Children.Add(new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 2.3,2.3 L 11.7,11.7"),
+            Stroke = subtleStroke,
+            StrokeThickness = 1.35,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round
+        });
+
+        iconBox = new Viewbox
+        {
+            Width = 13, Height = 13, Stretch = Stretch.Uniform,
+            Child = canvas
+        };
+
+        var container = new Border
+        {
+            Background = Brushes.Transparent,
+            Padding = new Thickness(2, 1, 2, 1),
+            Margin = new Thickness(6, 0, 1, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = 0.72,
+            Visibility = Visibility.Collapsed,
+            ToolTip = SoftKeyUpdates.OfflineMessage,
+            Child = iconBox
+        };
+        AutomationProperties.SetName(container, SoftKeyUpdates.OfflineMessage);
+        AutomationProperties.SetLiveSetting(container, AutomationLiveSetting.Polite);
+        return container;
     }
 
     void OpenMouseSettings()

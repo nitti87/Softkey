@@ -4527,7 +4527,7 @@ static class StartupChecks
                 keyboard.EnableUpdateChecks(cancel => SoftKeyUpdates.CheckAsync(client, 41, cancel), () => internetAvailable);
                 var timer = Field<DispatcherTimer>(keyboard, "updateTimer");
                 var connectivityTimer = Field<DispatcherTimer>(keyboard, "connectivityTimer");
-                var offlineStatus = Field<TextBlock>(keyboard, "updateConnectionStatus");
+                var offlineStatus = Field<Border>(keyboard, "updateConnectionStatus");
                 Check(!timer.IsEnabled && feed.Requests == 0, "a suspended launch defers the initial update check");
                 suspended.SetValue(keyboard, false);
                 Call(keyboard, "ResumeUpdateChecks");
@@ -4536,9 +4536,13 @@ static class StartupChecks
                 internetAvailable = false;
                 ObserveConnectivityChange();
                 Check(feed.Requests == 0 && !timer.IsEnabled && connectivityTimer.IsEnabled
-                    && offlineStatus.IsVisible && offlineStatus.Text == "Ingen internetanslutning" && !offlineStatus.IsHitTestVisible
+                    && offlineStatus.IsVisible && Equals(offlineStatus.ToolTip, "Ingen internetanslutning")
+                    && AutomationProperties.GetName(offlineStatus) == "Ingen internetanslutning"
+                    && !Descendants<TextBlock>(offlineStatus).Any()
+                    && Descendants<System.Windows.Shapes.Path>(offlineStatus).Count() >= 2
+                    && offlineStatus.Opacity is > 0.5 and < 0.85
                     && Field<SoftKeyUpdateWindow>(keyboard, "updateWindow") == null,
-                    "losing internet shows the message in the keyboard before any update check or dialog opens");
+                    "losing internet shows the discreet offline icon in the bottom-right corner without status text");
                 Render(keyboard, Path.Combine(output, "update-keyboard-offline.png"));
                 keyboard.CheckUpdateOnMenuOpen();
                 Pump();
