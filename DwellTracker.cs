@@ -3,20 +3,21 @@ using System.Collections.Generic;
 
 enum DwellTarget { None, AutoClick, RightClick, DoubleClick, Drag, DragDrop, MoveKeyboard, MoveDragKey, UndockDragKey, ResizeLeft, ResizeRight, ResizeTop, ResizeBottom, ResizeTopLeft, ResizeTopRight, ResizeBottomLeft, ResizeBottomRight, SoftKeyControl, SoftKeyRepeat, External, ToggleKeyboard, ToggleKeyboardHeader, MiddleDrag, RightDrag, CloseSoftKey, MoveKeyboardEdge }
 
-// Tracks one dwell visit with a rolling SofType-style Jitter Box.
+// Tracks one dwell visit with a SofType-style Jitter Box that re-centers cleanly during braking.
 // Distinct SoftKey controls still start a fresh dwell even inside the jitter box.
 sealed class DwellTracker
 {
     const int RearmDistancePx = 4;
     const int RearmDelayMs = 120;
     const int MaxRearmSampleGapMs = 200;
+    const int BrakingSettleMs = 120;
+    const int MinSettleTolerancePx = 2;
     int anchorX, anchorY;
     double since;
     DwellTarget target;
     object control;
     (int X, int Y) lastPoint;
     (int X, int Y)? lastMotionPoint;
-    readonly List<(int X, int Y, double Time)> visitSamples = new();
     readonly Queue<(int X, int Y, double Time)> recentMotion = new();
     AxisTravel horizontalTravel, verticalTravel;
     DwellMotionTuning motion = DwellMotionTuning.Standard;
@@ -55,14 +56,13 @@ sealed class DwellTracker
         initialized = false;
         control = null;
         repeating = false;
-        visitSamples.Clear();
         VisitVersion++;
     }
 
     static bool MovedBeyond(int x, int y, int fromX, int fromY, int tolerance)
         => Math.Abs((long)x - fromX) > tolerance || Math.Abs((long)y - fromY) > tolerance;
 
-    // Sample movement and advance the rolling jitter window continuously.
+    // Sample movement and re-center the Jitter Box cleanly without pre-charging travel time.
     public bool ObserveMovement(int x, int y, int jitterPx, double now)
     {
         bool moving = MotionFilter != DwellMotionFilter.Off && ObserveTravel(x, y, now);
@@ -70,39 +70,20 @@ sealed class DwellTracker
         if (initialized)
         {
             if (moving || (repeating && MovedBeyond(x, y, anchorX, anchorY, jitterPx))) Reset();
-            else if (!repeating) SlideWindow(x, y, jitterPx, now);
+            else if (!repeating) UpdateJitterBox(x, y, jitterPx, now);
         }
         return repeating || !clickPoint.HasValue || outsideClickAreaSince.HasValue;
     }
 
-    void SlideWindow(int x, int y, int jitterPx, double now)
+    void UpdateJitterBox(int x, int y, int jitterPx, double now)
     {
-        if (visitSamples.Count > 0 && visitSamples[^1].X == x && visitSamples[^1].Y == y) return;
-        visitSamples.Add((x, y, now));
-        int validStart = 0;
-        while (validStart < visitSamples.Count - 1)
-        {
-            var candidate = visitSamples[validStart];
-            bool allInside = true;
-            for (int i = validStart + 1; i < visitSamples.Count; i++)
-            {
-                if (MovedBeyond(visitSamples[i].X, visitSamples[i].Y, candidate.X, candidate.Y, jitterPx))
-                {
-                    allInside = false;
-                    break;
-                }
-            }
-            if (allInside) break;
-            validStart++;
-        }
-        if (validStart > 0)
-        {
-            visitSamples.RemoveRange(0, validStart);
-            anchorX = visitSamples[0].X;
-            anchorY = visitSamples[0].Y;
-            since = visitSamples[0].Time;
-            VisitVersion++;
-        }
+        int settleTolerance = Math.Max(MinSettleTolerancePx, jitterPx / 2);
+        int activeTolerance = now - since <= BrakingSettleMs ? settleTolerance : jitterPx;
+        if (!MovedBeyond(x, y, anchorX, anchorY, activeTolerance)) return;
+        anchorX = x;
+        anchorY = y;
+        since = now;
+        VisitVersion++;
     }
 
     bool ObserveTravel(int x, int y, double now)
@@ -221,8 +202,6 @@ sealed class DwellTracker
         }
         if (!sameVisit)
         {
-            visitSamples.Clear();
-            visitSamples.Add((x, y, now));
             anchorX = x;
             anchorY = y;
             target = nextTarget;
@@ -246,8 +225,6 @@ sealed class DwellTracker
             clickPoint = lastPoint;
             clickedTarget = target;
             clickedControl = control;
-            visitSamples.Clear();
-            visitSamples.Add((lastPoint.X, lastPoint.Y, now));
             anchorX = lastPoint.X;
             anchorY = lastPoint.Y;
         }

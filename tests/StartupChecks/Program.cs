@@ -345,19 +345,19 @@ static class StartupChecks
 
     static void DwellMovementState()
     {
-        var sliding = new DwellTracker();
-        Check(sliding.MotionFilter == DwellMotionFilter.Off && new Settings().MotionFilter == DwellMotionFilter.Off,
-            "the rolling SofType jitter box runs unobstructed with the motion filter off by default");
-        bool SlidingAt(int x, double time) => sliding.Update(x, 50, DwellTarget.External, time, 800, 10, false, new IntPtr(1));
-        Check(!SlidingAt(100, 0) && !SlidingAt(106, 32) && !SlidingAt(111, 64)
-            && !SlidingAt(113, 400) && !SlidingAt(109, 750) && !SlidingAt(112, 831) && SlidingAt(112, 832),
-            "decelerating into a target slides the jitter window forward smoothly instead of restarting from zero");
+        var softypeBox = new DwellTracker();
+        Check(softypeBox.MotionFilter == DwellMotionFilter.Off && new Settings().MotionFilter == DwellMotionFilter.Off,
+            "the SofType jitter box runs unobstructed with the motion filter off by default");
+        bool BoxAt(int x, double time) => softypeBox.Update(x, 50, DwellTarget.External, time, 800, 25, false, new IntPtr(1));
+        Check(!BoxAt(80, 0) && !BoxAt(98, 80) && !BoxAt(120, 300)
+            && !BoxAt(100, 800) && !BoxAt(100, 879) && BoxAt(100, 880),
+            "braking into a target re-centers the SofType box where the head settles without pre-charging travel time");
 
-        sliding = new DwellTracker();
+        softypeBox = new DwellTracker();
         bool sweepingClicked = false;
-        for (int now = 0; now <= 1200; now += 32)
-            sweepingClicked |= sliding.Update(now / 16, 50, DwellTarget.External, now, 800, 10, false, new IntPtr(1));
-        Check(!sweepingClicked, "continuous travel across an external window never clicks while sliding through the jitter box");
+        for (int now = 0; now <= 2000; now += 100)
+            sweepingClicked |= softypeBox.Update(now / 100 * 15, 50, DwellTarget.External, now, 800, 25, false, new IntPtr(1));
+        Check(!sweepingClicked, "steady gliding across an external window keeps re-centering the box without false clicks");
 
         var tracker = new DwellTracker();
         tracker.SetMotionFilter(DwellMotionFilter.Standard);
