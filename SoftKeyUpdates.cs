@@ -24,6 +24,8 @@ static class SoftKeyUpdates
 
     const string Repository = "nitti87/Softkey";
     const string ReleasesApi = "https://api.github.com/repos/" + Repository + "/releases";
+    const string FallbackFeedUrl = "https://github.com/" + Repository + "/releases/download/softkey-feed/latest-preview.json";
+    const long MaxFeedBytes = 256L * 1024;
     const long MaxArchiveBytes = 64L * 1024 * 1024;
 
     static readonly string Cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoftKey", "Updates");
@@ -163,6 +165,8 @@ static class SoftKeyUpdates
                         return cachedPreview;
                 }
             }
+            if (page == 1 && response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+                return await CheckFallbackFeedAsync(client, installedBuild, timeout.Token).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new IOException("Det gick inte att söka efter uppdateringar. Försök igen.");
             if (page == 1) firstPageETag = response.Headers.ETag;
@@ -186,6 +190,50 @@ static class SoftKeyUpdates
             }
         }
         return selected;
+    }
+
+    static async Task<Preview> CheckFallbackFeedAsync(HttpClient client, long installedBuild, CancellationToken cancel)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, FallbackFeedUrl);
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+        request.Headers.Add("Accept", "application/octet-stream");
+        using var initialResponse = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
+        HttpResponseMessage feedResponse = initialResponse;
+        HttpResponseMessage redirectedResponse = null;
+        try
+        {
+            if (initialResponse.StatusCode == HttpStatusCode.Found)
+            {
+                var location = initialResponse.Headers.Location;
+                if (!IsAllowedDownloadRedirect(location))
+                    throw new IOException("Det gick inte att söka efter uppdateringar. Försök igen.");
+                using var redirectRequest = new HttpRequestMessage(HttpMethod.Get, location);
+                redirectRequest.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+                redirectedResponse = await client.SendAsync(redirectRequest, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
+                feedResponse = redirectedResponse;
+            }
+            if (feedResponse.StatusCode != HttpStatusCode.OK)
+                throw new IOException("Det gick inte att söka efter uppdateringar. Försök igen.");
+            if (feedResponse.Content.Headers.ContentLength > MaxFeedBytes)
+                throw new IOException("Uppdateringens paketmetadata är ogiltig.");
+
+            using var stream = await feedResponse.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false);
+            using var memory = new MemoryStream();
+            byte[] buffer = new byte[16384];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, cancel).ConfigureAwait(false)) > 0)
+            {
+                if (memory.Length + read > MaxFeedBytes)
+                    throw new IOException("Uppdateringens paketmetadata är ogiltig.");
+                memory.Write(buffer, 0, read);
+            }
+            string json = System.Text.Encoding.UTF8.GetString(memory.GetBuffer(), 0, (int)memory.Length);
+            return ParsePreviewJson(json, installedBuild);
+        }
+        finally
+        {
+            redirectedResponse?.Dispose();
+        }
     }
 
     internal static Preview ParsePreviewJson(string releasesJson, long installedBuild)

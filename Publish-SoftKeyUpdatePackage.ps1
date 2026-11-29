@@ -82,6 +82,7 @@ try {
         if (-not $release.draft) {
             # Confirm customers can see and download the published package without GitHub credentials.
             $null = Confirm-SoftKeyPublicPreview $release $asset $manifest $receivedPackage $certificate
+            Publish-SoftKeyFallbackFeed -Release $release -Asset $asset -Headers $headers
         }
 
         [pscustomobject]@{

@@ -4081,13 +4081,31 @@ static class StartupChecks
         public bool RequestsArePublicAndRevalidated { get; private set; } = true;
         public string Json { get; set; }
         public string ETag { get; set; }
+        public bool RateLimitApi { get; set; }
+        public string FallbackJson { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests++;
+            if (request.RequestUri.Host == "github.com"
+                && request.RequestUri.AbsolutePath.EndsWith("/releases/download/softkey-feed/latest-preview.json"))
+            {
+                RequestsArePublicAndRevalidated &= request.Method == HttpMethod.Get
+                    && request.Headers.Authorization == null && request.Headers.CacheControl?.NoCache == true;
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://objects.githubusercontent.com/softkey-feed/latest-preview.json");
+                return Task.FromResult(redirect);
+            }
+            if (request.RequestUri.Host == "objects.githubusercontent.com")
+            {
+                return Task.FromResult(FallbackJson == null
+                    ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                    : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(FallbackJson) });
+            }
             RequestsArePublicAndRevalidated &= request.Method == HttpMethod.Get
                 && request.RequestUri.Host == "api.github.com" && request.RequestUri.AbsolutePath.EndsWith("/releases")
                 && request.Headers.Authorization == null && request.Headers.CacheControl?.NoCache == true;
+            if (RateLimitApi) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
             if (Json == null) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             if (ETag != null && request.Headers.IfNoneMatch.Any(tag => tag.Tag == ETag))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotModified));
@@ -4188,6 +4206,12 @@ static class StartupChecks
                 RunScheduledCheck();
                 Check(feed.Requests == beforeConditional + 1 && indicator.IsVisible && Field<SoftKeyUpdates.Preview>(keyboard, "availableUpdate")?.BuildNumber == 44,
                     "conditional ETag polling preserves the detected update on HTTP 304 without burning public rate limit");
+                feed.RateLimitApi = true;
+                feed.FallbackJson = JsonForBuild(45);
+                RunScheduledCheck();
+                Check(feed.RequestsArePublicAndRevalidated && indicator.IsVisible
+                    && Field<SoftKeyUpdates.Preview>(keyboard, "availableUpdate")?.BuildNumber == 45,
+                    "HTTP 403 rate limiting on GitHub API falls back seamlessly to the non-API release feed");
 
                 void RunScheduledCheck()
                 {
@@ -4246,15 +4270,34 @@ static class StartupChecks
                     "up-to-date state hides release notes and shows the check button");
                 Render(searching, Path.Combine(output, "dialog-update-uptodate.png"));
 
+                int transientAttempts = 0;
+                var transientFetch = new SoftKeyUpdateWindow(null, () =>
+                {
+                    transientAttempts++;
+                    return transientAttempts < 3
+                        ? Task.FromException<SoftKeyUpdates.Preview>(new IOException("temporary wifi hiccup"))
+                        : Task.FromResult<SoftKeyUpdates.Preview>(null);
+                }, (_, _) => Task.CompletedTask, TimeSpan.FromMilliseconds(5));
+                try
+                {
+                    ShowOffscreen(transientFetch);
+                    Pump(80);
+                    Check(transientAttempts == 3
+                        && Field<Border>(transientFetch, "feedbackCard").Visibility == Visibility.Collapsed
+                        && Field<Button>(transientFetch, "check").IsEnabled,
+                        "transient network errors retry silently and succeed without flashing an error card");
+                }
+                finally { transientFetch.Close(); }
+
                 var failedFetch = new SoftKeyUpdateWindow(null, () => Task.FromException<SoftKeyUpdates.Preview>(new IOException("offline")),
-                    (_, _) => Task.CompletedTask);
+                    (_, _) => Task.CompletedTask, TimeSpan.FromMilliseconds(5));
                 try
                 {
                     ShowOffscreen(failedFetch);
-                    Pump();
+                    Pump(80);
                     Check(Field<Border>(failedFetch, "feedbackCard").Visibility == Visibility.Visible
                         && Field<Button>(failedFetch, "check").IsEnabled,
-                        "failed update check shows feedback card and allows retry");
+                        "persistent update check failure shows feedback card after silent retries");
                 }
                 finally { failedFetch.Close(); }
             }

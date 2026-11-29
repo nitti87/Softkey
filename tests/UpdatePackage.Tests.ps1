@@ -212,6 +212,15 @@ try {
         if ($confirmed.Commit -cne $commit -or $transfer.Count -ne 2) {
             throw 'Publication must verify a fresh public download even when a verified local copy already exists.'
         }
+        $fallbackJson = Format-SoftKeyFallbackFeedJson $release $asset
+        if (-not $fallbackJson.StartsWith('[{') -or -not $fallbackJson.EndsWith('}]')) {
+            throw 'Fallback feed JSON must always serialize as a single-element JSON array in Windows PowerShell 5.1.'
+        }
+        $parsedFeed = ConvertFrom-Json $fallbackJson
+        if ($parsedFeed.tag_name -cne 'softkey-preview-42' -or $parsedFeed.target_commitish -cne $commit -or
+            $parsedFeed.assets[0].digest -cne $asset.digest) {
+            throw 'Fallback feed JSON lost release identity or asset digest.'
+        }
         Write-Output 'PASS publication requires a signed download accessible without credentials'
     }
 

@@ -1,4 +1,4 @@
-. (Join-Path $PSScriptRoot 'SoftKey.UpdatePackage.ps1')
+﻿. (Join-Path $PSScriptRoot 'SoftKey.UpdatePackage.ps1')
 Add-Type -AssemblyName System.Net.Http
 
 $softKeyReleaseRepository = 'nitti87/Softkey'
@@ -87,7 +87,7 @@ function Get-SoftKeyReleaseAsset($Release, [long]$BuildNumber) {
     $assets[0]
 }
 
-function Send-SoftKeyReleaseAsset([uri]$Uri, [hashtable]$Headers, [IO.Stream]$PackageStream) {
+function Send-SoftKeyReleaseAsset([uri]$Uri, [hashtable]$Headers, [IO.Stream]$PackageStream, [string]$ContentType = 'application/zip') {
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
     $client = [Net.Http.HttpClient]::new($handler)
@@ -103,7 +103,7 @@ function Send-SoftKeyReleaseAsset([uri]$Uri, [hashtable]$Headers, [IO.Stream]$Pa
         # Send the same locked stream that was verified, starting at its first byte.
         $PackageStream.Position = 0
         $request.Content = [Net.Http.StreamContent]::new($PackageStream)
-        $request.Content.Headers.ContentType = [Net.Http.Headers.MediaTypeHeaderValue]::new('application/zip')
+        $request.Content.Headers.ContentType = [Net.Http.Headers.MediaTypeHeaderValue]::new($ContentType)
         $request.Content.Headers.ContentLength = $PackageStream.Length
         $response = $client.SendAsync($request).GetAwaiter().GetResult()
         try {
@@ -208,6 +208,63 @@ function Confirm-SoftKeyPublicPreview($Release, $Asset, $Manifest, [string]$Path
     }
     Save-SoftKeyReleaseAsset -Asset $publicAsset -Headers $headers -Path $Path -Certificate $Certificate `
         -BuildNumber $Manifest.BuildNumber -Commit $Manifest.Commit
+}
+
+function Format-SoftKeyFallbackFeedJson($Release, $Asset) {
+    $entry = [ordered]@{
+        draft = $false
+        prerelease = $true
+        tag_name = [string]$Release.tag_name
+        target_commitish = [string]$Release.target_commitish
+        published_at = [string]$Release.published_at
+        body = [string]$Release.body
+        assets = @(
+            [ordered]@{
+                id = [long]$Asset.id
+                name = [string]$Asset.name
+                state = [string]$Asset.state
+                size = [long]$Asset.size
+                digest = [string]$Asset.digest
+            }
+        )
+    }
+    '[' + ($entry | ConvertTo-Json -Depth 5 -Compress) + ']'
+}
+
+function Publish-SoftKeyFallbackFeed($Release, $Asset, [hashtable]$Headers) {
+    $feedTag = 'softkey-feed'
+    $feedAssetName = 'latest-preview.json'
+    $existingFeeds = @(Get-SoftKeyReleases $Headers | Where-Object { $_.tag_name -ceq $feedTag })
+    if ($existingFeeds.Count -gt 1) { throw "More than one release uses $feedTag." }
+    $feedRelease = $existingFeeds | Select-Object -First 1
+    if (-not $feedRelease) {
+        $createBody = [Text.Encoding]::UTF8.GetBytes((@{
+            tag_name = $feedTag
+            target_commitish = [string]$Release.target_commitish
+            name = 'SoftKey update feed'
+            body = 'Metadatafil för versionssökning utan API-kvot.'
+            draft = $false
+            prerelease = $true
+            make_latest = 'false'
+        } | ConvertTo-Json -Compress))
+        $feedRelease = Invoke-RestMethod -Uri "$softKeyReleaseApi/releases" -Method Post -Body $createBody `
+            -ContentType 'application/json; charset=utf-8' -Headers $Headers -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 25
+    }
+    foreach ($oldAsset in @($feedRelease.assets | Where-Object { $_.name -ceq $feedAssetName })) {
+        $null = Invoke-RestMethod -Uri "$softKeyReleaseApi/releases/assets/$($oldAsset.id)" -Method Delete `
+            -Headers $Headers -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 25
+    }
+    $payload = [Text.Encoding]::UTF8.GetBytes((Format-SoftKeyFallbackFeedJson $Release $Asset))
+    $stream = [IO.MemoryStream]::new($payload)
+    try {
+        $uploadUri = "https://uploads.github.com/repos/$softKeyReleaseRepository/releases/$($feedRelease.id)/assets?name=$feedAssetName"
+        $uploaded = Send-SoftKeyReleaseAsset -Uri $uploadUri -Headers $Headers -PackageStream $stream -ContentType 'application/json'
+        if ($uploaded.name -cne $feedAssetName -or $uploaded.state -cne 'uploaded') {
+            throw 'GitHub did not confirm upload of latest-preview.json.'
+        }
+    } finally {
+        $stream.Dispose()
+    }
 }
 
 function Find-SoftKeyPreview([long]$InstalledBuildNumber, [hashtable]$Headers) {

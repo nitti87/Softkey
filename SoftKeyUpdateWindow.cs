@@ -5,6 +5,7 @@ using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -101,15 +102,19 @@ sealed class SoftKeyUpdateWindow : Window
     readonly Button close = SoftKeyButtonDesign.Action("Stäng");
     readonly Func<Task<SoftKeyUpdates.Preview>> fetch;
     readonly Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, Task> apply;
+    readonly TimeSpan checkRetryDelay;
+    readonly CancellationTokenSource windowLifetime = new();
     SoftKeyUpdates.Preview available;
     bool busy;
+    bool installing;
 
     public SoftKeyUpdateWindow(SoftKeyUpdates.Preview initial, Func<Task<SoftKeyUpdates.Preview>> fetch,
-        Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, Task> apply)
+        Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, Task> apply, TimeSpan? retryDelay = null)
     {
         Title = "Uppdateringar";
         this.fetch = fetch;
         this.apply = apply;
+        checkRetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(1200);
         ShowInTaskbar = false;
         ShowActivated = false;
         SourceInitialized += (_, _) => Native.NoActivate(new WindowInteropHelper(this).Handle);
@@ -207,9 +212,10 @@ sealed class SoftKeyUpdateWindow : Window
             sections.Width = Math.Clamp(area.Width - 24, 300, SoftKeySettingsDesign.Width);
             notesScroll.MaxHeight = Math.Clamp(area.Height - 310, 84, 220);
         });
-        Content = SoftKeyPopupDesign.Frame(Title, sections, Close, () => { if (!busy) DragMove(); });
+        Content = SoftKeyPopupDesign.Frame(Title, sections, Close, () => { if (!installing) DragMove(); });
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
-        Closing += (_, e) => { if (busy) e.Cancel = true; };
+        Closing += (_, e) => { if (installing) e.Cancel = true; };
+        Closed += (_, _) => { windowLifetime.Cancel(); windowLifetime.Dispose(); };
         SetAvailable(initial);
         if (initial == null) Loaded += async (_, _) => await Check();
     }
@@ -460,7 +466,8 @@ sealed class SoftKeyUpdateWindow : Window
     {
         check.Visibility = available == null ? Visibility.Visible : Visibility.Collapsed;
         install.Visibility = available != null ? Visibility.Visible : Visibility.Collapsed;
-        check.IsEnabled = close.IsEnabled = !busy;
+        check.IsEnabled = !busy;
+        close.IsEnabled = !installing;
         check.Opacity = check.IsEnabled ? 1 : 0.55;
         close.Opacity = close.IsEnabled ? 1 : 0.55;
         install.IsEnabled = !busy && available != null && SoftKeyUpdates.CanInstall;
@@ -489,10 +496,27 @@ sealed class SoftKeyUpdateWindow : Window
         ShowFeedback(null);
         try
         {
-            var result = await fetch();
+            const int maxAttempts = 3;
+            SoftKeyUpdates.Preview result = null;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    result = await fetch();
+                    break;
+                }
+                catch (Exception ex) when (attempt < maxAttempts && !windowLifetime.IsCancellationRequested &&
+                    ex is IOException or HttpRequestException or UnauthorizedAccessException or JsonException or
+                    InvalidOperationException or Win32Exception or OperationCanceledException)
+                {
+                    await Task.Delay(checkRetryDelay, windowLifetime.Token);
+                }
+            }
+            if (windowLifetime.IsCancellationRequested) return;
             busy = false;
             SetAvailable(result);
         }
+        catch (OperationCanceledException) when (windowLifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or HttpRequestException or UnauthorizedAccessException or JsonException or
             InvalidOperationException or Win32Exception or OperationCanceledException)
         {
@@ -505,14 +529,14 @@ sealed class SoftKeyUpdateWindow : Window
         finally
         {
             busy = false;
-            SetButtons();
+            if (!windowLifetime.IsCancellationRequested) SetButtons();
         }
     }
 
     async Task Install()
     {
         if (!install.IsEnabled) return;
-        busy = true;
+        busy = installing = true;
         SetButtons();
         ShowFeedback(null);
         summary.Visibility = Visibility.Collapsed;
@@ -522,7 +546,7 @@ sealed class SoftKeyUpdateWindow : Window
         try
         {
             await apply(available, status);
-            busy = false;
+            busy = installing = false;
             Close();
         }
         catch (Exception ex) when (ex is Win32Exception or IOException or HttpRequestException or UnauthorizedAccessException or
@@ -540,8 +564,8 @@ sealed class SoftKeyUpdateWindow : Window
         }
         finally
         {
-            busy = false;
-            SetButtons();
+            busy = installing = false;
+            if (!windowLifetime.IsCancellationRequested) SetButtons();
         }
     }
 }
