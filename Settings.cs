@@ -20,14 +20,14 @@ readonly record struct DwellMotionTuning(int RecentDistancePx, int RecentPeriodM
 // Ny inställning = lägg till en rad här.
 class Settings
 {
-    public const int MinDwellMs = 200, MaxDwellMs = 5000;
-    public const int MinJitterPx = 2, MaxJitterPx = 100;
+    public const int MinDwellMs = 200, DefaultDwellMs = 800, MaxDwellMs = 5000;
+    public const int MinJitterPx = 2, DefaultJitterPx = 25, MaxJitterPx = 100;
     public const int MinKeyGap = 3, DefaultKeyGap = 4, MaxKeyGap = 12;
     public const int MinKeyFontSizePercent = 75, DefaultKeyFontSizePercent = 100, MaxKeyFontSizePercent = 125;
 
     public bool AutoClick { get; set; } = true;
-    public int DwellMs { get; set; } = 800;      // tid pekaren ska vara stilla innan klick
-    public int JitterPx { get; set; } = 10;      // Jitter Box: hur många pixlar pekaren får röra sig från startpunkten
+    public int DwellMs { get; set; } = DefaultDwellMs;  // tid pekaren ska vara stilla innan klick
+    public int JitterPx { get; set; } = DefaultJitterPx; // Jitter Box: rekommenderat SofType-värde (25 px)
     public bool Repeat { get; set; } = false;    // klicka om och om igen var DwellMs
     public DwellMotionFilter MotionFilter { get; set; } = DwellMotionFilter.Off;
     public DwellMotionTuning? CustomMotion { get; set; }

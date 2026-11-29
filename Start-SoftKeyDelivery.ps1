@@ -38,6 +38,38 @@ function Set-DeliveryStatus([string]$State, [string]$Message = '') {
     }
 }
 
+function New-SoftKeyDeliveryTriggers([string]$Account) {
+    $periodic = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2)
+    $logon = New-ScheduledTaskTrigger -AtLogOn -User $Account
+    $wakeClass = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace Root/Microsoft/Windows/TaskScheduler
+    $wakeQuery = '<QueryList><Query Id="0" Path="System"><Select Path="System">' +
+        '*[System[(Provider[@Name=''Microsoft-Windows-Power-Troubleshooter''] and EventID=1) or ' +
+        '(Provider[@Name=''Microsoft-Windows-Kernel-Power''] and (EventID=107 or EventID=507))]]' +
+        '</Select></Query></QueryList>'
+    $wake = New-CimInstance -ClientOnly -CimClass $wakeClass -Property @{
+        Enabled = $true
+        Delay = 'PT5S'
+        Subscription = $wakeQuery
+    }
+    @($periodic, $logon, $wake)
+}
+
+function Sync-SoftKeyDeliverySchedule {
+    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { return }
+    $existing = Get-ScheduledTask -TaskName 'SoftKey-DeliverUpdates' -ErrorAction SilentlyContinue
+    if (-not $existing -or -not $existing.Principal.UserId) { return }
+    $classes = @($existing.Triggers | ForEach-Object { $_.CimClass.CimClassName })
+    $timeTrigger = $existing.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' } | Select-Object -First 1
+    if ($classes -contains 'MSFT_TaskLogonTrigger' -and $classes -contains 'MSFT_TaskEventTrigger' -and
+        $timeTrigger -and $timeTrigger.Repetition.Interval -eq 'PT2M') {
+        return
+    }
+    Set-ScheduledTask -TaskName 'SoftKey-DeliverUpdates' -Trigger (New-SoftKeyDeliveryTriggers $existing.Principal.UserId) | Out-Null
+}
+
+if ($env:SOFTKEY_DELIVERY_FUNCTIONS_ONLY -eq '1') { return }
+
 if (-not $Configure -and -not $Once) { throw 'Choose -Configure or -Once.' }
 if ($Configure) {
     $tool = (Get-Item -LiteralPath $SignToolPath).FullName
@@ -90,6 +122,7 @@ try {
             throw 'The local SoftKey signing certificate with private key was not found in LocalMachine\My.'
         }
     } else {
+        Sync-SoftKeyDeliverySchedule
         $saved = Get-Content -LiteralPath $configuration -Raw | ConvertFrom-Json
         $tool = $saved.SignToolPath
         if ($saved.Token) {
@@ -109,12 +142,11 @@ try {
         $action = New-ScheduledTaskAction -Execute $powershell -WorkingDirectory $PSScriptRoot `
             -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "{0}" -Once' -f $PSCommandPath)
         $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-        $periodic = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
-        $logon = New-ScheduledTaskTrigger -AtLogOn -User $account
+        $triggers = New-SoftKeyDeliveryTriggers $account
         $owner = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Highest
         $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20) `
             -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 1)
-        Register-ScheduledTask -TaskName 'SoftKey-DeliverUpdates' -Action $action -Trigger @($periodic, $logon) -Principal $owner -Settings $settings -Force | Out-Null
+        Register-ScheduledTask -TaskName 'SoftKey-DeliverUpdates' -Action $action -Trigger $triggers -Principal $owner -Settings $settings -Force | Out-Null
         Start-ScheduledTask -TaskName 'SoftKey-DeliverUpdates'
         Write-Output 'SoftKey delivery is configured and the first check has started.'
         return

@@ -4161,6 +4161,24 @@ static class StartupChecks
                     "the existing Arkiv row gains the Ny badge and background polling continues");
                 Call(keyboard, "CloseMenu");
 
+                feed.Json = JsonForBuild(41);
+                RunScheduledCheck();
+                Check(!indicator.IsVisible && timer.Interval == TimeSpan.FromMinutes(2),
+                    "update state clears before testing wake-from-sleep checks");
+                feed.Json = null;
+                bool handled = false;
+                keyboard.GetType().GetMethod("ObserveUpdatePowerMessage", Fields)
+                    .Invoke(keyboard, new object[] { IntPtr.Zero, 0x0218, new IntPtr(0x0012), IntPtr.Zero, handled });
+                Check(timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(2),
+                    "waking from sleep or Modern Standby immediately schedules a 2-second update check");
+                RunScheduledCheck();
+                Check(timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(10),
+                    "a network error right after waking retries in 10 seconds while Wi-Fi reconnects");
+                feed.Json = JsonForBuild(44);
+                RunScheduledCheck();
+                Check(indicator.IsVisible && timer.Interval == TimeSpan.FromMinutes(2),
+                    "the post-wake retry surfaces the newly published release and returns to 2-minute polling");
+
                 void RunScheduledCheck()
                 {
                     timer.Interval = TimeSpan.FromMilliseconds(1);

@@ -11,8 +11,8 @@ sealed class StartupRequest
     public bool Login { get; set; }
     public bool Automatic { get; set; }
     public bool AfterUnlock { get; set; }
-    public int DwellMs { get; set; } = 800;
-    public int JitterPx { get; set; } = 10;
+    public int DwellMs { get; set; } = Settings.DefaultDwellMs;
+    public int JitterPx { get; set; } = Settings.DefaultJitterPx;
     public double WindowWidth { get; set; } = 860;
     public double WindowHeight { get; set; } = 330;
     public KeyboardLayoutSettings? KeyboardLayout { get; set; }

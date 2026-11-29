@@ -109,6 +109,26 @@ function Assert-UpdateRejected([scriptblock]$Check, [string]$Message) {
             throw 'Invalid commit hash must return null.'
         }
         Write-Output 'PASS delivery scripts parse cleanly and generate UTF-8 Swedish release notes from Git commits'
+
+        $previousFunctionsOnly = $env:SOFTKEY_DELIVERY_FUNCTIONS_ONLY
+        $env:SOFTKEY_DELIVERY_FUNCTIONS_ONLY = '1'
+        try {
+            . (Join-Path $repoRoot 'Start-SoftKeyDelivery.ps1')
+        } finally {
+            $env:SOFTKEY_DELIVERY_FUNCTIONS_ONLY = $previousFunctionsOnly
+        }
+        $triggers = @(New-SoftKeyDeliveryTriggers ([Security.Principal.WindowsIdentity]::GetCurrent().Name))
+        $triggerClasses = @($triggers | ForEach-Object { $_.CimClass.CimClassName })
+        $periodicTrigger = $triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' } | Select-Object -First 1
+        $wakeTrigger = $triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskEventTrigger' } | Select-Object -First 1
+        if ($triggers.Count -ne 3 -or $triggerClasses -notcontains 'MSFT_TaskLogonTrigger' -or
+            -not $periodicTrigger -or $periodicTrigger.Repetition.Interval -ne 'PT2M' -or
+            -not $wakeTrigger -or $wakeTrigger.Delay -ne 'PT5S' -or
+            $wakeTrigger.Subscription -notlike '*Microsoft-Windows-Power-Troubleshooter*' -or
+            $wakeTrigger.Subscription -notlike '*EventID=507*') {
+            throw 'Delivery schedule triggers must include 2-minute polling, logon, and sleep/Modern Standby wake.'
+        }
+        Write-Output 'PASS delivery schedule includes 2-minute polling, logon, and sleep/Modern Standby wake triggers'
     } finally {
         if (Test-Path -LiteralPath $tmpRepo) { Remove-Item -LiteralPath $tmpRepo -Recurse -Force }
     }

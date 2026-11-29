@@ -6,8 +6,8 @@ using System.Text.Json;
 // No user profile paths, words, commands, plug-ins or executable names are accepted.
 sealed class LogonSettings
 {
-    public int DwellMs { get; set; } = 800;
-    public int JitterPx { get; set; } = 10;
+    public int DwellMs { get; set; } = Settings.DefaultDwellMs;
+    public int JitterPx { get; set; } = Settings.DefaultJitterPx;
     public double WindowWidth { get; set; } = 860;
     public double WindowHeight { get; set; } = 330;
 

@@ -7,12 +7,20 @@ using System.Windows.Threading;
 
 partial class KeyboardWindow
 {
+    const int WmPowerBroadcast = 0x0218;
+    const int PbtApmResumeSuspend = 0x0007;
+    const int PbtApmResumeAutomatic = 0x0012;
+    const long MenuOpenCheckCooldownMs = 15_000;
     static readonly TimeSpan InitialUpdateDelay = TimeSpan.FromSeconds(2);
+    static readonly TimeSpan PowerWakeRetryDelay = TimeSpan.FromSeconds(10);
     static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromMinutes(2);
     readonly CancellationTokenSource updateCancellation = new();
     Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetchUpdate;
     DispatcherTimer updateTimer;
+    HwndSource updatePowerSource;
     bool updateCheckDeferred;
+    bool powerWakeRetryPending;
+    long lastUpdateCheckTick = long.MinValue / 2;
     SoftKeyUpdateWindow updateWindow;
     SoftKeyUpdates.Preview availableUpdate;
     Task<SoftKeyUpdates.Preview> pendingUpdateCheck;
@@ -23,14 +31,55 @@ partial class KeyboardWindow
         fetchUpdate = fetch ?? SoftKeyUpdates.CheckAsync;
         updateTimer = new DispatcherTimer(DispatcherPriority.Background);
         updateTimer.Tick += CheckForUpdateOnTimer;
+        AttachUpdatePowerHook();
+        SourceInitialized += AttachUpdatePowerHookOnSourceInitialized;
         Closed += (_, _) =>
         {
+            SourceInitialized -= AttachUpdatePowerHookOnSourceInitialized;
+            updatePowerSource?.RemoveHook(ObserveUpdatePowerMessage);
+            updatePowerSource = null;
             updateTimer.Stop();
             updateTimer.Tick -= CheckForUpdateOnTimer;
             updateCancellation.Cancel();
             updateCancellation.Dispose();
         };
         ScheduleUpdateCheck(InitialUpdateDelay);
+    }
+
+    void AttachUpdatePowerHookOnSourceInitialized(object sender, EventArgs e) => AttachUpdatePowerHook();
+
+    void AttachUpdatePowerHook()
+    {
+        if (updatePowerSource != null) return;
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        updatePowerSource = HwndSource.FromHwnd(handle);
+        updatePowerSource?.AddHook(ObserveUpdatePowerMessage);
+    }
+
+    IntPtr ObserveUpdatePowerMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message == WmPowerBroadcast)
+        {
+            long code = wParam.ToInt64();
+            if (code is PbtApmResumeAutomatic or PbtApmResumeSuspend) HandlePowerResume();
+        }
+        return IntPtr.Zero;
+    }
+
+    internal void HandlePowerResume()
+    {
+        if (updateTimer == null) return;
+        powerWakeRetryPending = true;
+        ResumeUpdateChecks();
+    }
+
+    internal void CheckUpdateOnMenuOpen()
+    {
+        if (updateTimer == null || desktopSessionSuspended || availableUpdate != null
+            || pendingUpdateCheck?.IsCompleted == false) return;
+        if (Environment.TickCount64 - lastUpdateCheckTick < MenuOpenCheckCooldownMs) return;
+        ScheduleUpdateCheck(TimeSpan.FromMilliseconds(1));
     }
 
     void ScheduleUpdateCheck(TimeSpan delay)
@@ -73,10 +122,14 @@ partial class KeyboardWindow
     async Task<SoftKeyUpdates.Preview> FetchAndDisplayUpdateAsync()
     {
         var cancel = updateCancellation.Token;
+        lastUpdateCheckTick = Environment.TickCount64;
+        bool succeeded = false;
         try
         {
             var preview = await (fetchUpdate ?? SoftKeyUpdates.CheckAsync)(cancel);
             cancel.ThrowIfCancellationRequested();
+            succeeded = true;
+            powerWakeRetryPending = false;
             availableUpdate = preview;
             RefreshUpdateIndicator();
             updateWindow?.SetAvailable(preview);
@@ -84,7 +137,12 @@ partial class KeyboardWindow
         }
         finally
         {
-            if (!cancel.IsCancellationRequested && updateTimer != null) ScheduleUpdateCheck(UpdateCheckInterval);
+            if (!cancel.IsCancellationRequested && updateTimer != null)
+            {
+                var nextDelay = !succeeded && powerWakeRetryPending ? PowerWakeRetryDelay : UpdateCheckInterval;
+                powerWakeRetryPending = false;
+                ScheduleUpdateCheck(nextDelay);
+            }
         }
     }
 

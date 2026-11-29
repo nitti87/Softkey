@@ -111,7 +111,7 @@ try {
     $stage = Join-Path $targetDir ('.stage-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $stage | Out-Null
     foreach ($name in $files | Where-Object { $_ -ne 'logon-settings.json' }) { Copy-Item -LiteralPath (Join-Path $source $name) -Destination (Join-Path $stage $name) }
-    $settings = @{ DwellMs = 800; JitterPx = 10; WindowWidth = 860; WindowHeight = 330 }
+    $settings = @{ DwellMs = 800; JitterPx = 25; WindowWidth = 860; WindowHeight = 330 }
     $personalSettings = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'SoftKey\settings.json'
     if ((Test-Path -LiteralPath $personalSettings) -and (Get-Item -LiteralPath $personalSettings).Length -le 65536) {
         try {

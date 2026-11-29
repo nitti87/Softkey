@@ -212,6 +212,7 @@ partial class KeyboardWindow
         menuPanel.Visibility = Visibility.Visible;
         menuPopup.IsOpen = true;
         RefreshTopBar();
+        if (index == 0) CheckUpdateOnMenuOpen();
     }
 
     static CustomPopupPlacement[] CenterMenu(Size popupSize, Size targetSize, Point offset)
