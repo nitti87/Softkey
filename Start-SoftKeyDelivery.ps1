@@ -54,6 +54,23 @@ function New-SoftKeyDeliveryTriggers([string]$Account) {
     @($periodic, $logon, $wake)
 }
 
+function New-SoftKeyDeliveryAction {
+    $hostPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+    $launcher = Join-Path $PSScriptRoot 'Start-SoftKeyDelivery.js'
+    if (-not [IO.File]::Exists($hostPath) -or -not [IO.File]::Exists($launcher)) {
+        throw 'The background launcher for SoftKey delivery is missing.'
+    }
+    New-ScheduledTaskAction -Execute $hostPath -WorkingDirectory $PSScriptRoot -Argument ('//B //NoLogo "{0}"' -f $launcher)
+}
+
+function Test-SoftKeyLegacyDeliveryAction($Actions) {
+    $actions = @($Actions)
+    $worker = Join-Path $PSScriptRoot 'Start-SoftKeyDelivery.ps1'
+    return $actions.Count -eq 1 -and $actions[0].Execute -ieq $powershell -and
+        $actions[0].Arguments -match '(?:^|\s)-Once(?:\s|$)' -and
+        $actions[0].Arguments.IndexOf('"' + $worker + '"', [StringComparison]::OrdinalIgnoreCase) -ge 0
+}
+
 function Sync-SoftKeyDeliverySchedule {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { return }
@@ -61,12 +78,16 @@ function Sync-SoftKeyDeliverySchedule {
     if (-not $existing) { return }
     $classes = @($existing.Triggers | ForEach-Object { $_.CimClass.CimClassName })
     $timeTrigger = $existing.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' } | Select-Object -First 1
-    if ($classes -contains 'MSFT_TaskLogonTrigger' -and $classes -contains 'MSFT_TaskEventTrigger' -and
-        $timeTrigger -and $timeTrigger.Repetition.Interval -eq 'PT2M') {
-        return
+    $changes = @{}
+    if (Test-SoftKeyLegacyDeliveryAction $existing.Actions) {
+        $changes.Action = New-SoftKeyDeliveryAction
     }
-    $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    Set-ScheduledTask -TaskName 'SoftKey-DeliverUpdates' -Trigger (New-SoftKeyDeliveryTriggers $account) | Out-Null
+    if ($classes -notcontains 'MSFT_TaskLogonTrigger' -or $classes -notcontains 'MSFT_TaskEventTrigger' -or
+        -not $timeTrigger -or $timeTrigger.Repetition.Interval -ne 'PT2M') {
+        $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $changes.Trigger = New-SoftKeyDeliveryTriggers $account
+    }
+    if ($changes.Count) { Set-ScheduledTask -TaskName 'SoftKey-DeliverUpdates' @changes | Out-Null }
 }
 
 if ($env:SOFTKEY_DELIVERY_FUNCTIONS_ONLY -eq '1') { return }
@@ -140,8 +161,7 @@ try {
     $run = Get-DeliveryRun $headers
     if ($Configure) {
         Write-DeliveryJson $configuration @{SignToolPath=$tool}
-        $action = New-ScheduledTaskAction -Execute $powershell -WorkingDirectory $PSScriptRoot `
-            -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "{0}" -Once' -f $PSCommandPath)
+        $action = New-SoftKeyDeliveryAction
         $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         $triggers = New-SoftKeyDeliveryTriggers $account
         $owner = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive -RunLevel Highest

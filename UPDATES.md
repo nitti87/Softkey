@@ -32,6 +32,8 @@ Kör utvecklingsskripten från Git-utcheckningen. Paketering och publicering anv
 
 Kontot för uppgiften behöver kunna läsa GitHub Actions, publicera releaser och använda signeringsnyckeln. I `%LOCALAPPDATA%\SoftKey\Delivery\status.json` visas det aktuella steget i `Step`, eventuella fel i `Message` och senast bekräftade publicering i `PublishedBuild`. Ett kvarstående `Running` med gammal tidsstämpel visar var en körning avbröts. Kör `Start-ScheduledTask -TaskName SoftKey-DeliverUpdates` från **Windows PowerShell som administratör** för att göra ett nytt försök direkt. Äldre konfigurationer med ett krypterat token fungerar tills de konfigureras om.
 
+Uppgiften använder `Start-SoftKeyDelivery.js` för att starta och invänta PowerShell med dolt fönster från början. En äldre SoftKey-uppgift som startar leveransskriptet direkt byter automatiskt till den här starten vid nästa körning. Dess schema och körkonto bevaras.
+
 Om byggdatorns GitHub-inloggning har återkallats kan samma Windows-användare förnya den med `git credential-manager github login --username nitti87 --browser --force`. För manuell kopiering till en odelad OneDrive-mapp finns `Publish-SoftKeyUpdatePackage.ps1 -PackagePath <zip> -ToOneDrive`. Skriptet sparar den verifierade ZIP-filen i `SoftKey\Updates` och återanvänder en identisk fil vid omkörning. Skrivbordsappen söker efter publicerade uppdateringar på GitHub.
 
 ## Verifiering och återställning

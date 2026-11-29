@@ -117,6 +117,21 @@ function Assert-UpdateRejected([scriptblock]$Check, [string]$Message) {
         } finally {
             $env:SOFTKEY_DELIVERY_FUNCTIONS_ONLY = $previousFunctionsOnly
         }
+        $legacyAction = [pscustomobject]@{
+            Execute = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            Arguments = '-NoProfile -WindowStyle Hidden -File "{0}" -Once' -f (Join-Path $repoRoot 'Start-SoftKeyDelivery.ps1')
+        }
+        if (-not (Test-SoftKeyLegacyDeliveryAction $legacyAction) -or
+            (Test-SoftKeyLegacyDeliveryAction @($legacyAction, $legacyAction))) {
+            throw 'Delivery migration must only replace the single legacy launcher for this checkout.'
+        }
+        $backgroundAction = New-SoftKeyDeliveryAction
+        if ($backgroundAction.Execute -ine (Join-Path $env:SystemRoot 'System32\wscript.exe') -or
+            $backgroundAction.Arguments -cne ('//B //NoLogo "{0}"' -f (Join-Path $repoRoot 'Start-SoftKeyDelivery.js')) -or
+            (Test-SoftKeyLegacyDeliveryAction $backgroundAction)) {
+            throw 'Delivery must use Windows Script Host in batch mode and leave the migrated action alone.'
+        }
+        Write-Output 'PASS the delivery task migrates its legacy action to the background launcher'
         $triggers = @(New-SoftKeyDeliveryTriggers ([Security.Principal.WindowsIdentity]::GetCurrent().Name))
         $triggerClasses = @($triggers | ForEach-Object { $_.CimClass.CimClassName })
         $periodicTrigger = $triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' } | Select-Object -First 1
