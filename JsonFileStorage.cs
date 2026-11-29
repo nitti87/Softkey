@@ -53,6 +53,26 @@ sealed class JsonFileStorage
     public bool Save<T>(string name, T value)
         => Save(name, value, keepBackup: true);
 
+    public T ApplyStaged<T>(string stagedName, string name) where T : class
+    {
+        string pending = Path.Combine(directory, stagedName);
+        string target = Path.Combine(directory, name);
+        if (Read<T>(pending, out var value) != ReadResult.Valid) return null;
+        try
+        {
+            var existing = Read<T>(target, out _);
+            if (existing == ReadResult.Unavailable) return null;
+            if (existing == ReadResult.Missing) File.Move(pending, target);
+            else File.Replace(pending, target, existing == ReadResult.Valid ? target + ".bak" : null);
+            return value;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.WriteLine($"Unable to apply the staged {name}.");
+            return null;
+        }
+    }
+
     public bool Save<T>(string name, T value, bool keepBackup)
     {
         if (value is null) return false;

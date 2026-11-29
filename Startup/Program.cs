@@ -28,6 +28,7 @@ static class StartupProgram
                 return 0;
             }
             if (args.Length == 1 && args[0] == "--launch") { StartupPriority.Apply(); return StartupLauncher.Run(); }
+            if (args.Length == 1 && args[0] == EdgeLaunch.Argument) return EdgeLaunch.Run();
             if (args.Length == 1 && args[0] == "--login-broker") { LockedDesktopBroker.Run(); return 0; }
             if (args.Length == 9 && args[0] == SoftKeyUpdateInstaller.ApplyArgument) return SoftKeyUpdateInstaller.StageAndLaunch(args);
             if (args.Length == 10 && args[0] == SoftKeyUpdateInstaller.StagedArgument) return SoftKeyUpdateInstaller.RunStaged(args);

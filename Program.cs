@@ -47,6 +47,7 @@ static class Program
             window.EnableDesktopSessionTracking(startupReady: () =>
             {
                 ready?.Set();
+                _ = Task.Run(EdgeLaunch.EnsureRunning);
                 heartbeat?.Set();
                 pulse?.Start();
                 LogonDiagnostics.Record("desktop-keyboard-shown");

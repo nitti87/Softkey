@@ -213,6 +213,8 @@ static class SoftKeyUpdateInstaller
             setStep("acquire-install-lock");
             using var installLock = new FileStream(Path.Combine(main, ".install.lock"),
                 FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+            using var installerIdentity = WindowsIdentity.GetCurrent();
+            using var cornerPause = EdgeLaunch.PauseForUpdate(installerIdentity.User.Value);
 
             string stage = Path.Combine(main, BackupDirectoryPrefix + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);

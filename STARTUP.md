@@ -1,5 +1,11 @@
 # Startup-inställningar
 
+## Start från skärmens hörn
+
+På den installerade skrivbordsappen finns valet **Arkiv → Starta från skärmens hörn**. När tangentbordet är stängt kan du föra pekaren till övre högra hörnet på huvudskärmens arbetsyta. Håll kvar i den synliga ytan i två sekunder för att starta SoftKey. Nedräkningen avbryts om du lämnar ytan, datorn låses eller skrivbordet blir inaktivt.
+
+Valet gäller den aktuella Windows-användaren. Den signerade startkomponenten kör separat från tangentbordet och validerar installationen inför start. Den skickar ingen artificiell musinmatning. Avmarkera samma menyval för att ta bort kantstarten. Uppdateraren pausar startprocessen vid filbyte.
+
 ## Reservstart efter krasch på skrivbordet, 25 november 2026
 
 Den installerade skrivbordsappen startar en liten bevakare i den befintliga signerade komponenten `SoftKey.Startup.exe`. Bevakaren väntar på den exakta skrivbordsprocessen i samma användarsession och använder Windows avslutskod för att skilja ett felavslut från en normal stängning. Det gäller även när SoftKey öppnas från en genväg. Bevakaren avslutas när programmet stängs normalt, inklusive när Windows låser datorn.

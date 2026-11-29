@@ -43,6 +43,14 @@ jobs:
       - name: Run reliability checks
         run: dotnet run --project tests/ReliabilityChecks/ReliabilityChecks.csproj --configuration Release -- ./bin/Release/net10.0-windows/SoftKey.dll
 
+      - name: Run targeted startup checks
+        run: |
+          $checks = './tests/StartupChecks/bin/Release/net10.0-windows/StartupChecks.dll'
+          foreach ($suite in '--autoclick', '--desktop-recovery', '--word-list') {
+              dotnet $checks $suite
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Run installer and update checks
         run: |
           $scripts = @(

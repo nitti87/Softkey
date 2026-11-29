@@ -242,7 +242,7 @@ partial class KeyboardWindow
 
     void KeepSoftKeyOnTop()
     {
-        if (IsKeyboardActivitySuspended || !cfg.AlwaysOnTop) return;
+        if (IsKeyboardActivitySuspended || !cfg.AlwaysOnTop || profileFilePickerOpen) return;
         bool keyboardVisible = IsVisible && WindowState != WindowState.Minimized;
         var keyboard = keyboardVisible ? new WindowInteropHelper(this).Handle : IntPtr.Zero;
         // During a save, keep the keyboard underneath its own cover and the dialogs.

@@ -195,6 +195,7 @@ function Assert-PackageCodeIntegrity([string]$directory) {
 $stage = $null
 $keepStage = $false
 $installLock = $null
+$cornerPause = $null
 $replacedFiles = [ordered]@{}
 $brokerTaskToResume = $null
 try {
@@ -228,6 +229,16 @@ try {
         }
         $installLock = [IO.FileStream]::new((Join-Path $targetDir '.install.lock'),
             [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+        $cornerSid = if ($StartupUserSid) { $StartupUserSid } else { $identity.User.Value }
+        $cornerPause = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, "Local\SoftKey.CornerPause.$cornerSid")
+        $null = $cornerPause.Set()
+        $cornerWorker = [Threading.Mutex]::new($false, "Local\SoftKey.CornerLauncher.$cornerSid")
+        try {
+            try { $stopped = $cornerWorker.WaitOne(5000) } catch [Threading.AbandonedMutexException] { $stopped = $true }
+            if (-not $stopped) { throw 'The SoftKey corner launcher did not stop.' }
+            $cornerWorker.ReleaseMutex()
+        }
+        finally { $cornerWorker.Dispose() }
         $stageRoot = $targetDir
     }
 
@@ -373,6 +384,7 @@ catch {
     exit 1
 }
 finally {
+    if ($cornerPause) { $cornerPause.Dispose() }
     if ($brokerTaskToResume) {
         try {
             $brokerTask = Get-ScheduledTask -TaskName $brokerTaskToResume -ErrorAction SilentlyContinue

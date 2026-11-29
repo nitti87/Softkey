@@ -1,5 +1,13 @@
 # Slutlig privat installation
 
+## Installationspaket och datorbyte
+
+Bygg paketet med **New-SoftKeyPrivateInstaller.ps1** och ange en verifierad, signerad versionsfil från den ordinarie GitHub-leveransen genom **PackagePath**. Byggaren kopierar bara det offentliga certifikatet. Den färdiga ZIP-filen läggs under **obj\PrivateInstaller**. Testpaketet bevarar Windows skyddsläge. Valet **Final** genererar den tidigare godkända privata installationsstarten med **DisableSmartAppControl**.
+
+Packa upp paketet från din betrodda privata kopia och dubbelklicka på **Installera SoftKey.cmd**. Windows ber om administratörsbehörighet. Installeraren validerar det signerade paketet, ordnar .NET 10 Desktop Runtime för x64, kontrollerar Defender och installerar signerade programfiler och en genväg. Med byggarens **RuntimeInstaller** kan du bifoga Microsofts signerade offlineinstallatör. Utan den kan installationen behöva nätverk. Startvalen för Windows-inloggning ställs in i SoftKeys vanliga Startup-dialog. En redan befintlig installation uppdateras via **Arkiv → Uppdatering**.
+
+Öppna **Arkiv → Säkerhetskopia** på den gamla datorn och spara en kopia. Öppna filen i samma dialog på den nya datorn. Du kan lägga till ord med bibehållen användningsfrekvens och läsa in skrivbordsinställningar vid nästa start. Inställningarna för låsskärm och inloggning ändras via deras vanliga dialoger. Sparade lösenord, e-postadresser och telefonnummer ingår inte.
+
 ## Läget den 17 november 2026
 
 Användaren har godkänt den senaste avskalade inloggningsvyn men därefter uttryckligen förtydligat att appen har långt kvar och att **ingen första version ska skapas nu**. Arbetet fortsätter som utveckling. Den framtida privata installeraren behöver fortfarande hantera båda appdelarna, versionshantering, personliga data och övergången från testregistreringarna. Det portabla installationspaketet har ännu inte byggts. Den fungerande installationen och testregistreringarna ska behållas under den fortsatta utvecklingen.

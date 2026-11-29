@@ -53,7 +53,17 @@ static class StartupLauncher
 
     static string LaunchMutex(string sid) => @"Local\SoftKey.Startup.Launch.v1." + sid;
 
-    static bool IsUnlockedDesktop() => LockSession.IsLocked == false && DesktopContext.IsCurrentInputDesktop;
+    internal static bool IsUnlockedDesktop() => LockSession.IsLocked == false && DesktopContext.IsCurrentInputDesktop;
+
+    internal static bool LaunchFromCorner(StartupInstallation installation, string sid)
+    {
+        using var launch = new SingleInstance(LaunchMutex(sid));
+        if (!launch.IsOwner || !IsUnlockedDesktop()) return false;
+        using (var keyboard = new SingleInstance())
+            if (!keyboard.IsOwner) return true;
+        installation.Validate(false, true);
+        return IsUnlockedDesktop() && LaunchFromExplorer(installation, "");
+    }
 
     static bool TryLaunchDesktop(StartupInstallation installation, string sid, Func<bool> enabled, int waitMilliseconds = 0,
         string arguments = "")

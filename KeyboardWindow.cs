@@ -77,7 +77,8 @@ partial class KeyboardWindow : Window
             savedTextStore = new SavedTextStore(storage);
         }
         capsLockOn = Native.CapsLockOn;
-        cfg = secureMode ? startupSettings ?? new Settings() : storage.Load("settings.json", new Settings());
+        cfg = secureMode ? startupSettings ?? new Settings()
+            : storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json") ?? storage.Load("settings.json", new Settings());
         cfg.Normalize();
         if (secureMode) cfg.AlwaysOnTop = true;
         if (useInstalledLayout && !cfg.HasPersonalKeyboardLayout) KeyboardLayoutSettings.ReadInstalled()?.ApplyTo(cfg);
@@ -659,7 +660,7 @@ partial class KeyboardWindow : Window
     }
 
     Window UtilityDialog => (Window)updateWindow ?? (Window)startupWin ?? (Window)wordListWin ?? (Window)mouseWin
-        ?? (Window)keyboardSettingsWin ?? (Window)dragKeySettingsWin ?? (Window)passwordPicker ?? phoneNumberWindow;
+        ?? (Window)keyboardSettingsWin ?? (Window)dragKeySettingsWin ?? (Window)passwordPicker ?? phoneNumberWindow ?? profileBackupWindow;
 
     bool ConfirmClose(Window owner)
     {

@@ -41,6 +41,7 @@ static class StartupChecks
             if (args.Length == 1 && args[0] == "--desktop-recovery")
             {
                 DesktopRecovery();
+                CornerLaunchGesture();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 DesktopRecoveryDialog();
                 app.Shutdown();
@@ -58,6 +59,7 @@ static class StartupChecks
             }
             if (args.Length == 1 && args[0] == "--word-list")
             {
+                ProfileBackupRoundTrip();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 WordListRowActions();
                 app.Shutdown();
@@ -3792,6 +3794,53 @@ static class StartupChecks
         finally { logonToolbar.CloseWithApplication(); }
     }
 
+    static void CornerLaunchGesture()
+    {
+        var gesture = new EdgeLaunchGesture();
+        Check(gesture.Observe(false, true, 0) == null, "approaching the corner panel from the side cannot arm the launcher");
+        Check(gesture.Observe(true, true, 100) == 0, "entering the small corner starts a fresh countdown");
+        for (int time = 200; time < 1200; time += 100) gesture.Observe(false, true, time);
+        Check(gesture.Observe(false, false, 1200) == null && gesture.Observe(false, true, 1300) == null,
+            "leaving the visible launch target cancels the countdown");
+        gesture.Observe(true, true, 1400);
+        Check(gesture.Observe(false, true, 2000) == null, "missing motion samples cannot complete a corner countdown");
+        gesture.Observe(true, true, 2100);
+        for (int time = 2200; time < 4100; time += 100) gesture.Observe(false, true, time);
+        Check(gesture.Observe(false, true, 4100) == 1 && gesture.Observe(true, true, 4200) == null,
+            "two seconds of continuous dwell launches once until the pointer leaves");
+    }
+
+    static void ProfileBackupRoundTrip()
+    {
+        var directory = Directory.CreateTempSubdirectory("SoftKey-profile-backup-");
+        try
+        {
+            var storage = new JsonFileStorage(directory.FullName);
+            var current = new Settings { DwellMs = 810, JitterPx = 25, ShareKeyboardLayoutAtSignIn = true };
+            Check(storage.Save("settings.json", current), "the profile test starts with an existing configuration");
+            var path = Path.Combine(directory.FullName, "test" + ProfileBackup.Extension);
+            new ProfileBackup(1, new Settings { DwellMs = 920, JitterPx = 28 },
+                new Dictionary<string, int> { ["fönster"] = 5, ["huvud"] = 4 }).Write(path);
+            var restored = ProfileBackup.Read(path);
+            var words = restored.MergeWords(new Dictionary<string, int> { ["fönster"] = 12, ["bord"] = 2 });
+            Check(words.Count == 3 && words["fönster"] == 12 && words["huvud"] == 4 && words["bord"] == 2,
+                "import merges words without losing current words or usage counts");
+            Check(restored.StageSettings(storage, current) && storage.Load("settings.json", new Settings()).DwellMs == 810,
+                "import stages settings without applying them to the running keyboard");
+            var applied = storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json");
+            Check(applied is { DwellMs: 920, JitterPx: 28, ShareKeyboardLayoutAtSignIn: true }
+                && storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json") == null
+                && storage.Load("settings.json.bak", new Settings()).DwellMs == 810,
+                "first startup applies the staged configuration once and retains the preceding profile");
+            File.WriteAllText(path, """{"Schema":99,"Settings":{},"Words":{"fönster":1}}""");
+            bool rejected = false;
+            try { ProfileBackup.Read(path); } catch (InvalidDataException) { rejected = true; }
+            Check(rejected && storage.Load("settings.json", new Settings()).DwellMs == 920,
+                "unsupported backup versions are rejected without modifying the profile");
+        }
+        finally { directory.Delete(true); }
+    }
+
     static void WordListRowActions()
     {
         var profile = Directory.CreateTempSubdirectory("SoftKey-word-list-actions-");
@@ -3858,6 +3907,16 @@ static class StartupChecks
                 && storage.Load("words.json", new Dictionary<string, int>()).ContainsKey("arbete"),
                 "remove confirms and deletes the row containing the clicked icon");
             editor.Close();
+            var archive = Field<Button[]>(keyboard, "menuHeaders")[0];
+            archive.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Descendants<Button>(Field<Border>(keyboard, "menuPanel")).Single(button => Equals(button.Content, "Säkerhetskopia…"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var backup = Field<Window>(keyboard, "profileBackupWindow");
+            Check(backup is { IsVisible: true } && backup.Owner == keyboard &&
+                Descendants<Button>(backup).Single(button => Equals(button.Content, "Spara säkerhetskopia")).IsVisible &&
+                !Descendants<Button>(backup).Single(button => Equals(button.Content, "Lägg till ord från filen")).IsVisible,
+                "the Archive menu opens the backup dialog and hides import actions until a file has been read");
+            backup.Close();
         }
         finally
         {

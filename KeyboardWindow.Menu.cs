@@ -263,6 +263,21 @@ partial class KeyboardWindow
             RefreshUpdateIndicator();
             items.Children.Add(updateMenuAction);
             items.Children.Add(MenuAction("Startup…", OpenStartupSettings));
+            if (useInstalledLayout)
+            {
+                var edge = SoftKeyCheckBox.Menu("Starta från skärmens hörn", menuFontSize);
+                edge.IsChecked = EdgeLaunch.IsEnabled(AppContext.BaseDirectory);
+                edge.ToolTip = "Vila pekaren i övre högra hörnet i två sekunder när SoftKey är stängt.";
+                menuTextControls.Add(edge);
+                edge.Click += (_, _) =>
+                {
+                    if (!EdgeLaunch.SetEnabled(edge.IsChecked == true))
+                        ShowStatusMessage("Kantstarten kunde inte ändras.");
+                    CloseMenu();
+                };
+                items.Children.Add(edge);
+            }
+            items.Children.Add(MenuAction("Säkerhetskopia…", OpenProfileBackup));
             items.Children.Add(MenuSeparator());
             items.Children.Add(MenuAction("Avsluta", Close));
         }
