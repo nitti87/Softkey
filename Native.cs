@@ -51,6 +51,7 @@ static class Native
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hWnd);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint command);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
     [DllImport("user32.dll")] internal static extern IntPtr WindowFromPoint(POINT point);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] static extern IntPtr DefWindowProc(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
@@ -356,6 +357,14 @@ static class Native
     }
 
     public static bool IsWindowAt(POINT point, IntPtr window) => WindowFromPoint(point) == window;
+
+    public static IntPtr RootWindowAt(POINT point)
+    {
+        var window = WindowFromPoint(point);
+        if (window == IntPtr.Zero) return IntPtr.Zero;
+        var root = GetAncestor(window, 2); // GA_ROOT
+        return root != IntPtr.Zero ? root : window;
+    }
     internal static bool WindowIsVisible(IntPtr window) => IsWindowVisible(window);
     internal static bool SetWindowVisibility(IntPtr window, bool visible)
         => SetWindowPos(window, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | (visible ? 0x0040u : 0x0080u));

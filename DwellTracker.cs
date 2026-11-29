@@ -3,11 +3,11 @@ using System.Collections.Generic;
 
 enum DwellTarget { None, AutoClick, RightClick, DoubleClick, Drag, DragDrop, MoveKeyboard, MoveDragKey, UndockDragKey, ResizeLeft, ResizeRight, ResizeTop, ResizeBottom, ResizeTopLeft, ResizeTopRight, ResizeBottomLeft, ResizeBottomRight, SoftKeyControl, SoftKeyRepeat, External, ToggleKeyboard, ToggleKeyboardHeader, MiddleDrag, RightDrag, CloseSoftKey, MoveKeyboardEdge }
 
-// Tracks one dwell visit. A change of control also starts a new dwell, even inside the jitter box.
+// Tracks one dwell visit with a rolling SofType-style Jitter Box.
+// Distinct SoftKey controls still start a fresh dwell even inside the jitter box.
 sealed class DwellTracker
 {
     const int RearmDistancePx = 4;
-    const int SameTargetRearmDistancePx = 12;
     const int RearmDelayMs = 120;
     const int MaxRearmSampleGapMs = 200;
     int anchorX, anchorY;
@@ -16,6 +16,7 @@ sealed class DwellTracker
     object control;
     (int X, int Y) lastPoint;
     (int X, int Y)? lastMotionPoint;
+    readonly List<(int X, int Y, double Time)> visitSamples = new();
     readonly Queue<(int X, int Y, double Time)> recentMotion = new();
     AxisTravel horizontalTravel, verticalTravel;
     DwellMotionTuning motion = DwellMotionTuning.Standard;
@@ -29,7 +30,7 @@ sealed class DwellTracker
 
     public int VisitVersion { get; private set; }
 
-    public DwellMotionFilter MotionFilter { get; private set; }
+    public DwellMotionFilter MotionFilter { get; private set; } = DwellMotionFilter.Off;
 
     public void SetMotionFilter(DwellMotionFilter filter, DwellMotionTuning? custom = null)
     {
@@ -54,20 +55,54 @@ sealed class DwellTracker
         initialized = false;
         control = null;
         repeating = false;
+        visitSamples.Clear();
         VisitVersion++;
     }
 
     static bool MovedBeyond(int x, int y, int fromX, int fromY, int tolerance)
         => Math.Abs((long)x - fromX) > tolerance || Math.Abs((long)y - fromY) > tolerance;
 
-    // Sample movement even when control identification is still running on a worker.
+    // Sample movement and advance the rolling jitter window continuously.
     public bool ObserveMovement(int x, int y, int jitterPx, double now)
     {
         bool moving = MotionFilter != DwellMotionFilter.Off && ObserveTravel(x, y, now);
         if (clickPoint is { } origin) ObserveClickDeparture(x, y, origin, jitterPx, now);
-        // The aiming area can be wide; a click still needs a stationary visit within it.
-        if (initialized && (moving || MovedBeyond(x, y, anchorX, anchorY, jitterPx))) Reset();
+        if (initialized)
+        {
+            if (moving || (repeating && MovedBeyond(x, y, anchorX, anchorY, jitterPx))) Reset();
+            else if (!repeating) SlideWindow(x, y, jitterPx, now);
+        }
         return repeating || !clickPoint.HasValue || outsideClickAreaSince.HasValue;
+    }
+
+    void SlideWindow(int x, int y, int jitterPx, double now)
+    {
+        if (visitSamples.Count > 0 && visitSamples[^1].X == x && visitSamples[^1].Y == y) return;
+        visitSamples.Add((x, y, now));
+        int validStart = 0;
+        while (validStart < visitSamples.Count - 1)
+        {
+            var candidate = visitSamples[validStart];
+            bool allInside = true;
+            for (int i = validStart + 1; i < visitSamples.Count; i++)
+            {
+                if (MovedBeyond(visitSamples[i].X, visitSamples[i].Y, candidate.X, candidate.Y, jitterPx))
+                {
+                    allInside = false;
+                    break;
+                }
+            }
+            if (allInside) break;
+            validStart++;
+        }
+        if (validStart > 0)
+        {
+            visitSamples.RemoveRange(0, validStart);
+            anchorX = visitSamples[0].X;
+            anchorY = visitSamples[0].Y;
+            since = visitSamples[0].Time;
+            VisitVersion++;
+        }
     }
 
     bool ObserveTravel(int x, int y, double now)
@@ -127,7 +162,8 @@ sealed class DwellTracker
 
     void ObserveClickDeparture(int x, int y, (int X, int Y) origin, int jitterPx, double now)
     {
-        bool outside = MovedBeyond(x, y, origin.X, origin.Y, RearmDistancePx - 1);
+        int minRearmTolerance = Math.Min(jitterPx, RearmDistancePx - 1);
+        bool outside = MovedBeyond(x, y, origin.X, origin.Y, minRearmTolerance);
         if (!outside)
         {
             if (outsideClickAreaSince.HasValue && !repeating) Reset();
@@ -138,22 +174,25 @@ sealed class DwellTracker
 
         if (!outsideClickAreaSince.HasValue || now - lastOutsideSample > MaxRearmSampleGapMs)
         {
-            if (!repeating) Reset();
+            if (!repeating && (!initialized || IsDistinctClickTarget(target, control) || outsideSameTargetAreaSince.HasValue))
+                Reset();
             outsideClickAreaSince = now;
             outsideSameTargetAreaSince = null;
         }
         lastOutsideSample = now;
 
-        int sameTargetDistance = clickedTarget == DwellTarget.None ? RearmDistancePx
-            : Math.Clamp(jitterPx, RearmDistancePx, SameTargetRearmDistancePx);
-        if (!MovedBeyond(x, y, origin.X, origin.Y, sameTargetDistance - 1))
+        if (!MovedBeyond(x, y, origin.X, origin.Y, jitterPx))
         {
             if (outsideSameTargetAreaSince.HasValue && initialized && !repeating && !IsDistinctClickTarget(target, control)) Reset();
             outsideSameTargetAreaSince = null;
             return;
         }
 
-        outsideSameTargetAreaSince ??= now;
+        if (!outsideSameTargetAreaSince.HasValue)
+        {
+            if (initialized && !repeating && !IsDistinctClickTarget(target, control)) Reset();
+            outsideSameTargetAreaSince = now;
+        }
         if (now - outsideSameTargetAreaSince.Value < RearmDelayMs) return;
         clickPoint = null;
         clickedControl = null;
@@ -163,12 +202,7 @@ sealed class DwellTracker
 
     bool IsDistinctClickTarget(DwellTarget nextTarget, object nextControl)
     {
-        if (clickedTarget == DwellTarget.None) return false;
-        if (clickedControl is ValueTuple<IntPtr, string> previous && nextControl is ValueTuple<IntPtr, string> next)
-        {
-            // A provider falling back to its window does not identify a different control in that window.
-            return previous.Item1 != next.Item1 || (previous.Item2 != null && next.Item2 != null && previous.Item2 != next.Item2);
-        }
+        if (clickedTarget == DwellTarget.None || nextTarget == DwellTarget.External) return false;
         if (clickedControl != null && nextControl != null) return !Equals(clickedControl, nextControl);
         return clickedTarget != nextTarget;
     }
@@ -182,11 +216,13 @@ sealed class DwellTracker
         bool differentTarget = outsideClickAreaSince.HasValue && IsDistinctClickTarget(nextTarget, nextControl);
         if (clickPoint.HasValue && !(repeating && sameVisit) && !differentTarget && !outsideSameTargetAreaSince.HasValue)
         {
-            if (initialized) Reset();
+            if (initialized && !sameVisit) Reset();
             return false;
         }
         if (!sameVisit)
         {
+            visitSamples.Clear();
+            visitSamples.Add((x, y, now));
             anchorX = x;
             anchorY = y;
             target = nextTarget;
@@ -210,6 +246,10 @@ sealed class DwellTracker
             clickPoint = lastPoint;
             clickedTarget = target;
             clickedControl = control;
+            visitSamples.Clear();
+            visitSamples.Add((lastPoint.X, lastPoint.Y, now));
+            anchorX = lastPoint.X;
+            anchorY = lastPoint.Y;
         }
         outsideClickAreaSince = null;
         outsideSameTargetAreaSince = null;
@@ -220,7 +260,7 @@ sealed class DwellTracker
     public double Progress(double now, int dwellMs)
     {
         if (!initialized) return 0;
-        if (clickPoint.HasValue && !repeating && !outsideClickAreaSince.HasValue) return 1;
+        if (clickPoint.HasValue && !repeating && !outsideSameTargetAreaSince.HasValue) return 1;
         return Math.Clamp((now - since) / dwellMs, 0, 1);
     }
 

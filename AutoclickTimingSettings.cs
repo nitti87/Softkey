@@ -5,7 +5,7 @@ using System.Security;
 using Microsoft.Win32;
 
 readonly record struct AutoclickTimingSettings(int DwellMs, int JitterPx,
-    DwellMotionFilter MotionFilter = DwellMotionFilter.Standard, DwellMotionTuning? CustomMotion = null)
+    DwellMotionFilter MotionFilter = DwellMotionFilter.Off, DwellMotionTuning? CustomMotion = null)
 {
     const string RegistryPath = @"SOFTWARE\SoftKey";
     const string RegistryValue = "AutoclickTiming";
@@ -32,7 +32,7 @@ readonly record struct AutoclickTimingSettings(int DwellMs, int JitterPx,
     internal static AutoclickTimingSettings? Decode(object value)
     {
         if (value is not byte[] { Length: 3 or 4 or 10 } bytes) return null;
-        var motionFilter = bytes.Length > 3 ? (DwellMotionFilter)bytes[3] : DwellMotionFilter.Standard;
+        var motionFilter = bytes.Length > 3 ? (DwellMotionFilter)bytes[3] : DwellMotionFilter.Off;
         DwellMotionTuning? custom = bytes.Length == 10
             ? new(bytes[4], BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(5)),
                 bytes[7], BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(8)))
@@ -44,7 +44,7 @@ readonly record struct AutoclickTimingSettings(int DwellMs, int JitterPx,
     public void WriteInstalled(IStartupStore store)
     {
         if (!IsValid) throw new InvalidOperationException("Autoklickvärdena ligger utanför det tillåtna intervallet.");
-        var bytes = new byte[CustomMotion.HasValue ? 10 : MotionFilter == DwellMotionFilter.Standard ? 3 : 4];
+        var bytes = new byte[CustomMotion.HasValue ? 10 : MotionFilter == DwellMotionFilter.Off ? 3 : 4];
         BinaryPrimitives.WriteUInt16LittleEndian(bytes, (ushort)DwellMs);
         bytes[2] = (byte)JitterPx;
         if (bytes.Length > 3) bytes[3] = (byte)MotionFilter;

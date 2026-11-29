@@ -29,7 +29,7 @@ class Settings
     public int DwellMs { get; set; } = 800;      // tid pekaren ska vara stilla innan klick
     public int JitterPx { get; set; } = 10;      // Jitter Box: hur många pixlar pekaren får röra sig från startpunkten
     public bool Repeat { get; set; } = false;    // klicka om och om igen var DwellMs
-    public DwellMotionFilter MotionFilter { get; set; }
+    public DwellMotionFilter MotionFilter { get; set; } = DwellMotionFilter.Off;
     public DwellMotionTuning? CustomMotion { get; set; }
     public int ClickMode { get; set; } = 0;      // används inte just nu (reserverad för DragKey)
     public bool AlwaysOnTop { get; set; } = true;
@@ -60,7 +60,7 @@ class Settings
         JitterPx = Math.Clamp(JitterPx, MinJitterPx, MaxJitterPx);
         if (CustomMotion is { IsValid: false }) CustomMotion = null;
         if (!Enum.IsDefined(MotionFilter) || (MotionFilter == DwellMotionFilter.Custom && !CustomMotion.HasValue))
-            MotionFilter = DwellMotionFilter.Standard;
+            MotionFilter = DwellMotionFilter.Off;
         HorizontalKeyGap = Math.Clamp(HorizontalKeyGap, MinKeyGap, MaxKeyGap);
         VerticalKeyGap = Math.Clamp(VerticalKeyGap, MinKeyGap, MaxKeyGap);
         KeyFontSizePercent = Math.Clamp(KeyFontSizePercent, MinKeyFontSizePercent, MaxKeyFontSizePercent);

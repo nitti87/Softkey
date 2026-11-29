@@ -41,7 +41,7 @@ partial class KeyboardWindow : Window
     readonly List<Button> allButtons = new();         // alla knappar (för textstorleken)
     readonly DispatcherTimer keyFeedbackTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     readonly DispatcherTimer topmostTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(250) };
-    readonly DispatcherTimer dwellTimer = new() { Interval = TimeSpan.FromMilliseconds(40) };
+    readonly DispatcherTimer dwellTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
     TextBlock statusText;
     TextBlock dragKeyStatus;
     TextBlock modifierStatus;

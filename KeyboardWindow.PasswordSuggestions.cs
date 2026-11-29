@@ -75,7 +75,6 @@ partial class KeyboardWindow
         using var request = new CancellationTokenSource();
         passwordVerification = request;
         // Discard any dwell already in progress before the Windows dialog opens.
-        desktopDwellTargets?.Leave();
         dwellTracker.Reset();
         RefreshDialogKeys();
         void Cancel(object sender, EventArgs e) => request.Cancel();

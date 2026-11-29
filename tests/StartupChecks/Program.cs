@@ -264,45 +264,47 @@ static class StartupChecks
             && !Tick(24, 5199, DwellTarget.SoftKeyControl, "adjacent") && Tick(24, 5200, DwellTarget.SoftKeyControl, "adjacent"),
             "a stable four-pixel movement rearms a nearby control within the usual dwell time");
         tracker.Complete(5200, allowRepeat: false);
-        Check(tracker.ObserveMovement(24, 30, 10, 5240) && tracker.ObserveMovement(24, 30, 10, 5360)
+        Check(tracker.ObserveMovement(24, 31, 10, 5240) && tracker.ObserveMovement(24, 31, 10, 5360)
             && !Tick(24, 5400, DwellTarget.SoftKeyControl, "adjacent") && Tick(24, 6200, DwellTarget.SoftKeyControl, "adjacent"),
-            "a confirmed vertical departure rearms the same control after moving away and back");
+            "a confirmed vertical departure beyond the jitter box rearms the same control after moving away and back");
 
         tracker = new DwellTracker();
-        bool KeyAt(int x, double now) => tracker.Update(x, 20, DwellTarget.SoftKeyRepeat, now, 750, 100, false, "same key");
+        bool KeyAt(int x, double now) => tracker.Update(x, 20, DwellTarget.SoftKeyRepeat, now, 750, 25, false, "same key");
         Check(!KeyAt(20, 0) && KeyAt(20, 750), "the first click still uses the selected time and tolerance");
         tracker.Complete(750, allowRepeat: false);
         Check(!KeyAt(24, 790) && !KeyAt(25, 830) && !KeyAt(21, 870) && !KeyAt(21, 1620),
             "a brief pointer excursion and return cannot click the same key again with a broad dwell tolerance");
         bool driftBlocked = true;
+        int[] restingSway = [24, 33, 45, 31];
         for (int time = 1660; time < 3240; time += 40)
-            driftBlocked &= !KeyAt(time < 2450 ? 24 : 31, time);
-        Check(driftBlocked, "sustained small head movements stay blocked over the same key");
-        Check(!KeyAt(32, 3240) && !KeyAt(32, 3990) && !KeyAt(32, 4110) && KeyAt(32, 4740),
-            "a deliberate same-key movement starts a full dwell and a sampling gap restarts it");
+            driftBlocked &= !KeyAt(restingSway[(time - 1660) / 40 % restingSway.Length], time);
+        Check(driftBlocked, "sustained head sway across the full jitter tolerance stays blocked over the same key");
+        Check(!KeyAt(46, 3240) && !KeyAt(46, 3990) && !KeyAt(46, 4110) && KeyAt(46, 4740),
+            "a deliberate departure beyond the jitter tolerance starts a full dwell and a sampling gap restarts it");
         tracker.Complete(4740, allowRepeat: false);
-        Check(!KeyAt(44, 4780) && tracker.ObserveMovement(43, 20, 100, 4820)
-            && !KeyAt(44, 4860) && !KeyAt(44, 4980) && !KeyAt(44, 5530) && KeyAt(44, 5610),
-            "motion seen during a pending hit test cancels an unconfirmed same-key departure");
+        Check(!KeyAt(72, 4780) && tracker.ObserveMovement(71, 20, 25, 4820)
+            && !KeyAt(72, 4860) && !KeyAt(72, 4980) && !KeyAt(72, 5530) && KeyAt(72, 5610),
+            "returning inside the jitter box cancels an unconfirmed same-key departure");
 
         tracker = new DwellTracker();
         var windowHandle = new IntPtr(1);
-        object button = (windowHandle, "original button");
-        object windowOnly = (windowHandle, (string)null);
-        bool ExternalAt(int x, double now, object identity)
-            => tracker.Update(x, 20, DwellTarget.External, now, 750, 100, false, identity);
-        Check(!ExternalAt(20, 0, button) && ExternalAt(20, 750, button), "a recognized external button can click after one dwell");
+        var popupWindow = new IntPtr(2);
+        bool ExternalAt(int x, double now, IntPtr window)
+            => tracker.Update(x, 20, DwellTarget.External, now, 750, 25, false, window);
+        Check(!ExternalAt(20, 0, windowHandle) && ExternalAt(20, 750, windowHandle), "an external window clicks cleanly after one dwell");
         tracker.Complete(750, allowRepeat: false);
-        Check(!ExternalAt(24, 790, windowOnly) && !ExternalAt(24, 910, windowOnly)
-            && ConfirmPointerSamples(24, 950, 1510, 100) && !ExternalAt(24, 1540, windowOnly),
-            "losing the control identity in the same window does not permit another click after a small movement");
-        object nextButton = (windowHandle, "next button");
-        Check(!ExternalAt(25, 1580, nextButton) && ConfirmPointerSamples(25, 1620, 2300, 100) && ExternalAt(25, 2330, nextButton),
-            "the next identified button can click after the usual dwell without needing a larger movement");
-        tracker.Complete(2330, allowRepeat: false);
-        Check(!ExternalAt(20, 2370, button) && !ExternalAt(20, 2490, button)
-            && !ExternalAt(26, 2530, nextButton) && !ExternalAt(26, 3280, nextButton),
-            "a small departure that returns to the original button cannot rearm that button");
+        Check(!ExternalAt(35, 790, windowHandle) && !ExternalAt(35, 910, windowHandle)
+            && ConfirmPointerSamples(35, 950, 1510, 25) && !ExternalAt(35, 1540, windowHandle)
+            && !ExternalAt(35, 1660, popupWindow) && !ExternalAt(35, 2410, popupWindow),
+            "resting inside the jitter box after an external click blocks duplicate clicks even if a popup window appears");
+        Check(!tracker.Update(25, 20, DwellTarget.SoftKeyControl, 2450, 750, 25, false, "softkey button")
+            && ConfirmPointerSamples(25, 2490, 3170, 25)
+            && tracker.Update(25, 20, DwellTarget.SoftKeyControl, 3200, 750, 25, false, "softkey button"),
+            "moving onto a SoftKey control still rearms after a four-pixel step without leaving the wider external box");
+        tracker.Complete(3200, allowRepeat: false);
+        Check(!ExternalAt(30, 3240, windowHandle) && !ExternalAt(30, 3360, windowHandle)
+            && ConfirmPointerSamples(30, 3400, 3960, 25) && !ExternalAt(30, 3990, windowHandle),
+            "closing a SoftKey dialog cannot click the external window behind it while the pointer stays in the jitter box");
 
         tracker = new DwellTracker();
         Tick(20, 0, DwellTarget.SoftKeyRepeat, "key", repeat: true);
@@ -321,10 +323,10 @@ static class StartupChecks
             "a target change remains blocked across a reset even with repeat enabled");
         tracker.Suppress(21, 20);
         Check(!Tick(21, 4100, DwellTarget.External, "new") && !Tick(21, 4900, DwellTarget.External, "new")
-            && !Tick(24, 5000, DwellTarget.External, "new") && !Tick(25, 5800, DwellTarget.External, "new")
-            && !Tick(25, 5920, DwellTarget.External, "new")
-            && Tick(25, 6600, DwellTarget.External, "new"),
-            "explicit suppression holds across target changes until a four-pixel departure is confirmed");
+            && !Tick(31, 5000, DwellTarget.External, "new") && !Tick(31, 5800, DwellTarget.External, "new")
+            && !Tick(32, 5840, DwellTarget.External, "new") && !Tick(32, 5960, DwellTarget.External, "new")
+            && Tick(32, 6640, DwellTarget.External, "new"),
+            "explicit suppression holds across target changes until the pointer leaves the full jitter box");
 
         tracker = new DwellTracker();
         Tick(20, 0, DwellTarget.External, "new");
@@ -343,7 +345,22 @@ static class StartupChecks
 
     static void DwellMovementState()
     {
+        var sliding = new DwellTracker();
+        Check(sliding.MotionFilter == DwellMotionFilter.Off && new Settings().MotionFilter == DwellMotionFilter.Off,
+            "the rolling SofType jitter box runs unobstructed with the motion filter off by default");
+        bool SlidingAt(int x, double time) => sliding.Update(x, 50, DwellTarget.External, time, 800, 10, false, new IntPtr(1));
+        Check(!SlidingAt(100, 0) && !SlidingAt(106, 32) && !SlidingAt(111, 64)
+            && !SlidingAt(113, 400) && !SlidingAt(109, 750) && !SlidingAt(112, 831) && SlidingAt(112, 832),
+            "decelerating into a target slides the jitter window forward smoothly instead of restarting from zero");
+
+        sliding = new DwellTracker();
+        bool sweepingClicked = false;
+        for (int now = 0; now <= 1200; now += 32)
+            sweepingClicked |= sliding.Update(now / 16, 50, DwellTarget.External, now, 800, 10, false, new IntPtr(1));
+        Check(!sweepingClicked, "continuous travel across an external window never clicks while sliding through the jitter box");
+
         var tracker = new DwellTracker();
+        tracker.SetMotionFilter(DwellMotionFilter.Standard);
         bool Sample(int x, int y, double time) => tracker.Update(x, y, DwellTarget.External, time, 750, 100, false, "wide target");
 
         bool clicked = false;
@@ -352,17 +369,20 @@ static class StartupChecks
         Check(!Sample(80, 0, 1549) && Sample(80, 0, 1550), "an uninterrupted dwell starts as the pointer comes to rest");
 
         tracker = new DwellTracker();
+        tracker.SetMotionFilter(DwellMotionFilter.Standard);
         clicked = false;
         for (int now = 0; now <= 2400; now += 40) clicked |= Sample(0, now / 120, now);
         Check(!clicked, "slow directional motion does not count as a dwell even when individual changes are only one pixel");
 
         tracker = new DwellTracker();
+        tracker.SetMotionFilter(DwellMotionFilter.Standard);
         clicked = false;
         int[] sweep = [0, 4, 8, 4];
         for (int now = 0; now <= 1600; now += 40) clicked |= Sample(sweep[now / 40 % sweep.Length], 0, now);
         Check(!clicked, "steering back and forth across a wide target keeps restarting the dwell");
 
         tracker = new DwellTracker();
+        tracker.SetMotionFilter(DwellMotionFilter.Standard);
         Check(!Sample(0, 0, 0) && !Sample(0, 0, 710) && !Sample(15, 0, 750)
             && !Sample(15, 0, 1499) && Sample(15, 0, 1500),
             "new movement just before the click discards the elapsed dwell even inside the aiming tolerance");
@@ -374,6 +394,7 @@ static class StartupChecks
         Check(!clicked, "moving over the next control after a click cannot complete another dwell");
 
         tracker = new DwellTracker();
+        tracker.SetMotionFilter(DwellMotionFilter.Standard);
         int[] tremor = [0, 2, -1, 1, -2];
         for (int now = 0; now < 750; now += 40) Sample(tremor[now / 40 % tremor.Length], 0, now);
         Check(Sample(1, 0, 750), "small reversible pointer movement still allows a click without extending the selected time");
@@ -3196,23 +3217,19 @@ static class StartupChecks
             int[] edge = JsonSerializer.Deserialize<int[]>(ReadTarget());
             var left = new Native.POINT { X = edge[0] - 1, Y = edge[1] };
             var right = new Native.POINT { X = edge[0] + 1, Y = edge[1] };
-            DesktopDwellTargets.Sample? External(Native.POINT point)
-                => Task.Run(() => DesktopDwellTargets.FindExternal(point, Native.WindowFromPoint(point)))
-                    .WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-            var first = External(left);
-            var next = External(right);
-            Check(first?.RuntimeId != null && next?.RuntimeId != null && first.Value.Window == next.Value.Window
-                && !Equals(first.Value.Identity, next.Value.Identity),
-                "two adjacent controls in the same external WPF window have separate dwell identities");
+            var targetWindow = Native.RootWindowAt(left);
+            Check(targetWindow != IntPtr.Zero && targetWindow == Native.RootWindowAt(right),
+                "adjacent elements in the same external window share one synchronous root window without UIA lag");
             var tracker = new DwellTracker();
-            bool Update(int x, double time, DesktopDwellTargets.Sample sample)
-                => tracker.Update(x, edge[1], DwellTarget.External, time, 800, 10, false, sample.Identity);
-            Check(!Update(left.X, 0, first.Value) && !Update(left.X, 760, first.Value)
-                && !Update(right.X, 800, next.Value) && Update(right.X, 1600, next.Value),
-                "external controls start a full dwell after a two-pixel crossing inside the movement tolerance");
+            bool Update(int x, double time)
+                => tracker.Update(x, edge[1], DwellTarget.External, time, 800, 10, false, targetWindow);
+            Check(!Update(left.X, 0) && !Update(right.X, 400) && !Update(right.X, 799) && Update(right.X, 800),
+                "a two-pixel micro-shift across an external element border completes the dwell smoothly without restarting");
 
             var keyboard = new KeyboardWindow(storage);
-            Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
+            var dwellTimer = Field<DispatcherTimer>(keyboard, "dwellTimer");
+            Check(dwellTimer.Interval == TimeSpan.FromMilliseconds(16), "dwell sampling runs at 60 Hz for smooth SofType timing");
+            dwellTimer.Stop();
             var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
             keyboard.GetType().GetField("keyInput", Fields).SetValue(keyboard, (Func<KeyDef, bool>)(_ => true));
             try
@@ -3224,7 +3241,7 @@ static class StartupChecks
                 }
                 DesktopWordField FieldAt(int x, int y, bool includePassword = false) => Task.Run(() => DesktopWordFieldReader.ReadElement(
                     () => System.Windows.Automation.AutomationElement.FromPoint(new Point(x, y)),
-                    first.Value.Window, first.Value.Window, (uint)targetProcess.Id, includePassword))
+                    targetWindow, targetWindow, (uint)targetProcess.Id, includePassword))
                     .WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 var field = FieldAt(edge[2], edge[3]);
                 Check(field != null, "the ordinary external field is available for word feedback");
@@ -3890,22 +3907,27 @@ static class StartupChecks
                 "autoclick has no Standard or Mjuk radio presets and keeps Rörelsefilter on its own tab");
             mouseTabs.SelectedIndex = 1;
             FinishTabTransition();
-            Check(enableMotion.IsVisible && enableMotion.IsChecked == true && advanced.IsVisible
+            Check(enableMotion.IsVisible && enableMotion.IsChecked == false && !advanced.IsVisible,
+                "Rörelsefilter starts off by default so the SofType jitter box runs unobstructed");
+            enableMotion.IsChecked = true;
+            Check(mouseApply.IsEnabled && advanced.IsVisible
                 && recent.Text == "6" && periodField.Text == "200" && directionalField.Text == "4" && gapField.Text == "180",
-                "opening the Rörelsefilter tab shows the custom values directly without an extra preset step");
+                "enabling Rörelsefilter opens the custom values directly without Standard or Mjuk presets");
             recent.Text = "10";
             directionalField.Text = "6";
-            Check(mouseApply.IsEnabled && cfg.MotionFilter == DwellMotionFilter.Standard,
-                "editing the motion filter values enables Apply while the live profile keeps its saved filter");
+            Check(mouseApply.IsEnabled && cfg.MotionFilter == DwellMotionFilter.Off,
+                "editing the motion filter values keeps Apply enabled while the live profile keeps its saved filter");
             point = preview.PointToScreen(new Point(preview.ActualWidth / 2, preview.ActualHeight / 2));
             sample = new Native.POINT { X = (int)point.X, Y = (int)point.Y };
             var insideTolerance = new Native.POINT { X = sample.X + 8, Y = sample.Y };
             Check(mouse.UpdateDwellPreview(sample, 1800) && mouse.UpdateDwellPreview(insideTolerance, 2600) && checkmark.IsVisible,
                 "the pinned preview accepts a small shift when the custom threshold is raised");
             Field<Button>(mouse, "resetMotion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(!mouseApply.IsEnabled && recent.Text == "6" && directionalField.Text == "4"
+            Check(mouseApply.IsEnabled && recent.Text == "6" && directionalField.Text == "4"
                 && mouse.UpdateDwellPreview(sample, 2700) && mouse.UpdateDwellPreview(insideTolerance, 3500) && arc.Data.IsEmpty(),
                 "resetting restores the baseline values and restarts the preview on the same shift");
+            enableMotion.IsChecked = false;
+            Check(!mouseApply.IsEnabled && !advanced.IsVisible, "turning Rörelsefilter back off returns to the saved state");
 
             mouseTabs.SelectedIndex = 0;
             FinishTabTransition();
@@ -3923,6 +3945,7 @@ static class StartupChecks
             Field<TextBox>(mouse, "jitter").Text = "15";
             mouseTabs.SelectedIndex = 1;
             FinishTabTransition();
+            enableMotion.IsChecked = true;
             recent.Text = "1";
             Check(!(bool)Call(mouse, "Apply") && changes == 0 && Field<TextBlock>(mouse, "motionError").IsVisible,
                 "a custom motion value outside its allowed interval is reported without saving");
@@ -3933,7 +3956,7 @@ static class StartupChecks
             var tuning = new DwellMotionTuning(9, 310, 7, 270);
             Render(mouse, Path.Combine(output, "dialog-autoclick-advanced.png"));
             Check(!(bool)Call(mouse, "Apply") && changes == 1 && cfg.DwellMs == 800 && cfg.JitterPx == 20
-                && cfg.MotionFilter == DwellMotionFilter.Standard && recent.Text == "9" && Field<TextBlock>(mouse, "saveError").IsVisible,
+                && cfg.MotionFilter == DwellMotionFilter.Off && recent.Text == "9" && Field<TextBlock>(mouse, "saveError").IsVisible,
                 "a failed save leaves the previous dwell settings active and the new values available for retry");
             writable = true;
             point = preview.PointToScreen(new Point(preview.ActualWidth / 2, preview.ActualHeight / 2));

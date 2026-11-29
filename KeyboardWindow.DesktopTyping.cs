@@ -43,7 +43,6 @@ partial class KeyboardWindow
     {
         desktopTypingTimer?.Stop();
         pendingWordKeys = null;
-        desktopDwellTargets?.Leave();
         if (desktopCapsHook != IntPtr.Zero) UnhookWindowsHookEx(desktopCapsHook);
         desktopCapsHook = IntPtr.Zero;
     }

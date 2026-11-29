@@ -15,7 +15,6 @@ partial class KeyboardWindow
     const uint WinEventSkipOwnProcess = 0x0002;
 
     readonly DwellTracker dwellTracker = new();
-    DesktopDwellTargets desktopDwellTargets;
     bool inputRecoveryPending;
     const string InputRecoveryStatus = "SoftKey återställer inmatningen…";
     IntPtr foregroundEventHook, windowShowEventHook;
@@ -114,7 +113,6 @@ partial class KeyboardWindow
         if (!DwellDesktopActive())
         {
             mouseWin?.ResetDwellPreview();
-            desktopDwellTargets?.Leave();
             dwellTracker.Reset();
             return;
         }
@@ -135,7 +133,6 @@ partial class KeyboardWindow
         {
             if (mouseActions.IsWindowDragging) CancelMouseAction();
             mouseWin?.ResetDwellPreview();
-            desktopDwellTargets?.Leave();
             dwellTracker.Reset();
             return;
         }
@@ -143,27 +140,11 @@ partial class KeyboardWindow
         bool canStartDwell = dwellTracker.ObserveMovement(p.X, p.Y, cfg.JitterPx, now);
         if (mouseWin?.UpdateDwellPreview(p, now) == true)
         {
-            desktopDwellTargets?.Leave();
             dwellTracker.Reset();
             return;
         }
         if (!canStartDwell) return;
-        DwellTarget target = GetDwellTarget(p);
-        if (!secureMode && target == DwellTarget.External)
-        {
-            desktopDwellTargets ??= new DesktopDwellTargets(Dispatcher);
-            desktopDwellTargets.Observe(p, target, now, dwellTracker.VisitVersion, TrackExternalDwell);
-            return;
-        }
-        desktopDwellTargets?.Leave();
-        TrackDwell(p, target, now);
-    }
-
-    void TrackExternalDwell(DesktopDwellTargets.Sample sample, DwellTarget target, int visitVersion)
-    {
-        if (!IsLoaded || !DwellDesktopActive() || visitVersion != dwellTracker.VisitVersion || !TryReadDwellPointer(out var point)
-            || !sample.Contains(point) || !Native.IsWindowAt(point, sample.Window) || GetDwellTarget(point) != target) return;
-        TrackDwell(point, target, DwellClock, sample);
+        TrackDwell(p, GetDwellTarget(p), now);
     }
 
     bool DwellDesktopActive() => !desktopSessionSuspended && (!secureMode || inputDesktopActive());
@@ -184,20 +165,21 @@ partial class KeyboardWindow
             && (heldButton == MouseAction.MiddleDrag || !Native.MiddleMouseButtonDown);
     }
 
-    void TrackDwell(Native.POINT point, DwellTarget target, double now, DesktopDwellTargets.Sample? external = null)
+    void TrackDwell(Native.POINT point, DwellTarget target, double now)
     {
         if (!IsDwellTargetEnabled(target)) { dwellTracker.Reset(); return; }
-        var window = external?.Window ?? Native.WindowFromPoint(point);
+        var window = target == DwellTarget.External ? Native.RootWindowAt(point) : Native.WindowFromPoint(point);
         if (window == IntPtr.Zero) { dwellTracker.Reset(); return; }
         bool localControl = target is DwellTarget.SoftKeyControl or DwellTarget.SoftKeyRepeat;
-        object control = localControl ? DesktopDwellTargets.FindLocal(point, wordMenuAnchor) : external?.Identity;
+        object control = localControl ? DesktopDwellTargets.FindLocal(point, wordMenuAnchor)
+            : target == DwellTarget.External ? window : null;
         bool repeat = CanRepeatDwell(target);
         if (!dwellTracker.Update(point.X, point.Y, target, now, cfg.DwellMs, cfg.JitterPx, repeat, control)) return;
 
-        // Recheck the live pointer and target before dispatching the click. A cached UIA sample
-        // may only be used in its window and bounds, with no blocking UIA call on the UI thread.
-        if (!TryReadDwellPointer(out var current) || !Native.IsWindowAt(current, window)
-            || GetDwellTarget(current) != target || (external.HasValue && !external.Value.Contains(current))
+        // Recheck the live pointer and target right before dispatching the click.
+        if (!TryReadDwellPointer(out var current)
+            || (target == DwellTarget.External ? Native.RootWindowAt(current) != window : !Native.IsWindowAt(current, window))
+            || GetDwellTarget(current) != target
             || (localControl && !Equals(control, DesktopDwellTargets.FindLocal(current, wordMenuAnchor))))
         {
             dwellTracker.Reset();
@@ -304,7 +286,6 @@ partial class KeyboardWindow
         // Keep each request registered until its continuation has finished.
         emailInsertion?.Cancel();
         passwordVerification?.Cancel();
-        desktopDwellTargets?.Leave();
         SuppressCurrentDwell();
         mouseWin?.ResetDwellPreview();
         ReleaseRecoveredInput();
