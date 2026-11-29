@@ -62,7 +62,7 @@ static class LogonProgram
                     display.Observe(active && registered == true);
                     if (active == previousActive) return;
                     previousActive = active;
-                    if (active) window.RefreshSignInSettings();
+                    window.SetSecureDesktopActive(active);
                     ReportSecureKeyboardVisit(active);
                     LogonDiagnostics.Record(active ? "secure-keyboard-active" : "secure-keyboard-inactive");
                 };
@@ -70,6 +70,7 @@ static class LogonProgram
                 {
                     bool active = DesktopContext.IsCurrentInputDesktop;
                     previousActive = active;
+                    window.SetSecureDesktopActive(active);
                     ReportSecureKeyboardVisit(active);
                     monitor.Start();
                 };

@@ -1315,6 +1315,32 @@ static class StartupChecks
             Check(!(bool)Call(window, "BeginSignInWindowDrag", point), "paused autoclick also pauses dwell movement");
             Check(Field<JsonFileStorage>(window, "storage") == null, "sign-in movement never opens personal storage");
             CheckSmallKeyboard(window, "sign-in", output);
+
+            Call(window, "ToggleAutoClick");
+            var signInDwellTimer = Field<DispatcherTimer>(window, "dwellTimer");
+            var signInTopmostTimer = Field<DispatcherTimer>(window, "topmostTimer");
+            Check(signInDwellTimer.IsEnabled && signInTopmostTimer.IsEnabled
+                && Field<IntPtr>(window, "foregroundEventHook") != IntPtr.Zero
+                && Field<IntPtr>(window, "minimizeEndEventHook") != IntPtr.Zero
+                && Field<IntPtr>(window, "windowShowEventHook") != IntPtr.Zero,
+                "active topmost enforcement hooks foreground, minimize-end and window-show events");
+            window.GetType().GetMethod("OnTopmostWindowEvent", Fields)
+                .Invoke(window, new object[] { IntPtr.Zero, 0x0017u, handle, 0, 0, 0u, 0u });
+            Check(Field<bool>(window, "topmostReassertQueued"),
+                "restoring a minimized window queues an immediate Input-priority topmost reassertion");
+            Pump();
+            Check(!Field<bool>(window, "topmostReassertQueued"),
+                "queued topmost reassertion completes cleanly on the dispatcher");
+            window.SetSecureDesktopActive(false);
+            Check(!signInDwellTimer.IsEnabled && !signInTopmostTimer.IsEnabled
+                && Field<IntPtr>(window, "foregroundEventHook") == IntPtr.Zero
+                && Field<IntPtr>(window, "minimizeEndEventHook") == IntPtr.Zero
+                && Field<IntPtr>(window, "windowShowEventHook") == IntPtr.Zero,
+                "an inactive sign-in or locked desktop pauses the 60 Hz dwell timer, topmost timer and WinEvent hooks");
+            window.SetSecureDesktopActive(true);
+            Check(signInDwellTimer.IsEnabled && signInTopmostTimer.IsEnabled
+                && Field<IntPtr>(window, "minimizeEndEventHook") != IntPtr.Zero,
+                "reactivating the sign-in or locked desktop immediately restores dwell and topmost enforcement");
         }
         finally { window.EnablePreviewClose(); window.Close(); Native.AdditionalInputGuard = previousGuard; }
     }

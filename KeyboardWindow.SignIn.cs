@@ -103,4 +103,33 @@ partial class KeyboardWindow
         CancelMouseAction();
         return false;
     }
+
+    internal void SetSecureDesktopActive(bool active)
+    {
+        if (!secureMode) return;
+        bool shouldSuspend = !active;
+        if (secureDesktopInactive == shouldSuspend)
+        {
+            if (active) RefreshSignInSettings();
+            return;
+        }
+        secureDesktopInactive = shouldSuspend;
+        if (shouldSuspend)
+        {
+            CancelMouseActionCore(false);
+            ReleaseHeldModifiersCore(false);
+            StopWindowDragTracking();
+            dwellTracker.Reset();
+            dwellTimer.Stop();
+            StopTopmostEnforcement();
+            return;
+        }
+        RefreshSignInSettings();
+        capsLockOn = Native.CapsLockOn;
+        RefreshKeyboardLabels();
+        dwellTracker.Reset();
+        SuppressCurrentDwell();
+        if (IsLoaded && cfg.AlwaysOnTop) StartTopmostEnforcement();
+        UpdateDwellTimer();
+    }
 }

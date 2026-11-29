@@ -10,16 +10,20 @@ using System.Windows.Threading;
 partial class KeyboardWindow
 {
     const uint EventSystemForeground = 0x0003;
+    const uint EventSystemMinimizeEnd = 0x0017;
     const uint EventObjectShow = 0x8002;
     const uint WinEventOutOfContext = 0x0000;
     const uint WinEventSkipOwnProcess = 0x0002;
 
     readonly DwellTracker dwellTracker = new();
     bool inputRecoveryPending;
+    bool secureDesktopInactive;
     const string InputRecoveryStatus = "SoftKey återställer inmatningen…";
-    IntPtr foregroundEventHook, windowShowEventHook;
+    IntPtr foregroundEventHook, minimizeEndEventHook, windowShowEventHook;
     WinEventProc topmostEventProc;
     bool topmostReassertQueued;
+
+    bool IsKeyboardActivitySuspended => desktopSessionSuspended || (secureMode && secureDesktopInactive);
 
     delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr window, int objectId,
         int childId, uint eventThread, uint eventTime);
@@ -31,7 +35,7 @@ partial class KeyboardWindow
 
     void StartTopmostEnforcement()
     {
-        if (desktopSessionSuspended || !cfg.AlwaysOnTop) return;
+        if (IsKeyboardActivitySuspended || !cfg.AlwaysOnTop) return;
         topmostTimer.Start();
         if (!IsKeyboardLayoutSaving) Native.KeepOnTop(new WindowInteropHelper(this).Handle);
 
@@ -39,6 +43,9 @@ partial class KeyboardWindow
         const uint hookFlags = WinEventOutOfContext | WinEventSkipOwnProcess;
         if (foregroundEventHook == IntPtr.Zero)
             foregroundEventHook = SetWinEventHook(EventSystemForeground, EventSystemForeground,
+                IntPtr.Zero, topmostEventProc, 0, 0, hookFlags);
+        if (minimizeEndEventHook == IntPtr.Zero)
+            minimizeEndEventHook = SetWinEventHook(EventSystemMinimizeEnd, EventSystemMinimizeEnd,
                 IntPtr.Zero, topmostEventProc, 0, 0, hookFlags);
         if (windowShowEventHook == IntPtr.Zero)
             windowShowEventHook = SetWinEventHook(EventObjectShow, EventObjectShow,
@@ -49,8 +56,9 @@ partial class KeyboardWindow
     {
         topmostTimer.Stop();
         if (foregroundEventHook != IntPtr.Zero) UnhookWinEvent(foregroundEventHook);
+        if (minimizeEndEventHook != IntPtr.Zero) UnhookWinEvent(minimizeEndEventHook);
         if (windowShowEventHook != IntPtr.Zero) UnhookWinEvent(windowShowEventHook);
-        foregroundEventHook = windowShowEventHook = IntPtr.Zero;
+        foregroundEventHook = minimizeEndEventHook = windowShowEventHook = IntPtr.Zero;
     }
 
     void OnTopmostWindowEvent(IntPtr hook, uint eventType, IntPtr window, int objectId,
@@ -58,15 +66,15 @@ partial class KeyboardWindow
     {
         try
         {
-            if (desktopSessionSuspended || !cfg.AlwaysOnTop || window == IntPtr.Zero || Dispatcher.HasShutdownStarted) return;
+            if (IsKeyboardActivitySuspended || !cfg.AlwaysOnTop || window == IntPtr.Zero || Dispatcher.HasShutdownStarted) return;
             if (eventType == EventObjectShow && (objectId != 0 || childId != 0 || !Native.IsTopmost(window))) return;
             if (topmostReassertQueued) return;
 
             topmostReassertQueued = true;
-            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
             {
                 topmostReassertQueued = false;
-                if (cfg.AlwaysOnTop && IsLoaded) KeepSoftKeyOnTop();
+                if (!IsKeyboardActivitySuspended && cfg.AlwaysOnTop && IsLoaded) KeepSoftKeyOnTop();
             }));
         }
         catch (Exception ex)
@@ -79,7 +87,7 @@ partial class KeyboardWindow
     void ApplyAutoclickSettings()
     {
         dwellTracker.SetMotionFilter(cfg.MotionFilter, cfg.CustomMotion);
-        if (desktopSessionSuspended) { dwellTimer.Stop(); return; }
+        if (IsKeyboardActivitySuspended) { dwellTimer.Stop(); return; }
         dwellTracker.Reset();
         CancelMouseAction();
         mouseWin?.RefreshAutoClickState();
@@ -102,7 +110,7 @@ partial class KeyboardWindow
 
     void UpdateDwellTimer()
     {
-        if (!desktopSessionSuspended && (inputRecoveryPending || cfg.AutoClick || mouseActions.HeldDragButton.HasValue
+        if (!IsKeyboardActivitySuspended && (inputRecoveryPending || cfg.AutoClick || mouseActions.HeldDragButton.HasValue
             || dragKeyWin?.IsVisible == true || IsDragKeyDocked || mouseWin?.IsVisible == true))
             dwellTimer.Start();
         else dwellTimer.Stop();
@@ -147,7 +155,7 @@ partial class KeyboardWindow
         TrackDwell(p, GetDwellTarget(p), now);
     }
 
-    bool DwellDesktopActive() => !desktopSessionSuspended && (!secureMode || inputDesktopActive());
+    bool DwellDesktopActive() => !IsKeyboardActivitySuspended && (!secureMode || inputDesktopActive());
 
     bool IsDwellTargetEnabled(DwellTarget target)
         => !inputRecoveryPending && target != DwellTarget.None && (cfg.AutoClick || target == DwellTarget.AutoClick);
@@ -234,7 +242,7 @@ partial class KeyboardWindow
 
     void KeepSoftKeyOnTop()
     {
-        if (desktopSessionSuspended || !cfg.AlwaysOnTop) return;
+        if (IsKeyboardActivitySuspended || !cfg.AlwaysOnTop) return;
         bool keyboardVisible = IsVisible && WindowState != WindowState.Minimized;
         var keyboard = keyboardVisible ? new WindowInteropHelper(this).Handle : IntPtr.Zero;
         // During a save, keep the keyboard underneath its own cover and the dialogs.

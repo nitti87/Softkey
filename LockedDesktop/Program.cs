@@ -49,11 +49,17 @@ static class LockedProgram
                 if (active != lastActive)
                 {
                     lastActive = active;
-                    if (active) window.RefreshSignInSettings();
+                    window.SetSecureDesktopActive(active);
                     LogonDiagnostics.Record(active ? "locked-keyboard-active" : "locked-keyboard-inactive");
                 }
             };
-            window.Loaded += (_, _) => monitor.Start();
+            window.Loaded += (_, _) =>
+            {
+                bool active = LockSession.IsLocked == true && DesktopContext.IsCurrentInputDesktop;
+                lastActive = active;
+                window.SetSecureDesktopActive(active);
+                monitor.Start();
+            };
             app.Run(window);
             monitor.Stop();
             return 0;
