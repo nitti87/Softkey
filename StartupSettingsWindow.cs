@@ -79,7 +79,7 @@ class StartupSettingsWindow : Window
         };
         var overviewCard = BuildOverviewCard(activeCountBadge);
         var heading = SoftKeySettingsDesign.Heading("När SoftKey ska visas");
-        var recoveryHeading = SoftKeySettingsDesign.Heading("Reservstart med HeadMouse");
+        var recoveryHeading = SoftKeySettingsDesign.Heading("Reservstart med mus");
         login.MinHeight = automatic.MinHeight = afterUnlock.MinHeight = cornerLaunch.MinHeight = 72;
         login.Margin = automatic.Margin = new Thickness(0, 0, 0, 9);
         afterUnlock.Margin = new Thickness(0, 0, 0, 14);

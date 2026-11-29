@@ -890,8 +890,10 @@ static class StartupChecks
         var cornerPage = Field<EdgeLaunchSettingsPage>(cornerWindow, "edgeSettings");
         var edgeTabItem = (TabItem)cornerTabs.Items[1];
         Check(cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0 && !edgeTabItem.IsEnabled
-            && !Descendants<SoftKeyCheckBox>(cornerPage).Any(),
-            "Kantstart has no duplicate toggle inside its tab and stays disabled until activated on Startval");
+            && !Descendants<SoftKeyCheckBox>(cornerPage).Any()
+            && Descendants<TextBlock>(cornerWindow).Any(t => t.Text == "Reservstart med mus")
+            && !Descendants<TextBlock>(cornerWindow).Any(t => t.Text.Contains("HeadMouse", StringComparison.Ordinal)),
+            "Kantstart has no duplicate toggle, Startup uses Reservstart med mus, and stays disabled until activated on Startval");
         cornerToggle.IsChecked = true;
         Check(cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0 && edgeTabItem.IsEnabled && cornerApply.IsEnabled
             && Field<TextBlock>(cornerWindow, "activeCountText").Text == "4 av 4 aktiva",
