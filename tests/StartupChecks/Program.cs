@@ -817,10 +817,12 @@ static class StartupChecks
         window.Show(); Pump();
         var login = Field<SoftKeyCheckBox>(window, "login"); var automatic = Field<SoftKeyCheckBox>(window, "automatic");
         var afterUnlock = Field<SoftKeyCheckBox>(window, "afterUnlock");
+        var cornerLaunch = Field<SoftKeyCheckBox>(window, "cornerLaunch");
         var startupApply = Field<Button>(window, "apply");
-        Check(login.IsChecked == true && automatic.IsChecked == false && afterUnlock.IsChecked == false,
+        Check(login.IsChecked == true && automatic.IsChecked == false && afterUnlock.IsChecked == false && cornerLaunch.IsChecked == false
+            && Field<TextBlock>(window, "activeCountText").Text == "1 av 4 aktiv",
             "checkboxes initially display the actual Windows state supplied by the service");
-        var startOptions = new[] { login, automatic, afterUnlock };
+        var startOptions = new[] { login, automatic, afterUnlock, cornerLaunch };
         Check(startOptions.All(option => option.ActualHeight >= 70
                 && Math.Abs(option.ActualWidth - login.ActualWidth) < 1
                 && !string.IsNullOrWhiteSpace(AutomationProperties.GetHelpText(option))
@@ -830,8 +832,9 @@ static class StartupChecks
                     IsHitTestVisible: false, CornerRadius.TopLeft: 8, Child: System.Windows.Shapes.Path
                 })
             && automatic.TranslatePoint(default, login).Y - login.ActualHeight >= 8
-            && afterUnlock.TranslatePoint(default, automatic).Y - automatic.ActualHeight >= 8,
-            "Startup uses separated cards with a single line symbol and accessible descriptions");
+            && afterUnlock.TranslatePoint(default, automatic).Y - automatic.ActualHeight >= 8
+            && cornerLaunch.TranslatePoint(default, afterUnlock).Y - afterUnlock.ActualHeight >= 24,
+            "Startup uses separated cards with a single line symbol and accessible descriptions, including HeadMouse corner launch");
         Check(window.FontFamily.Source == "Segoe UI" && window.AllowsTransparency, "Startup uses the application's shared dialog styling");
         window.ApplyAsync(false).GetAwaiter().GetResult();
         Check(!startupApply.IsEnabled && service.Calls == 0, "Startup Apply begins disabled and cannot submit unchanged choices");
@@ -870,8 +873,37 @@ static class StartupChecks
         var cancelled = new Service(); var cancelWindow = new StartupSettingsWindow(cancelled);
         cancelWindow.ApplyAsync(true).GetAwaiter().GetResult();
         Check(cancelled.Calls == 0, "OK without an edited Startup setting makes no startup changes");
+
+        bool cornerSaved = false;
+        bool allowCornerSave = true;
+        var cornerService = new Service { State = new(true, true, true) };
+        var cornerWindow = new StartupSettingsWindow(
+            cornerService,
+            () => cornerSaved,
+            enable => { if (!allowCornerSave) return false; cornerSaved = enable; return true; })
+        { WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000 };
+        cornerWindow.Show(); Pump();
+        var cornerToggle = Field<SoftKeyCheckBox>(cornerWindow, "cornerLaunch");
+        var cornerApply = Field<Button>(cornerWindow, "apply");
+        cornerToggle.IsChecked = true;
+        Check(cornerApply.IsEnabled && Field<TextBlock>(cornerWindow, "activeCountText").Text == "4 av 4 aktiva",
+            "toggling corner launch updates the 4-option count badge and enables Verkställ");
+        Render(cornerWindow, Path.Combine(output, "startup-corner-active.png"));
+        cornerWindow.ApplyAsync(false).GetAwaiter().GetResult();
+        Check(cornerSaved && cornerService.Calls == 0 && !cornerApply.IsEnabled,
+            "saving only corner launch applies directly for the user without invoking elevated StartupClient");
+        allowCornerSave = false;
+        cornerToggle.IsChecked = false;
+        cornerWindow.ApplyAsync(true).GetAwaiter().GetResult();
+        Check(cornerWindow.IsVisible && cornerApply.IsEnabled
+            && Field<TextBlock>(cornerWindow, "status").Foreground == SoftKeyPopupDesign.ErrorText,
+            "a failed corner launch change keeps Startup open with a visible error");
+        cornerWindow.Close();
+
+        CornerLaunchGesture();
+        ProfileBackupRoundTrip();
         OtherDialogs(output);
-        WordListRowActions();
+        WordListRowActions(output);
         DialogPlacement();
         DwellPause();
         KeyboardVisibility(output);
@@ -3841,7 +3873,7 @@ static class StartupChecks
         finally { directory.Delete(true); }
     }
 
-    static void WordListRowActions()
+    static void WordListRowActions(string output = null)
     {
         var profile = Directory.CreateTempSubdirectory("SoftKey-word-list-actions-");
         var storage = new JsonFileStorage(profile.FullName);
@@ -3909,13 +3941,64 @@ static class StartupChecks
             editor.Close();
             var archive = Field<Button[]>(keyboard, "menuHeaders")[0];
             archive.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Descendants<Button>(Field<Border>(keyboard, "menuPanel")).Single(button => Equals(button.Content, "Säkerhetskopia…"))
+            var menuPanel = Field<Border>(keyboard, "menuPanel");
+            Check(!Descendants<SoftKeyCheckBox>(menuPanel).Any(box => Equals(box.Content, "Starta från skärmens hörn")),
+                "corner launch is no longer placed in the Archive menu");
+            Descendants<Button>(menuPanel).Single(button => Equals(button.Content, "Säkerhetskopia…"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var backup = Field<Window>(keyboard, "profileBackupWindow");
-            Check(backup is { IsVisible: true } && backup.Owner == keyboard &&
-                Descendants<Button>(backup).Single(button => Equals(button.Content, "Spara säkerhetskopia")).IsVisible &&
-                !Descendants<Button>(backup).Single(button => Equals(button.Content, "Lägg till ord från filen")).IsVisible,
-                "the Archive menu opens the backup dialog and hides import actions until a file has been read");
+            var backup = Field<ProfileBackupWindow>(keyboard, "profileBackupWindow");
+            Check(backup is { IsVisible: true, AllowsTransparency: true } && backup.Owner == keyboard
+                && Field<TextBlock>(backup, "savedWordsText").Text == "2 sparade ord"
+                && Descendants<Button>(backup).Single(button => Equals(button.Content, "Spara kopia…")).IsVisible
+                && Descendants<Button>(backup).Single(button => Equals(button.Content, "Välj fil…")).IsVisible
+                && !Descendants<Button>(backup).Single(button => Equals(button.Content, "Lägg till ord från filen")).IsVisible
+                && !Descendants<Button>(backup).Single(button => Equals(button.Content, "Läs in inställningar vid nästa start")).IsVisible,
+                "the Archive menu opens the redesigned backup dialog and hides import actions until a file has been read");
+            if (output != null)
+            {
+                backup.WindowStartupLocation = WindowStartupLocation.Manual;
+                backup.Left = -10000;
+                backup.Top = -10000;
+                Pump();
+                Render(backup, Path.Combine(output, "profile-backup-dialog.png"));
+            }
+
+            string exportedPath = Path.Combine(profile.FullName, "export" + ProfileBackup.Extension);
+            backup.ExportToPath(exportedPath);
+            Check(File.Exists(exportedPath) && ProfileBackup.Read(exportedPath).Words.Count == 2
+                && Field<TextBlock>(backup, "status").Text == "Säkerhetskopian har sparats.",
+                "the redesigned backup dialog exports the current words and settings");
+
+            string invalidPath = Path.Combine(profile.FullName, "invalid" + ProfileBackup.Extension);
+            File.WriteAllText(invalidPath, "{ invalid json");
+            backup.LoadFromPath(invalidPath);
+            Check(Field<Border>(backup, "errorCard").Visibility == Visibility.Visible
+                && !Descendants<Button>(backup).Single(button => Equals(button.Content, "Lägg till ord från filen")).IsVisible,
+                "an invalid backup file shows an inline error and keeps restore actions hidden");
+
+            string importPath = Path.Combine(profile.FullName, "SoftKey" + ProfileBackup.Extension);
+            new ProfileBackup(1, new Settings { DwellMs = 860, JitterPx = 25 },
+                new Dictionary<string, int> { ["friheten"] = 8, ["skärm"] = 3, ["stöd"] = 2 }).Write(importPath);
+            backup.LoadFromPath(importPath);
+            Pump();
+            var importWords = Descendants<Button>(backup).Single(button => Equals(button.Content, "Lägg till ord från filen"));
+            var importSettings = Descendants<Button>(backup).Single(button => Equals(button.Content, "Läs in inställningar vid nästa start"));
+            Check(Field<Border>(backup, "errorCard").Visibility == Visibility.Collapsed
+                && Field<TextBlock>(backup, "selectedFileText").Text == Path.GetFileName(importPath)
+                && Field<TextBlock>(backup, "selectedWordsText").Text == "3 ord"
+                && importWords.IsVisible && importSettings.IsVisible,
+                "selecting a valid backup reveals the file preview card and restore buttons");
+            if (output != null) Render(backup, Path.Combine(output, "profile-backup-preview.png"));
+
+            importWords.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Field<TextBlock>(backup, "savedWordsText").Text == "4 sparade ord"
+                && storage.Load("words.json", new Dictionary<string, int>()).Count == 4,
+                "importing words merges new words and updates the dialog's saved word counter");
+
+            importSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(File.Exists(Path.Combine(profile.FullName, ProfileBackup.PendingSettings))
+                && Field<TextBlock>(backup, "status").Text == "Inställningarna läses in nästa gång du öppnar SoftKey.",
+                "staging settings from the preview card writes the pending configuration file");
             backup.Close();
         }
         finally

@@ -12,7 +12,10 @@ partial class KeyboardWindow
         IntPtr previous = Native.ForegroundWindow;
         ClearWordBuffer();
         if (!ReleaseHeldModifiers()) return;
-        startupWin = new StartupSettingsWindow(new StartupClient(cfg)) { Owner = this, Topmost = cfg.AlwaysOnTop };
+        startupWin = new StartupSettingsWindow(
+            new StartupClient(cfg),
+            () => EdgeLaunch.IsEnabled(AppContext.BaseDirectory),
+            EdgeLaunch.SetEnabled) { Owner = this, Topmost = cfg.AlwaysOnTop };
         startupWin.Closed += (_, _) =>
         {
             startupWin = null; SetMainWindowActionsAvailable(true);

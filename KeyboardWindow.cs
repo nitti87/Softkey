@@ -660,7 +660,7 @@ partial class KeyboardWindow : Window
     }
 
     Window UtilityDialog => (Window)updateWindow ?? (Window)startupWin ?? (Window)wordListWin ?? (Window)mouseWin
-        ?? (Window)keyboardSettingsWin ?? (Window)dragKeySettingsWin ?? (Window)passwordPicker ?? phoneNumberWindow ?? profileBackupWindow;
+        ?? (Window)keyboardSettingsWin ?? (Window)dragKeySettingsWin ?? (Window)passwordPicker ?? (Window)phoneNumberWindow ?? profileBackupWindow;
 
     bool ConfirmClose(Window owner)
     {

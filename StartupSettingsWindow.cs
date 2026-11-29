@@ -9,7 +9,10 @@ using System.Windows.Shapes;
 
 class StartupSettingsWindow : Window
 {
+    const string CornerLaunchGlyph = "M 10.5,5 H 4.5 Q 3,5 3,6.5 V 13.5 Q 3,15 4.5,15 H 15.5 Q 17,15 17,13.5 V 10.5 M 1.8,17.2 H 18.2 M 17.1,5.5 A 2.3,2.3 0 1 1 12.5,5.5 A 2.3,2.3 0 1 1 17.1,5.5 M 14.8,2.1 V 3.2 M 14.8,7.8 V 8.9 M 11.4,5.5 H 12.5 M 17.1,5.5 H 18.2";
     readonly ISoftKeyStartupService service;
+    readonly Func<bool> readCornerLaunch;
+    readonly Func<bool, bool> applyCornerLaunch;
     readonly SoftKeyCheckBox login = SoftKeySettingsDesign.CheckOption("Visa SoftKey före inloggning",
         "Använd tangentbordet på lås- och inloggningsskärmen, även för PIN-kod och lösenord.",
         SoftKeySettingsDesign.Icon(SoftKeySettingsDesign.LockGlyph));
@@ -19,6 +22,9 @@ class StartupSettingsWindow : Window
     readonly SoftKeyCheckBox afterUnlock = SoftKeySettingsDesign.CheckOption("Starta SoftKey när du låser upp datorn",
         "Öppna skrivbordstangentbordet igen efter att datorn har varit låst.",
         SoftKeySettingsDesign.Icon("M 14,10 V 7 A 4,4 0 0 0 6.3,5.5 M 6,10 H 14 Q 16,10 16,12 V 16 Q 16,18 14,18 H 6 Q 4,18 4,16 V 12 Q 4,10 6,10 Z M 10,13 V 15"));
+    readonly SoftKeyCheckBox cornerLaunch = SoftKeySettingsDesign.CheckOption("Starta från skärmens hörn",
+        "Vila pekaren i övre högra hörnet i två sekunder när SoftKey är stängt.",
+        SoftKeySettingsDesign.Icon(CornerLaunchGlyph));
     readonly Button ok = SoftKeyButtonDesign.Action("OK", true);
     readonly Button apply = SoftKeyButtonDesign.Apply();
     readonly Button cancel = SoftKeyButtonDesign.Action("Avbryt");
@@ -42,18 +48,22 @@ class StartupSettingsWindow : Window
         FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
         Foreground = SoftKeyPopupDesign.PrimaryText
     };
-    bool busy, hasError;
+    bool busy, hasError, savedCornerLaunch, isolatedCornerLaunch;
     StartupChoices savedChoices;
     int operation;
     internal bool IsApplying => busy;
 
-    public StartupSettingsWindow(ISoftKeyStartupService service)
+    public StartupSettingsWindow(ISoftKeyStartupService service,
+        Func<bool> readCornerLaunch = null, Func<bool, bool> applyCornerLaunch = null)
     {
         this.service = service;
+        this.readCornerLaunch = readCornerLaunch ?? (() => isolatedCornerLaunch);
+        this.applyCornerLaunch = applyCornerLaunch ?? (enable => { isolatedCornerLaunch = enable; return true; });
         Title = "Startup";
         ShowInTaskbar = false; ShowActivated = false;
         SourceInitialized += (_, _) => Native.NoActivate(new WindowInteropHelper(this).Handle);
-        login.Focusable = automatic.Focusable = afterUnlock.Focusable = ok.Focusable = apply.Focusable = cancel.Focusable = false;
+        login.Focusable = automatic.Focusable = afterUnlock.Focusable = cornerLaunch.Focusable
+            = ok.Focusable = apply.Focusable = cancel.Focusable = false;
         AutomationProperties.SetName(progress, "Ändrar startinställningarna");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
 
@@ -68,8 +78,10 @@ class StartupSettingsWindow : Window
         };
         var overviewCard = BuildOverviewCard(activeCountBadge);
         var heading = SoftKeySettingsDesign.Heading("När SoftKey ska visas");
-        login.MinHeight = automatic.MinHeight = afterUnlock.MinHeight = 72;
+        var recoveryHeading = SoftKeySettingsDesign.Heading("Reservstart med HeadMouse");
+        login.MinHeight = automatic.MinHeight = afterUnlock.MinHeight = cornerLaunch.MinHeight = 72;
         login.Margin = automatic.Margin = new Thickness(0, 0, 0, 9);
+        afterUnlock.Margin = new Thickness(0, 0, 0, 14);
 
         infoStrip = BuildInfoStrip();
         feedbackCard = new Border
@@ -86,7 +98,7 @@ class StartupSettingsWindow : Window
 
         var options = new StackPanel
         {
-            Children = { overviewCard, heading, login, automatic, afterUnlock, infoStrip, feedbackCard }
+            Children = { overviewCard, heading, login, automatic, afterUnlock, recoveryHeading, cornerLaunch, infoStrip, feedbackCard }
         };
         var scroll = new ScrollViewer { Content = options, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var actions = SoftKeyButtonDesign.Row(cancel, apply, ok);
@@ -101,15 +113,16 @@ class StartupSettingsWindow : Window
         Closing += (_, e) => { if (busy) e.Cancel = true; };
         try
         {
+            ShowCornerLaunch(this.readCornerLaunch());
             ShowChoices(service.Read());
             ShowIdleNote();
         }
         catch (Exception ex)
         {
             ShowError(ex.Message);
-            ok.IsEnabled = apply.IsEnabled = login.IsEnabled = automatic.IsEnabled = afterUnlock.IsEnabled = false;
+            ok.IsEnabled = apply.IsEnabled = login.IsEnabled = automatic.IsEnabled = afterUnlock.IsEnabled = cornerLaunch.IsEnabled = false;
         }
-        foreach (var option in new[] { login, automatic, afterUnlock })
+        foreach (var option in new[] { login, automatic, afterUnlock, cornerLaunch })
         {
             option.Checked += (_, _) => RefreshState();
             option.Unchecked += (_, _) => RefreshState();
@@ -160,7 +173,7 @@ class StartupSettingsWindow : Window
                 titleRow,
                 new TextBlock
                 {
-                    Text = "Välj när SoftKey ska öppnas automatiskt. Valen kan kombineras.",
+                    Text = "Välj när och hur SoftKey ska öppnas automatiskt. Valen kan kombineras.",
                     FontSize = 12,
                     Foreground = SoftKeyPopupDesign.SecondaryText,
                     TextWrapping = TextWrapping.Wrap,
@@ -217,24 +230,27 @@ class StartupSettingsWindow : Window
     }
 
     StartupChoices ReadChoices() => new(login.IsChecked == true, automatic.IsChecked == true, afterUnlock.IsChecked == true);
+    bool HasChanges => savedChoices != null
+        && (ReadChoices() != savedChoices || (cornerLaunch.IsChecked == true) != savedCornerLaunch);
 
     void RefreshState()
     {
         int activeCount = (login.IsChecked == true ? 1 : 0)
             + (automatic.IsChecked == true ? 1 : 0)
-            + (afterUnlock.IsChecked == true ? 1 : 0);
+            + (afterUnlock.IsChecked == true ? 1 : 0)
+            + (cornerLaunch.IsChecked == true ? 1 : 0);
         activeCountText.Text = activeCount switch
         {
             0 => "Ingen aktiv",
-            1 => "1 av 3 aktiv",
-            _ => $"{activeCount} av 3 aktiva"
+            1 => "1 av 4 aktiv",
+            _ => $"{activeCount} av 4 aktiva"
         };
         activeCountBadge.Background = activeCount > 0 ? SoftKeyPopupDesign.DialogFooter : SoftKeyPopupDesign.DialogSurface;
         activeCountText.Foreground = activeCount > 0 ? SoftKeyPopupDesign.PrimaryText : SoftKeyPopupDesign.SecondaryText;
         RefreshApplyButton();
     }
 
-    void RefreshApplyButton() => SoftKeyButtonDesign.SetApplyState(apply, savedChoices != null && ReadChoices() != savedChoices, busy);
+    void RefreshApplyButton() => SoftKeyButtonDesign.SetApplyState(apply, HasChanges, busy);
 
     void ShowIdleNote()
     {
@@ -264,8 +280,25 @@ class StartupSettingsWindow : Window
     {
         if (busy || savedChoices == null) return;
         var desired = ReadChoices();
-        if (desired == savedChoices)
+        bool desiredCorner = cornerLaunch.IsChecked == true;
+        bool choicesChanged = desired != savedChoices;
+        bool cornerChanged = desiredCorner != savedCornerLaunch;
+        if (!choicesChanged && !cornerChanged)
         {
+            if (closeWhenFinished) Close();
+            return;
+        }
+        if (!choicesChanged)
+        {
+            if (!applyCornerLaunch(desiredCorner))
+            {
+                ShowError("Kantstarten kunde inte ändras.");
+                RefreshState();
+                return;
+            }
+            ShowCornerLaunch(desiredCorner);
+            ShowIdleNote();
+            status.Text = "Inställningarna har verkställts.";
             if (closeWhenFinished) Close();
             return;
         }
@@ -289,6 +322,12 @@ class StartupSettingsWindow : Window
                 throw new InvalidOperationException("Windows kunde inte bekräfta de valda inställningarna.");
             }
             ShowChoices(actual);
+            if (cornerChanged)
+            {
+                if (!applyCornerLaunch(desiredCorner))
+                    throw new InvalidOperationException("Kantstarten kunde inte ändras.");
+                ShowCornerLaunch(desiredCorner);
+            }
             status.Text = "Inställningarna har verkställts.";
             succeeded = true;
         }
@@ -311,11 +350,19 @@ class StartupSettingsWindow : Window
         RefreshState();
     }
 
+    void ShowCornerLaunch(bool enabled)
+    {
+        savedCornerLaunch = enabled;
+        cornerLaunch.IsChecked = enabled;
+        RefreshState();
+    }
+
     void SetBusy(bool value)
     {
         busy = value;
         if (savedChoices != null)
-            login.IsEnabled = automatic.IsEnabled = afterUnlock.IsEnabled = ok.IsEnabled = cancel.IsEnabled = !value;
+            login.IsEnabled = automatic.IsEnabled = afterUnlock.IsEnabled = cornerLaunch.IsEnabled
+                = ok.IsEnabled = cancel.IsEnabled = !value;
         ok.Opacity = cancel.Opacity = value ? 0.5 : 1;
         RefreshApplyButton();
         if (value)

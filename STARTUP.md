@@ -2,9 +2,9 @@
 
 ## Start från skärmens hörn
 
-På den installerade skrivbordsappen finns valet **Arkiv → Starta från skärmens hörn**. När tangentbordet är stängt kan du föra pekaren till övre högra hörnet på huvudskärmens arbetsyta. Håll kvar i den synliga ytan i två sekunder för att starta SoftKey. Nedräkningen avbryts om du lämnar ytan, datorn låses eller skrivbordet blir inaktivt.
+I **Arkiv → Startup…** finns valet **Starta från skärmens hörn** under **Reservstart med HeadMouse**. När tangentbordet är stängt kan du föra pekaren till övre högra hörnet på huvudskärmens arbetsyta. Håll kvar i den synliga ytan i två sekunder för att starta SoftKey. Nedräkningen avbryts om du lämnar ytan, datorn låses eller skrivbordet blir inaktivt.
 
-Valet gäller den aktuella Windows-användaren. Den signerade startkomponenten kör separat från tangentbordet och validerar installationen inför start. Den skickar ingen artificiell musinmatning. Avmarkera samma menyval för att ta bort kantstarten. Uppdateraren pausar startprocessen vid filbyte.
+Valet gäller den aktuella Windows-användaren och kan slås på eller av i **Startup** utan administratörsgodkännande när övriga startval är oförändrade. Den signerade startkomponenten kör separat från tangentbordet och validerar installationen inför start. Den skickar ingen artificiell musinmatning. Uppdateraren pausar startprocessen vid filbyte.
 
 ## Reservstart efter krasch på skrivbordet, 25 november 2026
 
