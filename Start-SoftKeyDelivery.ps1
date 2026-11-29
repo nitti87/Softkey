@@ -58,14 +58,15 @@ function Sync-SoftKeyDeliverySchedule {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { return }
     $existing = Get-ScheduledTask -TaskName 'SoftKey-DeliverUpdates' -ErrorAction SilentlyContinue
-    if (-not $existing -or -not $existing.Principal.UserId) { return }
+    if (-not $existing) { return }
     $classes = @($existing.Triggers | ForEach-Object { $_.CimClass.CimClassName })
     $timeTrigger = $existing.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' } | Select-Object -First 1
     if ($classes -contains 'MSFT_TaskLogonTrigger' -and $classes -contains 'MSFT_TaskEventTrigger' -and
         $timeTrigger -and $timeTrigger.Repetition.Interval -eq 'PT2M') {
         return
     }
-    Set-ScheduledTask -TaskName 'SoftKey-DeliverUpdates' -Trigger (New-SoftKeyDeliveryTriggers $existing.Principal.UserId) | Out-Null
+    $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    Set-ScheduledTask -TaskName 'SoftKey-DeliverUpdates' -Trigger (New-SoftKeyDeliveryTriggers $account) | Out-Null
 }
 
 if ($env:SOFTKEY_DELIVERY_FUNCTIONS_ONLY -eq '1') { return }

@@ -34,6 +34,11 @@ static class SoftKeyUpdates
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     static readonly HttpClient Client = CreateHttpClient();
+    static readonly object ETagSync = new();
+    static WeakReference<HttpClient> cachedFeedClient;
+    static long cachedInstalledBuild = -1;
+    static EntityTagHeaderValue cachedPageETag;
+    static Preview cachedPreview;
 
     static HttpClient CreateHttpClient()
     {
@@ -130,6 +135,7 @@ static class SoftKeyUpdates
         var releases = new List<GitHubRelease>();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        EntityTagHeaderValue firstPageETag = null;
 
         int page = 1;
         while (true)
@@ -138,17 +144,48 @@ static class SoftKeyUpdates
             request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
             request.Headers.Add("Accept", "application/vnd.github+json");
             request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+            if (page == 1)
+            {
+                lock (ETagSync)
+                {
+                    if (cachedFeedClient != null && cachedFeedClient.TryGetTarget(out var previousClient)
+                        && ReferenceEquals(previousClient, client) && cachedInstalledBuild == installedBuild && cachedPageETag != null)
+                        request.Headers.IfNoneMatch.Add(cachedPageETag);
+                }
+            }
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if (page == 1 && response.StatusCode == HttpStatusCode.NotModified)
+            {
+                lock (ETagSync)
+                {
+                    if (cachedFeedClient != null && cachedFeedClient.TryGetTarget(out var previousClient)
+                        && ReferenceEquals(previousClient, client) && cachedInstalledBuild == installedBuild)
+                        return cachedPreview;
+                }
+            }
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new IOException("Det gick inte att söka efter uppdateringar. Försök igen.");
+            if (page == 1) firstPageETag = response.Headers.ETag;
             string json = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
             var batch = JsonSerializer.Deserialize<GitHubRelease[]>(json, JsonOptions) ?? Array.Empty<GitHubRelease>();
             releases.AddRange(batch);
             if (batch.Length < 100 || page >= 20) break;
+            firstPageETag = null;
             page++;
         }
 
-        return SelectLatestPreview(releases, installedBuild);
+        var selected = SelectLatestPreview(releases, installedBuild);
+        if (firstPageETag != null)
+        {
+            lock (ETagSync)
+            {
+                cachedFeedClient = new WeakReference<HttpClient>(client);
+                cachedInstalledBuild = installedBuild;
+                cachedPageETag = firstPageETag;
+                cachedPreview = selected;
+            }
+        }
+        return selected;
     }
 
     internal static Preview ParsePreviewJson(string releasesJson, long installedBuild)

@@ -4080,6 +4080,7 @@ static class StartupChecks
         public int Requests { get; private set; }
         public bool RequestsArePublicAndRevalidated { get; private set; } = true;
         public string Json { get; set; }
+        public string ETag { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -4087,8 +4088,12 @@ static class StartupChecks
             RequestsArePublicAndRevalidated &= request.Method == HttpMethod.Get
                 && request.RequestUri.Host == "api.github.com" && request.RequestUri.AbsolutePath.EndsWith("/releases")
                 && request.Headers.Authorization == null && request.Headers.CacheControl?.NoCache == true;
-            return Task.FromResult(Json == null ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Json) });
+            if (Json == null) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            if (ETag != null && request.Headers.IfNoneMatch.Any(tag => tag.Tag == ETag))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotModified));
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Json) };
+            if (ETag != null) response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(ETag);
+            return Task.FromResult(response);
         }
     }
 
@@ -4175,9 +4180,14 @@ static class StartupChecks
                 Check(timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(10),
                     "a network error right after waking retries in 10 seconds while Wi-Fi reconnects");
                 feed.Json = JsonForBuild(44);
+                feed.ETag = "\"release-44\"";
                 RunScheduledCheck();
                 Check(indicator.IsVisible && timer.Interval == TimeSpan.FromMinutes(2),
                     "the post-wake retry surfaces the newly published release and returns to 2-minute polling");
+                int beforeConditional = feed.Requests;
+                RunScheduledCheck();
+                Check(feed.Requests == beforeConditional + 1 && indicator.IsVisible && Field<SoftKeyUpdates.Preview>(keyboard, "availableUpdate")?.BuildNumber == 44,
+                    "conditional ETag polling preserves the detected update on HTTP 304 without burning public rate limit");
 
                 void RunScheduledCheck()
                 {
