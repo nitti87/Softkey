@@ -75,6 +75,7 @@ partial class KeyboardWindow
         if (mouseWin != null && mouseWin.TryType(k, RequestSecureAttention)) return;
         if (!verifyingPassword && wordListWin != null && !wordListWin.FocusInputFromKeyboard()) return;
         if (phoneNumberWindow != null && !phoneNumberWindow.FocusSearchInput()) return;
+        if (profileBackupWindow != null && (!profileBackupWindow.CanType || !profileBackupWindow.FocusPasswordInput())) return;
 
         if (k.Mod) // första klicket aktiverar, andra låser, tredje låser upp
         {

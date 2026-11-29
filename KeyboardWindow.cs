@@ -629,7 +629,7 @@ partial class KeyboardWindow : Window
 
     void RefreshDialogKeys()
     {
-        bool editingWords = wordListWin?.CanType == true || phoneNumberWindow?.CanType == true;
+        bool editingWords = wordListWin?.CanType == true || phoneNumberWindow?.CanType == true || profileBackupWindow?.CanType == true;
         foreach (var (key, button) in btn)
         {
             bool enabled = !mainWindowActionsLocked || mouseWin?.CanUseKey(key) == true

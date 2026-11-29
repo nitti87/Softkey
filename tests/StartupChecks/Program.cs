@@ -3962,12 +3962,37 @@ static class StartupChecks
             try { ProfileBackup.Read(path); } catch (InvalidDataException) { rejected = true; }
             Check(rejected && storage.Load("settings.json", new Settings()).DwellMs == 920,
                 "unsupported backup versions are rejected without modifying the profile");
+
+            var selectivePath = Path.Combine(directory.FullName, "selective" + ProfileBackup.Extension);
+            var secretId = Guid.NewGuid();
+            var secretBytes = Encoding.Unicode.GetBytes("mitt-lösenord-123");
+            ProfileBackup.Create(
+                ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts,
+                new Settings { DwellMs = 750, JitterPx = 22 },
+                new StartupChoices(true, true, false),
+                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9)),
+                new Dictionary<string, int> { ["ej-vald"] = 1 },
+                new[] { new PlainSavedTextItem(secretId, "E-postkonto", SavedTextKind.Password, secretBytes) },
+                "stark-kod").Write(selectivePath);
+            var selectiveRead = ProfileBackup.Read(selectivePath);
+            Check(selectiveRead.AvailableParts == (ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts)
+                && selectiveRead.Words == null && selectiveRead.Keyboard == null
+                && selectiveRead.Startup.EdgeLaunch == new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9)),
+                "selective v2 backup stores only the checked categories including Startup and Kantstart");
+            bool wrongPasswordRejected = false;
+            try { selectiveRead.EncryptedSavedTexts.Decrypt("fel-kod"); }
+            catch (System.Security.Cryptography.CryptographicException) { wrongPasswordRejected = true; }
+            var unlocked = selectiveRead.EncryptedSavedTexts.Decrypt("stark-kod");
+            Check(wrongPasswordRejected && unlocked.Length == 1 && unlocked[0].Id == secretId
+                && unlocked[0].Value.SequenceEqual(secretBytes),
+                "AES-GCM encrypted saved texts reject wrong passwords and round-trip exact secret bytes");
         }
         finally { directory.Delete(true); }
     }
 
     static void WordListRowActions(string output = null)
     {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         var profile = Directory.CreateTempSubdirectory("SoftKey-word-list-actions-");
         var storage = new JsonFileStorage(profile.FullName);
         storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false });
@@ -4032,6 +4057,17 @@ static class StartupChecks
                 && storage.Load("words.json", new Dictionary<string, int>()).ContainsKey("arbete"),
                 "remove confirms and deletes the row containing the clicked icon");
             editor.Close();
+            var mockStartup = new Service { State = new(false, true, false) };
+            var mockEdge = new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default);
+            keyboard.BackupStartupServiceOverride = mockStartup;
+            keyboard.BackupReadEdgeLaunchOverride = () => mockEdge;
+            keyboard.BackupApplyEdgeLaunchOverride = desired => { mockEdge = desired; return true; };
+            keyboard.BackupStepVisualDelayMs = 45;
+
+            var seededSecrets = new SavedTextStore(storage);
+            var emailId = Guid.NewGuid();
+            seededSecrets.Save(emailId, "Arbetsmejl", SavedTextKind.Email, Encoding.Unicode.GetBytes("namn@example.invalid"));
+
             var archive = Field<Button[]>(keyboard, "menuHeaders")[0];
             archive.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var menuPanel = Field<Border>(keyboard, "menuPanel");
@@ -4041,12 +4077,16 @@ static class StartupChecks
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var backup = Field<ProfileBackupWindow>(keyboard, "profileBackupWindow");
             Check(backup is { IsVisible: true, AllowsTransparency: true } && backup.Owner == keyboard
-                && Field<TextBlock>(backup, "savedWordsText").Text == "2 sparade ord"
-                && Descendants<Button>(backup).Single(button => Equals(button.Content, "Spara kopia…")).IsVisible
-                && Descendants<Button>(backup).Single(button => Equals(button.Content, "Välj fil…")).IsVisible
-                && !Descendants<Button>(backup).Single(button => Equals(button.Content, "Lägg till ord från filen")).IsVisible
-                && !Descendants<Button>(backup).Single(button => Equals(button.Content, "Läs in inställningar vid nästa start")).IsVisible,
-                "the Archive menu opens the redesigned backup dialog and hides import actions until a file has been read");
+                && backup.SelectedExportParts == ProfileBackupParts.DefaultExport
+                && Field<TextBlock>(backup, "savedWordsText").Text == "2 ord"
+                && Descendants<Button>(backup).Single(button => Equals(button.Content, "Spara kopia…")).IsVisible,
+                "the Archive menu opens the 2-tab backup dialog with the 4 standard categories pre-checked");
+
+            var exportIcons = Descendants<CheckBox>(Field<TabControl>(backup, "tabs").SelectedIndex == 0 ? backup : backup)
+                .Where(c => c.IsVisible)
+                .Select(c => Descendants<System.Windows.Shapes.Path>(c).First().Data.ToString())
+                .ToArray();
+
             if (output != null)
             {
                 backup.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -4056,42 +4096,107 @@ static class StartupChecks
                 Render(backup, Path.Combine(output, "profile-backup-dialog.png"));
             }
 
-            string exportedPath = Path.Combine(profile.FullName, "export" + ProfileBackup.Extension);
-            backup.ExportToPath(exportedPath);
-            Check(File.Exists(exportedPath) && ProfileBackup.Read(exportedPath).Words.Count == 2
+            string fourPartPath = Path.Combine(profile.FullName, "four-parts" + ProfileBackup.Extension);
+            backup.ExportToPath(fourPartPath);
+            Check(File.Exists(fourPartPath)
+                && ProfileBackup.Read(fourPartPath).AvailableParts == ProfileBackupParts.DefaultExport
                 && Field<TextBlock>(backup, "status").Text == "Säkerhetskopian har sparats.",
-                "the redesigned backup dialog exports the current words and settings");
+                "the backup dialog exports the 4 default categories including Startup and Kantstart");
+
+            backup.SetExportChecked(ProfileBackupParts.SavedTexts, true);
+            Pump();
+            Check(backup.CanType, "checking encrypted saved texts enables password typing in the backup dialog");
+            backup.SetExportPasswords("kopia-2026", "kopia-2026");
+            string fullExportPath = Path.Combine(profile.FullName, "full" + ProfileBackup.Extension);
+            ProfileBackup.Create(
+                ProfileBackupParts.All,
+                new Settings
+                {
+                    AutoClick = true,
+                    DwellMs = 940,
+                    JitterPx = 29,
+                    MotionFilter = DwellMotionFilter.Custom,
+                    CustomMotion = new DwellMotionTuning(8, 210, 5, 190),
+                    HorizontalKeyGap = 7,
+                    VerticalKeyGap = 6,
+                    KeyFontSizePercent = 112,
+                    RightDragEnabled = true,
+                    MiddleDragEnabled = true,
+                    AlwaysOnTop = false
+                },
+                new StartupChoices(true, true, true),
+                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 14)),
+                new Dictionary<string, int> { ["friheten"] = 8, ["skärm"] = 3, ["stöd"] = 2 },
+                new[] { new PlainSavedTextItem(Guid.NewGuid(), "Hemtelefon", SavedTextKind.Phone, Encoding.Unicode.GetBytes("+46701234567")) },
+                "kopia-2026").Write(fullExportPath);
 
             string invalidPath = Path.Combine(profile.FullName, "invalid" + ProfileBackup.Extension);
             File.WriteAllText(invalidPath, "{ invalid json");
             backup.LoadFromPath(invalidPath);
             Check(Field<Border>(backup, "errorCard").Visibility == Visibility.Visible
-                && !Descendants<Button>(backup).Single(button => Equals(button.Content, "Lägg till ord från filen")).IsVisible,
-                "an invalid backup file shows an inline error and keeps restore actions hidden");
+                && !Descendants<Button>(backup).Single(button => Equals(button.Content, "Återställ valda")).IsEnabled,
+                "an invalid backup file shows an inline error and keeps restore disabled");
 
-            string importPath = Path.Combine(profile.FullName, "SoftKey" + ProfileBackup.Extension);
-            new ProfileBackup(1, new Settings { DwellMs = 860, JitterPx = 25 },
-                new Dictionary<string, int> { ["friheten"] = 8, ["skärm"] = 3, ["stöd"] = 2 }).Write(importPath);
-            backup.LoadFromPath(importPath);
-            Pump();
-            var importWords = Descendants<Button>(backup).Single(button => Equals(button.Content, "Lägg till ord från filen"));
-            var importSettings = Descendants<Button>(backup).Single(button => Equals(button.Content, "Läs in inställningar vid nästa start"));
-            Check(Field<Border>(backup, "errorCard").Visibility == Visibility.Collapsed
-                && Field<TextBlock>(backup, "selectedFileText").Text == Path.GetFileName(importPath)
-                && Field<TextBlock>(backup, "selectedWordsText").Text == "3 ord"
-                && importWords.IsVisible && importSettings.IsVisible,
-                "selecting a valid backup reveals the file preview card and restore buttons");
+            backup.LoadFromPath(fourPartPath);
+            Pump(180);
+            var restoreIcons = Descendants<CheckBox>(backup)
+                .Where(c => c.IsVisible)
+                .Select(c => Descendants<System.Windows.Shapes.Path>(c).First().Data.ToString())
+                .ToArray();
+            Check(exportIcons.Length == 5 && exportIcons.SequenceEqual(restoreIcons),
+                "Spara kopia and Återställ kopia use the exact same 5 category icons");
             if (output != null) Render(backup, Path.Combine(output, "profile-backup-preview.png"));
 
-            importWords.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(Field<TextBlock>(backup, "savedWordsText").Text == "4 sparade ord"
-                && storage.Load("words.json", new Dictionary<string, int>()).Count == 4,
-                "importing words merges new words and updates the dialog's saved word counter");
+            backup.LoadFromPath(fullExportPath);
+            Pump(120);
+            Check(Field<Border>(backup, "errorCard").Visibility == Visibility.Collapsed
+                && Field<TextBlock>(backup, "selectedFileText").Text == Path.GetFileName(fullExportPath)
+                && Field<TextBlock>(backup, "selectedWordsText").Text == "3 ord"
+                && backup.SelectedRestoreParts == ProfileBackupParts.All,
+                "loading a full backup selects all 5 available parts in Återställ kopia");
 
-            importSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(File.Exists(Path.Combine(profile.FullName, ProfileBackup.PendingSettings))
-                && Field<TextBlock>(backup, "status").Text == "Inställningarna läses in nästa gång du öppnar SoftKey.",
-                "staging settings from the preview card writes the pending configuration file");
+            backup.SetRestorePassword("fel-lösenord");
+            int dwellBeforeFailedRestore = Field<Settings>(keyboard, "cfg").DwellMs;
+            var wrongPassTask = backup.RestoreSelectedAsync();
+            while (!wrongPassTask.IsCompleted) Pump(15);
+            bool wrongPassResult = wrongPassTask.GetAwaiter().GetResult();
+            Check(!wrongPassResult && Field<Border>(backup, "errorCard").Visibility == Visibility.Visible
+                && Field<Settings>(keyboard, "cfg").DwellMs == dwellBeforeFailedRestore,
+                "an incorrect backup password aborts before mutating any live keyboard settings");
+
+            backup.SetRestorePassword("kopia-2026");
+            var restoreTask = backup.RestoreSelectedAsync();
+            Pump(25);
+            if (mockStartup.Pending != null && !mockStartup.Pending.Task.IsCompleted)
+                mockStartup.Pending.SetResult(mockStartup.Requested);
+            Check(backup.IsRestoring && backup.ActiveCover is { IsVisible: true } activeCover
+                && ((UIElement)keyboard.Content).Opacity == 0,
+                "live restore displays the detailed progress loading screen over the keyboard while hiding intermediate frames");
+            if (output != null && backup.ActiveCover != null)
+                Render(backup.ActiveCover, Path.Combine(output, "profile-restore-progress.png"));
+
+            while (!restoreTask.IsCompleted)
+            {
+                if (mockStartup.Pending != null && !mockStartup.Pending.Task.IsCompleted)
+                    mockStartup.Pending.SetResult(mockStartup.Requested);
+                Pump(25);
+            }
+            Check(restoreTask.GetAwaiter().GetResult()
+                && backup.ActiveCover == null
+                && ((UIElement)keyboard.Content).Opacity == 1,
+                "completing live restore dismisses the keyboard loading cover and reveals the updated keyboard");
+
+            var liveCfg = Field<Settings>(keyboard, "cfg");
+            Check(liveCfg.AutoClick && liveCfg.DwellMs == 940 && liveCfg.JitterPx == 29
+                && liveCfg.MotionFilter == DwellMotionFilter.Custom
+                && liveCfg.HorizontalKeyGap == 7 && liveCfg.VerticalKeyGap == 6 && liveCfg.KeyFontSizePercent == 112
+                && liveCfg.RightDragEnabled && liveCfg.MiddleDragEnabled
+                && mockEdge == new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 14))
+                && mockStartup.Requested == new StartupChoices(true, true, true)
+                && storage.Load("words.json", new Dictionary<string, int>()).Count == 4
+                && new SavedTextStore(storage).Read().Any(entry => entry.Name == "Hemtelefon"
+                    && Encoding.Unicode.GetString(SavedTextStore.Open(entry)) == "+46701234567"),
+                "restoring selected backup categories immediately updates live Autoclick, Keyboard, DragKey, Startup, Kantstart, Words and SavedTexts without restart");
             backup.Close();
         }
         finally
