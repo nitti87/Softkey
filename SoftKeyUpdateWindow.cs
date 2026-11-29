@@ -517,6 +517,13 @@ sealed class SoftKeyUpdateWindow : Window
             SetAvailable(result);
         }
         catch (OperationCanceledException) when (windowLifetime.IsCancellationRequested) { }
+        catch (SoftKeyUpdates.OfflineException)
+        {
+            SetGlyph(InfoIconOutline, showSparkle: false);
+            searchProgress.Visibility = Visibility.Collapsed;
+            title.Text = "Ingen internetanslutning";
+            metadata.Text = "Anslut till internet för att söka efter uppdateringar.";
+        }
         catch (Exception ex) when (ex is IOException or HttpRequestException or UnauthorizedAccessException or JsonException or
             InvalidOperationException or Win32Exception or OperationCanceledException)
         {

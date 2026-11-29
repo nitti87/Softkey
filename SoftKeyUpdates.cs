@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -21,6 +22,7 @@ static class SoftKeyUpdates
     internal sealed record Asset(long Id, string Name, string State, long Size, string Digest);
     internal sealed record Preview(long BuildNumber, string Commit, string Published, string Notes, Asset Asset);
     internal sealed record Progress(double Percent, string Status, string Detail);
+    internal sealed class OfflineException : Exception { }
 
     const string Repository = "nitti87/Softkey";
     const string ReleasesApi = "https://api.github.com/repos/" + Repository + "/releases";
@@ -34,6 +36,25 @@ static class SoftKeyUpdates
     static readonly Regex CommitPattern = new("^[0-9a-f]{40}$", RegexOptions.Compiled);
     static readonly Regex DigestPattern = new("^sha256:[0-9a-f]{64}$", RegexOptions.Compiled);
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    const int InternetAccess = 3; // NetworkConnectivityLevelHintInternetAccess
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NetworkConnectivityHint
+    {
+        public int ConnectivityLevel;
+        public int ConnectivityCost;
+        public byte ApproachingDataLimit;
+        public byte OverDataLimit;
+        public byte Roaming;
+    }
+
+    [DllImport("iphlpapi.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern uint GetNetworkConnectivityHint(out NetworkConnectivityHint hint);
+
+    internal static bool HasInternetAccess() => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)
+        && GetNetworkConnectivityHint(out var hint) == 0 && hint.ConnectivityLevel == InternetAccess;
 
     static readonly HttpClient Client = CreateHttpClient();
     static readonly object ETagSync = new();

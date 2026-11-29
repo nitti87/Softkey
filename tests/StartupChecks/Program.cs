@@ -4508,9 +4508,10 @@ static class StartupChecks
 
                 var feed = new ReleaseFeed();
                 using var client = new HttpClient(feed);
+                bool internetAvailable = false;
                 var suspended = typeof(KeyboardWindow).GetField("desktopSessionSuspended", Fields);
                 suspended.SetValue(keyboard, true);
-                keyboard.EnableUpdateChecks(cancel => SoftKeyUpdates.CheckAsync(client, 41, cancel));
+                keyboard.EnableUpdateChecks(cancel => SoftKeyUpdates.CheckAsync(client, 41, cancel), () => internetAvailable);
                 var timer = Field<DispatcherTimer>(keyboard, "updateTimer");
                 Check(!timer.IsEnabled && feed.Requests == 0, "a suspended launch defers the initial update check");
                 suspended.SetValue(keyboard, false);
@@ -4518,12 +4519,32 @@ static class StartupChecks
                 Check(timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(2),
                     "resuming schedules the initial background check");
                 RunScheduledCheck();
+                Check(feed.Requests == 0 && timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(10),
+                    "starting offline schedules a local connectivity recheck without contacting GitHub");
+                keyboard.CheckUpdateOnMenuOpen();
+                RunScheduledCheck();
+                Check(feed.Requests == 0 && timer.Interval == TimeSpan.FromSeconds(10),
+                    "opening Arkiv while offline skips the release feed");
+                Call(keyboard, "OpenUpdateSettings");
+                Pump();
+                var offlineDialog = Field<SoftKeyUpdateWindow>(keyboard, "updateWindow");
+                Field<Button>(offlineDialog, "check").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                Check(feed.Requests == 0 && timer.IsEnabled && timer.Interval == TimeSpan.FromSeconds(10)
+                    && Field<TextBlock>(offlineDialog, "title").Text == "Ingen internetanslutning"
+                    && Field<ProgressBar>(offlineDialog, "searchProgress").Visibility == Visibility.Collapsed,
+                    "opening the dialog and clicking Check while offline show status without querying the feed");
+
+                internetAvailable = true;
+                RunScheduledCheck();
                 Check(feed.Requests == 1 && timer.IsEnabled && timer.Interval == TimeSpan.FromMinutes(2),
-                    "a failed background check schedules a quick retry");
+                    "restoring internet automatically restarts background checks even if GitHub is unavailable");
                 feed.Json = JsonForBuild(41);
                 RunScheduledCheck();
-                Check(feed.Requests == 2 && timer.Interval == TimeSpan.FromMinutes(2) && indicator.Visibility == Visibility.Collapsed,
+                Check(feed.Requests == 2 && timer.Interval == TimeSpan.FromMinutes(2) && indicator.Visibility == Visibility.Collapsed
+                    && Field<TextBlock>(offlineDialog, "title").Text == "SoftKey är uppdaterat",
                     "an up-to-date keyboard keeps polling the public feed without showing an update");
+                offlineDialog.Close();
 
                 feed.Json = JsonForBuild(42);
                 RunScheduledCheck();

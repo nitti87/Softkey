@@ -13,9 +13,11 @@ partial class KeyboardWindow
     const long MenuOpenCheckCooldownMs = 15_000;
     static readonly TimeSpan InitialUpdateDelay = TimeSpan.FromSeconds(2);
     static readonly TimeSpan PowerWakeRetryDelay = TimeSpan.FromSeconds(10);
+    static readonly TimeSpan OfflineStatusInterval = TimeSpan.FromSeconds(10);
     static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromMinutes(2);
     readonly CancellationTokenSource updateCancellation = new();
     Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetchUpdate;
+    Func<bool> hasUpdateInternetAccess = SoftKeyUpdates.HasInternetAccess;
     DispatcherTimer updateTimer;
     HwndSource updatePowerSource;
     bool updateCheckDeferred;
@@ -25,10 +27,11 @@ partial class KeyboardWindow
     SoftKeyUpdates.Preview availableUpdate;
     Task<SoftKeyUpdates.Preview> pendingUpdateCheck;
 
-    internal void EnableUpdateChecks(Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetch = null)
+    internal void EnableUpdateChecks(Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetch = null, Func<bool> hasInternetAccess = null)
     {
         if (secureMode || updateTimer != null || (fetch == null && !SoftKeyUpdates.CanInstall)) return;
         fetchUpdate = fetch ?? SoftKeyUpdates.CheckAsync;
+        hasUpdateInternetAccess = hasInternetAccess ?? SoftKeyUpdates.HasInternetAccess;
         updateTimer = new DispatcherTimer(DispatcherPriority.Background);
         updateTimer.Tick += CheckForUpdateOnTimer;
         AttachUpdatePowerHook();
@@ -109,6 +112,7 @@ partial class KeyboardWindow
         }
         try { await CheckForUpdateAsync(); }
         catch (OperationCanceledException) when (updateCancellation.IsCancellationRequested) { }
+        catch (SoftKeyUpdates.OfflineException) { }
         catch (Exception ex) { Trace.TraceWarning("SoftKey update check failed ({0}).", ex.GetType().Name); }
     }
 
@@ -116,6 +120,11 @@ partial class KeyboardWindow
     {
         if (pendingUpdateCheck?.IsCompleted == false) return pendingUpdateCheck;
         updateTimer?.Stop();
+        if (!hasUpdateInternetAccess())
+        {
+            if (updateTimer != null) ScheduleUpdateCheck(OfflineStatusInterval);
+            return Task.FromException<SoftKeyUpdates.Preview>(new SoftKeyUpdates.OfflineException());
+        }
         return pendingUpdateCheck = FetchAndDisplayUpdateAsync();
     }
 
