@@ -86,8 +86,10 @@ function Write-DeliveryJson([string]$Path, $Value) {
 }
 
 function Get-DeliveryToken($Configuration) {
-    if ($Configuration.Token) {
-        $secret = ConvertTo-SecureString $Configuration.Token
+    $encrypted = $Configuration.Token
+    # Windows PowerShell 5.1 wrote an omitted token as {} in earlier installations.
+    if ($encrypted -is [string] -and -not [string]::IsNullOrWhiteSpace($encrypted)) {
+        $secret = ConvertTo-SecureString -String $encrypted
         try { return ([pscredential]::new('SoftKey', $secret)).GetNetworkCredential().Password }
         finally { $secret.Dispose() }
     }
@@ -118,6 +120,13 @@ function Read-DeliveryCredential([string]$Path) {
         throw 'The prepared GitHub credential file is invalid.'
     }
     return [IO.File]::ReadAllText($file.FullName)
+}
+
+function New-DeliveryConfiguration([securestring]$GitHubToken, [string]$CredentialPath) {
+    $configuration = @{ Token = $null }
+    if ($GitHubToken) { $configuration.Token = ConvertFrom-SecureString $GitHubToken }
+    elseif ($CredentialPath) { $configuration.Token = Read-DeliveryCredential $CredentialPath }
+    return $configuration
 }
 
 function Assert-DeliverySignTool([string]$Path) {
@@ -186,10 +195,7 @@ if ($Configure) {
     [IO.File]::Copy((Get-Item -LiteralPath $SignToolPath).FullName, $tool)
     Assert-DeliverySignTool $tool
     . (Join-Path $worker 'SoftKey.GitHub.ps1')
-    $configuration = @{
-        Token = if ($GitHubToken) { ConvertFrom-SecureString $GitHubToken }
-                elseif ($CredentialPath) { Read-DeliveryCredential $CredentialPath }
-    }
+    $configuration = New-DeliveryConfiguration $GitHubToken $CredentialPath
     $headers = Get-DeliveryHeaders (Get-DeliveryToken $configuration)
     try {
         $account = Invoke-RestMethod -Uri 'https://api.github.com/user' -Headers $headers -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 25

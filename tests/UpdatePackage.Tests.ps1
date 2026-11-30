@@ -119,13 +119,36 @@ function Assert-UpdateRejected([scriptblock]$Check, [string]$Message) {
             $env:SOFTKEY_DELIVERY_FUNCTIONS_ONLY = $previousFunctionsOnly
         }
         Assert-UpdateRejected { New-SoftKeyDeliveryAction $repoRoot } 'protected worker directory'
+        & {
+            function Get-SoftKeyWindowsCredentialPassword {
+                param($TargetName, $ExpectedUser)
+                if ($TargetName -ceq 'git:https://nitti87@github.com' -and $ExpectedUser -ceq 'nitti87') {
+                    'synthetic-vault-token'
+                }
+            }
+            $configPath = Join-Path $tmpRepo 'delivery-configuration.json'
+            Write-DeliveryJson $configPath (New-DeliveryConfiguration)
+            $configuration = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+            if ($null -ne $configuration.Token -or (Get-DeliveryToken $configuration) -cne 'synthetic-vault-token') {
+                throw 'A new default delivery configuration must store a null token and use Credential Manager.'
+            }
+            foreach ($legacyJson in '{"Token":{}}', '{"Token":""}', '{"Token":"  "}', '{}') {
+                $legacyConfiguration = $legacyJson | ConvertFrom-Json
+                if ((Get-DeliveryToken $legacyConfiguration) -cne 'synthetic-vault-token') {
+                    throw 'An empty optional token in an existing configuration must use Credential Manager.'
+                }
+            }
+        }
+        Write-Output 'PASS new and legacy delivery configurations use Credential Manager when no encrypted token is provided'
         $credentialFile = Join-Path $tmpRepo 'delivery.credential'
         $sampleToken = 'synthetic-softkey-credential'
         $secure = ConvertTo-SecureString $sampleToken -AsPlainText -Force
         try {
             Export-DeliveryCredential $secure $credentialFile
             $encrypted = Read-DeliveryCredential $credentialFile
-            if ($encrypted.Contains($sampleToken) -or (Get-DeliveryToken @{Token=$encrypted}) -cne $sampleToken) {
+            $configuration = New-DeliveryConfiguration -CredentialPath $credentialFile
+            if ($encrypted.Contains($sampleToken) -or $configuration.Token -cne $encrypted -or
+                (Get-DeliveryToken $configuration) -cne $sampleToken) {
                 throw 'The delivery credential must survive the same-account DPAPI transfer without plaintext on disk.'
             }
             $rejected = $false
