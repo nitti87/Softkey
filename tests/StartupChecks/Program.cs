@@ -4655,6 +4655,91 @@ static class StartupChecks
                     "the open dialog shows the available release again after reconnecting");
                 cachedDialog.Close();
 
+                int downloadAttempts = 0;
+                CancellationToken downloadToken = default;
+                bool throwSocketDrop = false;
+                Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, CancellationToken, Task<string>> simulatedDownload =
+                    async (_, progress, cancel) =>
+                    {
+                        downloadAttempts++;
+                        downloadToken = cancel;
+                        if (throwSocketDrop)
+                        {
+                            internetAvailable = false;
+                            throw new HttpRequestException("socket aborted when Wi-Fi disconnected");
+                        }
+                        progress?.Report(new SoftKeyUpdates.Progress(28, "Hämtar uppdateringen", "SoftKey-update-45.zip"));
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancel);
+                        return "SoftKey-update-45.zip";
+                    };
+                typeof(KeyboardWindow).GetField("downloadUpdate", Fields).SetValue(keyboard, simulatedDownload);
+                Call(keyboard, "OpenUpdateSettings");
+                var downloadDialog = Field<SoftKeyUpdateWindow>(keyboard, "updateWindow");
+                try
+                {
+                    var installButton = Field<Button>(downloadDialog, "install");
+                    var closeButton = Field<Button>(downloadDialog, "close");
+                    var summaryPanel = Field<StackPanel>(downloadDialog, "summary");
+                    var downloadProgress = Field<SoftKeyUpdateProgressView>(downloadDialog, "progress");
+                    var feedbackCard = Field<Border>(downloadDialog, "feedbackCard");
+                    Check(installButton.IsEnabled, "available release enables the install button when installation is permitted");
+
+                    internetAvailable = false;
+                    installButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Pump();
+                    Check(downloadAttempts == 0 && offlineStatus.IsVisible && !timer.IsEnabled
+                        && Field<TextBlock>(downloadDialog, "title").Text == "Ingen internetanslutning"
+                        && summaryPanel.Visibility == Visibility.Visible
+                        && downloadProgress.Content.Visibility == Visibility.Collapsed
+                        && feedbackCard.Visibility == Visibility.Collapsed
+                        && closeButton.IsEnabled && !installButton.IsEnabled,
+                        "clicking Install right as internet drops skips package download and switches cleanly to offline status");
+
+                    internetAvailable = true;
+                    ObserveConnectivityChange();
+                    Check(!offlineStatus.IsVisible && Field<TextBlock>(downloadDialog, "title").Text == "SoftKey 45 är redo"
+                        && installButton.IsEnabled,
+                        "reconnecting restores the ready-to-install state without re-downloading");
+
+                    installButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Pump();
+                    Check(downloadAttempts == 1 && downloadToken.CanBeCanceled && !downloadToken.IsCancellationRequested
+                        && downloadProgress.Content.Visibility == Visibility.Visible
+                        && summaryPanel.Visibility == Visibility.Collapsed && !closeButton.IsEnabled,
+                        "starting package download shows download progress and locks dialog close while streaming");
+
+                    internetAvailable = false;
+                    ObserveConnectivityChange();
+                    Pump();
+                    Check(downloadToken.IsCancellationRequested && offlineStatus.IsVisible
+                        && Field<TextBlock>(downloadDialog, "title").Text == "Ingen internetanslutning"
+                        && summaryPanel.Visibility == Visibility.Visible
+                        && downloadProgress.Content.Visibility == Visibility.Collapsed
+                        && feedbackCard.Visibility == Visibility.Collapsed
+                        && closeButton.IsEnabled && !installButton.IsEnabled,
+                        "losing internet mid-download immediately cancels the package stream and shows offline status without an error card");
+
+                    internetAvailable = true;
+                    ObserveConnectivityChange();
+                    Check(installButton.IsEnabled && Field<TextBlock>(downloadDialog, "title").Text == "SoftKey 45 är redo",
+                        "reconnecting after an interrupted download re-enables Install immediately");
+
+                    throwSocketDrop = true;
+                    installButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Pump();
+                    Check(downloadAttempts == 2 && offlineStatus.IsVisible && !timer.IsEnabled
+                        && Field<TextBlock>(downloadDialog, "title").Text == "Ingen internetanslutning"
+                        && summaryPanel.Visibility == Visibility.Visible
+                        && downloadProgress.Content.Visibility == Visibility.Collapsed
+                        && feedbackCard.Visibility == Visibility.Collapsed
+                        && closeButton.IsEnabled && !installButton.IsEnabled,
+                        "a socket failure right when Wi-Fi drops transitions immediately to offline status before the timer ticks");
+                }
+                finally
+                {
+                    downloadDialog.Close();
+                }
+
                 void ObserveConnectivityChange()
                 {
                     connectivityTimer.Interval = TimeSpan.FromMilliseconds(1);

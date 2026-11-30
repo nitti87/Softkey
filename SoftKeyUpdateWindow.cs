@@ -103,6 +103,7 @@ sealed class SoftKeyUpdateWindow : Window
     readonly Func<Task<SoftKeyUpdates.Preview>> fetch;
     readonly Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, Task> apply;
     readonly TimeSpan checkRetryDelay;
+    readonly bool canInstall;
     readonly CancellationTokenSource windowLifetime = new();
     SoftKeyUpdates.Preview available;
     bool hasCheckedForUpdates;
@@ -111,12 +112,14 @@ sealed class SoftKeyUpdateWindow : Window
     bool installing;
 
     public SoftKeyUpdateWindow(SoftKeyUpdates.Preview initial, Func<Task<SoftKeyUpdates.Preview>> fetch,
-        Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, Task> apply, TimeSpan? retryDelay = null, bool offline = false)
+        Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, Task> apply,
+        TimeSpan? retryDelay = null, bool offline = false, bool? canInstall = null)
     {
         Title = "Uppdateringar";
         this.fetch = fetch;
         this.apply = apply;
         this.offline = offline;
+        this.canInstall = canInstall ?? SoftKeyUpdates.CanInstall;
         available = initial;
         checkRetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(1200);
         ShowInTaskbar = false;
@@ -492,9 +495,9 @@ sealed class SoftKeyUpdateWindow : Window
         close.IsEnabled = !installing;
         check.Opacity = check.IsEnabled ? 1 : 0.55;
         close.Opacity = close.IsEnabled ? 1 : 0.55;
-        install.IsEnabled = !busy && !offline && available != null && SoftKeyUpdates.CanInstall;
+        install.IsEnabled = !busy && !offline && available != null && canInstall;
         install.Opacity = install.IsEnabled ? 1 : 0.55;
-        install.ToolTip = SoftKeyUpdates.CanInstall ? null : "Öppna den installerade SoftKey för att installera uppdateringen.";
+        install.ToolTip = canInstall ? null : "Öppna den installerade SoftKey för att installera uppdateringen.";
     }
 
     void ShowFeedback(string text)
@@ -577,10 +580,25 @@ sealed class SoftKeyUpdateWindow : Window
             busy = installing = false;
             Close();
         }
+        catch (OperationCanceledException) when (windowLifetime.IsCancellationRequested) { }
+        catch (SoftKeyUpdates.OfflineException)
+        {
+            busy = installing = false;
+            summary.Visibility = Visibility.Visible;
+            progress.Content.Visibility = Visibility.Collapsed;
+            if (!windowLifetime.IsCancellationRequested) RenderUpdateStatus();
+        }
         catch (Exception ex) when (ex is Win32Exception or IOException or HttpRequestException or UnauthorizedAccessException or
             InvalidOperationException or CryptographicException or JsonException or OperationCanceledException)
         {
-            if (offline) RenderUpdateStatus();
+            busy = installing = false;
+            summary.Visibility = Visibility.Visible;
+            progress.Content.Visibility = Visibility.Collapsed;
+            if (offline)
+            {
+                if (!windowLifetime.IsCancellationRequested) RenderUpdateStatus();
+                if (ex is IOException or HttpRequestException or OperationCanceledException) return;
+            }
             ShowFeedback(ex switch
             {
                 Win32Exception { NativeErrorCode: 1223 } => "Installationen avbröts när Windows bad om godkännande.",
@@ -588,8 +606,6 @@ sealed class SoftKeyUpdateWindow : Window
                 HttpRequestException => "Uppdateringen kunde inte hämtas. Kontrollera internetanslutningen och försök igen.",
                 _ => "Uppdateringen kunde inte slutföras. Försök igen."
             });
-            summary.Visibility = Visibility.Visible;
-            progress.Content.Visibility = Visibility.Collapsed;
         }
         finally
         {

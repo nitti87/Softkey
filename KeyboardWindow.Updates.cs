@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -18,6 +20,7 @@ partial class KeyboardWindow
     static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromMinutes(2);
     readonly CancellationTokenSource updateCancellation = new();
     Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetchUpdate;
+    Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, CancellationToken, Task<string>> downloadUpdate;
     Func<bool> hasUpdateInternetAccess = SoftKeyUpdates.HasInternetAccess;
     DispatcherTimer updateTimer;
     DispatcherTimer connectivityTimer;
@@ -30,11 +33,16 @@ partial class KeyboardWindow
     SoftKeyUpdates.Preview availableUpdate;
     Task<SoftKeyUpdates.Preview> pendingUpdateCheck;
     CancellationTokenSource activeUpdateCheck;
+    CancellationTokenSource activeUpdateDownload;
 
-    internal void EnableUpdateChecks(Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetch = null, Func<bool> hasInternetAccess = null)
+    internal void EnableUpdateChecks(
+        Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetch = null,
+        Func<bool> hasInternetAccess = null,
+        Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, CancellationToken, Task<string>> download = null)
     {
         if (secureMode || updateTimer != null || (fetch == null && !SoftKeyUpdates.CanInstall)) return;
         fetchUpdate = fetch ?? SoftKeyUpdates.CheckAsync;
+        downloadUpdate = download;
         hasUpdateInternetAccess = hasInternetAccess ?? SoftKeyUpdates.HasInternetAccess;
         updateTimer = new DispatcherTimer(DispatcherPriority.Background);
         updateTimer.Tick += CheckForUpdateOnTimer;
@@ -130,6 +138,7 @@ partial class KeyboardWindow
         {
             updateTimer?.Stop();
             activeUpdateCheck?.Cancel();
+            activeUpdateDownload?.Cancel();
         }
         else if (updateTimer != null && pendingUpdateCheck?.IsCompleted != false)
         {
@@ -182,9 +191,14 @@ partial class KeyboardWindow
         {
             throw new SoftKeyUpdates.OfflineException();
         }
+        catch (Exception ex) when (ex is IOException or HttpRequestException && !updateCancellation.IsCancellationRequested && !RefreshUpdateConnectivity())
+        {
+            throw new SoftKeyUpdates.OfflineException();
+        }
         finally
         {
-            activeUpdateCheck = null;
+            if (ReferenceEquals(activeUpdateCheck, requestCancellation))
+                activeUpdateCheck = null;
             if (!updateCancellation.IsCancellationRequested && updateTimer != null)
             {
                 var nextDelay = cancel.IsCancellationRequested ? InitialUpdateDelay
@@ -195,6 +209,33 @@ partial class KeyboardWindow
         }
     }
 
+    internal async Task<string> DownloadUpdatePackageAsync(SoftKeyUpdates.Preview preview, IProgress<SoftKeyUpdates.Progress> progress)
+    {
+        if (!RefreshUpdateConnectivity()) throw new SoftKeyUpdates.OfflineException();
+        using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token);
+        activeUpdateDownload = requestCancellation;
+        var cancel = requestCancellation.Token;
+        try
+        {
+            string package = await (downloadUpdate ?? SoftKeyUpdates.DownloadAsync)(preview, progress, cancel);
+            cancel.ThrowIfCancellationRequested();
+            return package;
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested && !updateCancellation.IsCancellationRequested)
+        {
+            throw new SoftKeyUpdates.OfflineException();
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException && !updateCancellation.IsCancellationRequested && !RefreshUpdateConnectivity())
+        {
+            throw new SoftKeyUpdates.OfflineException();
+        }
+        finally
+        {
+            if (ReferenceEquals(activeUpdateDownload, requestCancellation))
+                activeUpdateDownload = null;
+        }
+    }
+
     void OpenUpdateSettings()
     {
         if (secureMode || desktopSessionSuspended) return;
@@ -202,14 +243,14 @@ partial class KeyboardWindow
         if (updateWindow != null) { Native.KeepOnTop(new WindowInteropHelper(updateWindow).Handle); return; }
         updateWindow = new SoftKeyUpdateWindow(availableUpdate, CheckForUpdateAsync, async (preview, progress) =>
         {
-            string package = await SoftKeyUpdates.DownloadAsync(preview, progress, updateCancellation.Token);
+            string package = await DownloadUpdatePackageAsync(preview, progress);
             if (desktopSessionSuspended || !DesktopContext.IsCurrentInputDesktop || !CancelMouseAction() || !ReleaseHeldModifiers() || !SaveSettings())
                 throw new InvalidOperationException("Uppdatera från det aktiva Windows-skrivbordet.");
             progress.Report(new SoftKeyUpdates.Progress(59, "Väntar på Windows godkännande", "Bekräfta i Windows för att fortsätta installationen."));
             var dialog = updateWindow;
             await SoftKeyUpdates.StartInstallAsync(preview, package, dialog.Left, dialog.Top, Math.Max(280, dialog.ActualWidth - 18));
             _ = Dispatcher.BeginInvoke(new Action(CloseForDesktopTransition), DispatcherPriority.ApplicationIdle);
-        }, offline: updateOffline) { Owner = this, Topmost = cfg.AlwaysOnTop };
+        }, offline: updateOffline, canInstall: downloadUpdate != null ? true : (bool?)null) { Owner = this, Topmost = cfg.AlwaysOnTop };
         updateWindow.Closed += (_, _) => updateWindow = null;
         updateWindow.Show();
     }
