@@ -41,6 +41,7 @@ static class StartupChecks
             if (args.Length == 1 && args[0] == "--desktop-recovery")
             {
                 DesktopRecovery();
+                InterruptedUpdateRecovery();
                 CornerLaunchGesture();
                 EdgeLaunchGeometry();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -154,6 +155,80 @@ static class StartupChecks
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
+    static void InterruptedUpdateRecovery()
+    {
+        var directory = Directory.CreateTempSubdirectory("SoftKey-interrupted-update-");
+        try
+        {
+            string main = directory.CreateSubdirectory("Desktop").FullName;
+            string logon = directory.CreateSubdirectory("SignIn").FullName;
+            string stage = Directory.CreateDirectory(Path.Combine(main, SoftKeyUpdateRecovery.StagePrefix + Guid.NewGuid().ToString("N"))).FullName;
+            string original = "previous";
+            string next = "updated";
+            var files = SoftKeyUpdateArchive.ExpectedFiles.Select(name => (Name: name, SignIn: false))
+                .Concat(SoftKeyUpdateArchive.ExpectedFiles.Where(name => name.StartsWith("SoftKey.Logon.") || name.StartsWith("SoftKey.Locked."))
+                    .Select(name => (Name: name, SignIn: true))).ToArray();
+            string Destination((string Name, bool SignIn) file) => Path.Combine(file.SignIn ? logon : main, file.Name);
+            foreach (var file in files) File.WriteAllText(Destination(file), original);
+            string version = Path.Combine(main, SoftKeyUpdateRecovery.VersionFile);
+            File.WriteAllText(version, "41");
+
+            var journal = SoftKeyUpdateRecovery.Prepare(main, logon, stage, separateSignIn: true, files);
+            Check(!SoftKeyUpdateRecovery.IsPending(main), "a failed preparation leaves the current installation selected");
+            SoftKeyUpdateRecovery.Begin(main, journal);
+            File.WriteAllText(Destination(files[0]), next);
+            File.Delete(Destination(files[^1]));
+            File.WriteAllText(version, "42");
+            string backup = Path.Combine(stage, "1.backup");
+            File.WriteAllText(backup, "damaged");
+            bool rejected = false;
+            try { SoftKeyUpdateRecovery.Restore(main, logon, SoftKeyUpdateRecovery.Read(main)); }
+            catch (InvalidDataException) { rejected = true; }
+            Check(rejected && SoftKeyUpdateRecovery.IsPending(main) && File.ReadAllText(Destination(files[0])) == next,
+                "a damaged recovery snapshot is rejected before changes and leaves recovery pending");
+
+            File.WriteAllText(backup, original);
+            SoftKeyUpdateRecovery.Restore(main, logon, SoftKeyUpdateRecovery.Read(main));
+            Check(files.All(file => File.ReadAllText(Destination(file)) == original) && File.ReadAllText(version) == "41"
+                && !SoftKeyUpdateRecovery.IsPending(main) && File.Exists(backup),
+                "reopening the journal restores both installations and the version stamp, including a missing file");
+
+            SoftKeyUpdateRecovery.Begin(main, journal);
+            foreach (var file in files) File.WriteAllText(Destination(file), next);
+            bool startupRejected = false;
+            try
+            {
+                SoftKeyUpdateRecovery.Commit(main, stage, 42, 41,
+                    confirmStartup: () => throw new TimeoutException("Simulated lock-screen startup failure."));
+            }
+            catch (TimeoutException) { startupRejected = true; }
+            Check(startupRejected && SoftKeyUpdateRecovery.IsPending(main) && File.ReadAllText(version) == "41"
+                && !File.Exists(Path.Combine(stage, "previous-build")),
+                "an unconfirmed lock-screen startup leaves the previous build and rollback journal intact");
+
+            SoftKeyUpdateRecovery.Restore(main, logon, SoftKeyUpdateRecovery.Read(main));
+            Check(files.All(file => File.ReadAllText(Destination(file)) == original),
+                "the installation can roll back after lock-screen startup fails");
+
+            SoftKeyUpdateRecovery.Begin(main, journal);
+            foreach (var file in files) File.WriteAllText(Destination(file), next);
+            bool confirmedWhilePending = false;
+            SoftKeyUpdateRecovery.Commit(main, stage, 42, 41,
+                confirmStartup: () => confirmedWhilePending = SoftKeyUpdateRecovery.IsPending(main));
+            Check(!SoftKeyUpdateRecovery.IsPending(main) && File.ReadAllText(version) == "42"
+                && confirmedWhilePending && File.ReadAllText(Path.Combine(stage, "previous-build")) == "41",
+                "committing publishes the new version and retains its complete previous backup");
+
+            var task = System.Xml.Linq.XDocument.Parse(SoftKeyUpdateRecovery.CreateTaskXml(stage)).Root;
+            var ns = task.Name.Namespace;
+            Check(task.Element(ns + "Triggers").Element(ns + "BootTrigger") != null
+                && task.Element(ns + "Principals").Element(ns + "Principal").Element(ns + "UserId").Value == "S-1-5-18"
+                && task.Element(ns + "Actions").Element(ns + "Exec").Element(ns + "Arguments").Value == SoftKeyUpdateInstaller.RecoveryArgument,
+                "the recovery task starts the dedicated signed runner at boot without waiting for a user session");
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     static void DesktopRecovery()
     {
         const uint abnormalExit = 0xc0000005;
@@ -170,8 +245,16 @@ static class StartupChecks
             && !DesktopCrashRecovery.TryReadAttempt("3", out _) && !DesktopCrashRecovery.TryReadAttempt("-1", out _),
             "launch arguments cannot extend the allowed number of recovery attempts");
 
+        var startupHang = new DesktopHangMonitor();
+        startupHang.Observe(0, false, false);
+        for (int now = 1_000; now < 46_000; now += 1000) startupHang.Observe(now, false, true);
+        Check(startupHang.Observe(46_000, false, true) && startupHang.ResponsiveLifetime(100_000) == 0,
+            "a live process that never shows the keyboard offers recovery without resetting its retry limit");
+        Check(!startupHang.Observe(47_000, true, true) && startupHang.ResponsiveLifetime(48_000) == 1000,
+            "a late startup heartbeat dismisses recovery and begins the responsive lifetime");
+        Check(!startupHang.Observe(98_000, false, true), "sleep does not consume the recovery timeout");
+
         var hang = new DesktopHangMonitor();
-        Check(!hang.Observe(60_000, false, true), "the hang monitor waits for the first desktop heartbeat");
         Check(!hang.Observe(61_000, true, true), "a heartbeat establishes that the desktop has started");
         for (int now = 62_000; now <= 90_000; now += 1000) hang.Observe(now, false, true);
         Check(hang.Observe(91_000, false, true) && !hang.Observe(91_100, true, true),

@@ -22,7 +22,8 @@ static class StartupTrust
         foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
         {
             string sid = rule.IdentityReference.Value;
-            if (rule.AccessControlType == AccessControlType.Allow && (sid is "S-1-1-0" or "S-1-5-11" or "S-1-5-32-545" || sid == identity.User.Value)
+            if (rule.AccessControlType == AccessControlType.Allow && (sid is "S-1-1-0" or "S-1-5-11" or "S-1-5-32-545"
+                || (!identity.IsSystem && sid == identity.User.Value))
                 && ((int)rule.FileSystemRights & 0x116) != 0) throw new InvalidOperationException("Installationsmappen är inte skrivskyddad för vanliga användare.");
         }
     }

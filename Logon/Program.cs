@@ -15,6 +15,7 @@ static class LogonProgram
         using var identity = WindowsIdentity.GetCurrent();
         // Only Windows may start the real sign-in keyboard. UIAccess alone does not grant this context.
         if (!preview && !registeredLaunch) return 2;
+        if (registeredLaunch && !SoftKeyUpdateInstaller.WaitForPendingRecovery()) return 1;
         if (registeredLaunch && !DesktopContext.IsSecure)
         {
             LockedDesktopBroker.Run();

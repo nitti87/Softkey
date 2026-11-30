@@ -21,10 +21,12 @@ static class SoftKeyUpdateInstaller
 {
     public const string ApplyArgument = "--apply-update";
     public const string StagedArgument = "--apply-update-staged";
+    internal const string RecoveryArgument = "--recover-update";
 
     const string RunnerPrefix = ".update-runner-";
-    const string BackupDirectoryPrefix = "update-";
+    const string BackupDirectoryPrefix = SoftKeyUpdateRecovery.StagePrefix;
     const string PreviousBuildMarker = "previous-build";
+    const string LoginBrokerPrefix = "SoftKey-LoginBroker-";
     const string AccessibilityPath = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Accessibility";
     const string CiPolicyPath = @"SYSTEM\CurrentControlSet\Control\CI\Policy";
     static readonly Regex CommitPattern = new("^[0-9a-f]{40}$", RegexOptions.Compiled);
@@ -37,7 +39,7 @@ static class SoftKeyUpdateInstaller
     sealed record InstallRequest(long BuildNumber, string Commit, long InstalledBuild,
         int DesktopPid, long DesktopStartedTicks, double Left, double Top, double Width, string CacheDirectory);
 
-    sealed record StagedFile(string Name, string NextPath, string DestinationPath, string BackupPath, string ExpectedHash);
+    sealed record StagedFile(string Name, string NextPath, string DestinationPath, bool SignIn, string ExpectedHash);
 
     public static int StageAndLaunch(string[] args)
     {
@@ -53,7 +55,7 @@ static class SoftKeyUpdateInstaller
         StartupTrust.Verify(Path.Combine(main, "SoftKey.Startup.exe"));
         StartupTrust.Verify(Path.Combine(main, "SoftKey.Startup.dll"));
 
-        CleanupOldRunners(main);
+        if (SoftKeyUpdateRecovery.IsPending(main)) return 4;
 
         string cacheDirectory = ResolveUserCacheDirectory(request.DesktopPid, request.DesktopStartedTicks, Path.Combine(main, "SoftKey.exe"));
         string runnerDir = Path.Combine(main, RunnerPrefix + Guid.NewGuid().ToString("N"));
@@ -105,14 +107,7 @@ static class SoftKeyUpdateInstaller
 
         string main = ExpectedMainDirectory();
         string current = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
-        var currentInfo = new DirectoryInfo(current);
-        if (currentInfo.Parent == null
-            || !string.Equals(currentInfo.Parent.FullName.TrimEnd(Path.DirectorySeparatorChar), main, StringComparison.OrdinalIgnoreCase)
-            || !currentInfo.Name.StartsWith(RunnerPrefix, StringComparison.OrdinalIgnoreCase)
-            || (currentInfo.Attributes & FileAttributes.ReparsePoint) != 0)
-        {
-            return 3;
-        }
+        if (!IsRunnerDirectory(main, current)) return 3;
 
         StartupTrust.ProtectedDirectory(main);
 
@@ -162,12 +157,15 @@ static class SoftKeyUpdateInstaller
                 {
                     Trace.TraceWarning("SoftKey update installation failed at {0} ({1}).", step, ex.GetType().Name);
                     WriteInstallError(main, request.BuildNumber, step, ex);
-                    Report(60, "Uppdateringen kunde inte slutföras", $"Återställde tidigare version ({step}). Startar SoftKey igen.");
+                    bool pending = SoftKeyUpdateRecovery.IsPending(main);
+                    Report(60, "Uppdateringen kunde inte slutföras", pending
+                        ? "Tidigare version har ännu inte kunnat återställas. Starta om Windows för att försöka igen."
+                        : "Startar den senast fungerande versionen av SoftKey.");
                     Thread.Sleep(3500);
                 }
                 finally
                 {
-                    RelaunchDesktop(main);
+                    if (!SoftKeyUpdateRecovery.IsPending(main)) RelaunchDesktop(main);
                     window.Dispatcher.BeginInvoke(new Action(() =>
                     {
                         allowClose = true;
@@ -188,7 +186,7 @@ static class SoftKeyUpdateInstaller
         string programFiles = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
         string logon = Path.Combine(programFiles, "SoftKey-Logon-Test");
         string desktopExe = Path.Combine(main, "SoftKey.exe");
-        string installedVersionPath = Path.Combine(main, "installed-update-build.txt");
+        string installedVersionPath = Path.Combine(main, SoftKeyUpdateRecovery.VersionFile);
 
         setStep("verify-paths");
         AssertNotReparsePoint(programFiles);
@@ -208,20 +206,24 @@ static class SoftKeyUpdateInstaller
 
             setStep("read-logon-registration");
             var (logonEnabled, separateLogon) = ReadLogonRegistration(main, logon);
-            if (separateLogon) AssertNotReparsePoint(logon);
+            if (separateLogon) StartupTrust.ProtectedDirectory(logon);
 
             setStep("acquire-install-lock");
-            using var installLock = new FileStream(Path.Combine(main, ".install.lock"),
-                FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+            using var installLock = AcquireInstallLock(main);
+            if (SoftKeyUpdateRecovery.IsPending(main))
+                throw new InvalidOperationException("En tidigare uppdatering behöver återställas vid omstart.");
+            string runner = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            CleanupOldRunners(main, runner);
             using var installerIdentity = WindowsIdentity.GetCurrent();
             using var cornerPause = EdgeLaunch.PauseForUpdate(installerIdentity.User.Value);
 
             string stage = Path.Combine(main, BackupDirectoryPrefix + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);
-            var replaced = new List<StagedFile>();
-            var pausedBrokers = new List<string>();
+            string pausedBroker = null;
+            bool brokerRestartRequested = false;
             bool completed = false;
-            bool retainRecovery = false;
+            bool recoveryRegistered = false;
+            SoftKeyUpdateRecovery.Journal journal = null;
             long installedBuild = request.InstalledBuild;
 
             try
@@ -274,11 +276,13 @@ static class SoftKeyUpdateInstaller
                             AssertNotReparsePoint(destination);
                             int index = files.Count;
                             string next = Path.Combine(stage, $"{index}-{record.Name}");
-                            string backup = Path.Combine(stage, $"{index}.backup");
                             var entry = zip.GetEntry(record.Name) ?? throw new InvalidDataException("Saknad fil i paketet.");
                             using (var src = entry.Open())
-                            using (var dst = new FileStream(next, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                            using (var dst = new FileStream(next, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                            {
                                 src.CopyTo(dst);
+                                dst.Flush(flushToDisk: true);
+                            }
 
                             if (record.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
                                 || record.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
@@ -286,7 +290,7 @@ static class SoftKeyUpdateInstaller
                                 StartupTrust.Verify(next);
                                 StartupTrust.Verify(destination);
                             }
-                            files.Add(new StagedFile(record.Name, next, destination, backup, record.SHA256));
+                            files.Add(new StagedFile(record.Name, next, destination, targetDir == logon, record.SHA256));
                         }
                     }
                 }
@@ -297,17 +301,24 @@ static class SoftKeyUpdateInstaller
                     throw new TimeoutException("Skrivbordstangentbordet hann inte stängas före uppdateringen.");
 
                 setStep("stop-brokers");
-                pausedBrokers.AddRange(StopRunningLoginBrokers(Path.Combine(main, "SoftKey.Startup.exe")));
+                PauseRunningLoginBroker(main, ref pausedBroker);
                 setStep("wait-processes");
                 WaitForSoftKeyProcessesToExit(Environment.ProcessId, TimeSpan.FromSeconds(10));
+
+                setStep("prepare-recovery");
+                report(71, "Förbereder återställning", "Sparar den fungerande versionen innan programfilerna byts.");
+                journal = SoftKeyUpdateRecovery.Prepare(main, logon, stage, separateLogon,
+                    files.Select(file => (file.Name, file.SignIn)));
+                SoftKeyUpdateRecovery.RegisterTask(runner);
+                recoveryRegistered = true;
+                SoftKeyUpdateRecovery.Begin(main, journal);
 
                 for (int i = 0; i < files.Count; i++)
                 {
                     var file = files[i];
                     setStep($"replace-{file.Name}");
                     report(72 + 21.0 * (i + 1) / files.Count, "Installerar programfiler", $"{file.Name}  ·  {i + 1} av {files.Count}");
-                    ReplaceFileWithRetry(file.NextPath, file.DestinationPath, file.BackupPath);
-                    replaced.Add(file);
+                    ReplaceFileWithRetry(file.NextPath, file.DestinationPath, null);
                 }
 
                 setStep("verify-installed-files");
@@ -337,46 +348,109 @@ static class SoftKeyUpdateInstaller
 
                 setStep("verify-protection-after");
                 AssertWindowsProtection(initialSac);
-                setStep("restart-brokers");
-                RestartLoginBrokers(pausedBrokers);
-                pausedBrokers.Clear();
-
-                setStep("write-installed-build");
-                string nextVersion = Path.Combine(stage, "build-number");
-                File.WriteAllText(nextVersion, manifest.BuildNumber.ToString(CultureInfo.InvariantCulture));
-                if (File.Exists(installedVersionPath)) ReplaceFileWithRetry(nextVersion, installedVersionPath, Path.Combine(stage, PreviousBuildMarker));
-                else File.Move(nextVersion, installedVersionPath);
-                completed = true;
-            }
-            catch
-            {
-                if (replaced.Count > 0)
-                    report(85, "Återställer tidigare programfiler", "Uppdateringen kunde inte slutföras.");
-                for (int i = replaced.Count - 1; i >= 0; i--)
+                SoftKeyUpdateRecovery.Commit(main, stage, manifest.BuildNumber, installedBuild, confirmStartup: () =>
                 {
-                    var file = replaced[i];
-                    try { ReplaceFileWithRetry(file.BackupPath, file.DestinationPath, null); }
-                    catch { retainRecovery = true; }
+                    if (pausedBroker != null)
+                    {
+                        setStep("restart-lock-screen");
+                        report(97, "Kontrollerar låsskärmsdelen", "Väntar på att SoftKeys bakgrundsprocess ska bli klar.");
+                        brokerRestartRequested = true;
+                        RestartLoginBroker(main, pausedBroker, confirmReady: true);
+                    }
+                    setStep("write-installed-build");
+                });
+                completed = true;
+                PruneCompletedBackups(main, stage, installedBuild, files.Count);
+            }
+            catch (Exception installError)
+            {
+                if (journal != null && SoftKeyUpdateRecovery.IsPending(main))
+                {
+                    report(85, "Återställer tidigare programfiler", "Uppdateringen kunde inte slutföras.");
+                    try
+                    {
+                        if (brokerRestartRequested) WithLoginBroker(main, pausedBroker, StopLoginBroker);
+                        SoftKeyUpdateRecovery.Restore(main, logon, journal);
+                    }
+                    catch (Exception recoveryError)
+                    {
+                        throw new AggregateException("Tidigare version kunde inte återställas. Windows försöker igen vid nästa start.",
+                            installError, recoveryError);
+                    }
                 }
                 throw;
             }
             finally
             {
-                if (pausedBrokers.Count > 0)
+                if (!SoftKeyUpdateRecovery.IsPending(main))
                 {
-                    try { RestartLoginBrokers(pausedBrokers); } catch { }
+                    if (recoveryRegistered) SoftKeyUpdateRecovery.RemoveTask();
+                    if (!completed) TryDeleteDirectory(stage, main);
+                    if (!completed && pausedBroker != null)
+                    {
+                        try { RestartLoginBroker(main, pausedBroker, confirmReady: false); }
+                        catch (Exception ex) { Trace.TraceWarning("SoftKey could not restart the lock-screen broker ({0}).", ex.GetType().Name); }
+                    }
                 }
-                if (!completed && !retainRecovery)
-                    TryDeleteDirectory(stage, main);
             }
-
-            // Keep the installation lock while pruning. Cleanup is outside the rollback path.
-            PruneCompletedBackups(main, stage, installedBuild, replaced.Count);
         }
         finally
         {
             oldDesktop?.Dispose();
         }
+    }
+
+    internal static int RecoverInterruptedUpdate()
+    {
+        string main = ExpectedMainDirectory();
+        string runner = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        if (!IsAdministrator() || !IsRunnerDirectory(main, runner)) return 3;
+        StartupTrust.ProtectedDirectory(main);
+        StartupTrust.ProtectedDirectory(runner);
+        StartupTrust.Verify(Path.Combine(runner, "SoftKey.Startup.exe"));
+        StartupTrust.Verify(Path.Combine(runner, "SoftKey.Startup.dll"));
+        using var installLock = AcquireInstallLock(main);
+        if (SoftKeyUpdateRecovery.IsPending(main))
+        {
+            try
+            {
+                var journal = SoftKeyUpdateRecovery.Read(main);
+                string logon = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SoftKey-Logon-Test");
+                if (journal.SeparateSignIn) StartupTrust.ProtectedDirectory(logon);
+                SoftKeyUpdateRecovery.Restore(main, logon, journal);
+                TryDeleteDirectory(SoftKeyUpdateRecovery.StagePath(main, journal), main);
+            }
+            catch (Exception ex)
+            {
+                WriteInstallError(main, 0, "recover-after-reboot", ex);
+                return 1;
+            }
+        }
+        SoftKeyUpdateRecovery.RemoveTask();
+        return 0;
+    }
+
+    internal static bool WaitForPendingRecovery()
+    {
+        var wait = Stopwatch.StartNew();
+        while (HasPendingRecovery() && wait.Elapsed < TimeSpan.FromSeconds(15))
+            Thread.Sleep(100);
+        return !HasPendingRecovery();
+    }
+
+    internal static bool HasPendingRecovery() => KeyboardLayoutSettings.IsInstalled
+        && SoftKeyUpdateRecovery.IsPending(ExpectedMainDirectory());
+
+    static FileStream AcquireInstallLock(string main) => new(Path.Combine(main, ".install.lock"),
+        FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+
+    static bool IsRunnerDirectory(string main, string path)
+    {
+        var dir = new DirectoryInfo(path);
+        return dir.Exists && string.Equals(dir.Parent?.FullName, main, StringComparison.OrdinalIgnoreCase)
+            && dir.Name.StartsWith(RunnerPrefix, StringComparison.Ordinal)
+            && Guid.TryParseExact(dir.Name.AsSpan(RunnerPrefix.Length), "N", out _)
+            && (dir.Attributes & FileAttributes.ReparsePoint) == 0;
     }
 
     static bool TryParseRequest(string[] args, bool hasCache, out InstallRequest request)
@@ -405,7 +479,7 @@ static class SoftKeyUpdateInstaller
     static bool IsAdministrator()
     {
         using var identity = WindowsIdentity.GetCurrent();
-        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        return identity.IsSystem || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
     static void AssertNotReparsePoint(string path)
@@ -536,9 +610,9 @@ static class SoftKeyUpdateInstaller
         throw new InvalidOperationException("Den registrerade inloggningsvägen känns inte igen.");
     }
 
-    static List<string> StopRunningLoginBrokers(string expectedBrokerExe)
+    static void PauseRunningLoginBroker(string main, ref string paused)
     {
-        var stopped = new List<string>();
+        string candidate = null;
         object service = null, folder = null, tasks = null;
         try
         {
@@ -551,19 +625,11 @@ static class SoftKeyUpdateInstaller
                 try
                 {
                     string name = (string)((dynamic)task).Name;
-                    int state = (int)((dynamic)task).State; // 4 = TASK_STATE_RUNNING
-                    if (!name.StartsWith("SoftKey-LoginBroker-", StringComparison.OrdinalIgnoreCase) || state != 4) continue;
-                    string xml = (string)((dynamic)task).Xml;
-                    string root = StartupTask.InstallationRoot(xml);
-                    if (root == null || !string.Equals(Path.Combine(root, "SoftKey.Startup.exe"), expectedBrokerExe, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("Den körande låsskärmsuppgiften matchar inte SoftKey.");
-                    if (stopped.Count > 0)
-                        throw new InvalidOperationException("Fler än en inloggningsbroker körs samtidigt.");
-                    ((dynamic)task).Stop(0);
-                    var stopWait = Stopwatch.StartNew();
-                    while ((int)((dynamic)task).State == 4 && stopWait.Elapsed < TimeSpan.FromSeconds(5))
-                        Thread.Sleep(100);
-                    stopped.Add(name);
+                    if (!name.StartsWith(LoginBrokerPrefix, StringComparison.OrdinalIgnoreCase)
+                        || !LoginBrokerIsScheduled(task)) continue;
+                    if (candidate != null)
+                        throw new InvalidOperationException("Fler än en av SoftKeys låsskärmsuppgifter körs samtidigt.");
+                    candidate = name;
                 }
                 finally { if (Marshal.IsComObject(task)) Marshal.FinalReleaseComObject(task); }
             }
@@ -573,35 +639,60 @@ static class SoftKeyUpdateInstaller
             foreach (var com in new[] { tasks, folder, service })
                 if (com != null && Marshal.IsComObject(com)) Marshal.FinalReleaseComObject(com);
         }
-        return stopped;
+        if (candidate == null) return;
+        paused = candidate;
+        WithLoginBroker(main, candidate, StopLoginBroker);
     }
 
-    static void RestartLoginBrokers(IEnumerable<string> taskNames)
+    static bool LoginBrokerIsScheduled(object task) => (int)((dynamic)task).State is 2 or 4; // Queued or running.
+
+    static void StopLoginBroker(object task)
     {
-        object service = null, folder = null;
+        if (!LoginBrokerIsScheduled(task)) return;
+        ((dynamic)task).Stop(0);
+        var wait = Stopwatch.StartNew();
+        while (LoginBrokerIsScheduled(task) && wait.Elapsed < TimeSpan.FromSeconds(5))
+            Thread.Sleep(100);
+        if (LoginBrokerIsScheduled(task))
+            throw new TimeoutException("Windows kunde inte stoppa SoftKeys låsskärmsuppgift.");
+    }
+
+    static void RestartLoginBroker(string main, string name, bool confirmReady) => WithLoginBroker(main, name, task =>
+    {
+        if (!LoginBrokerIsScheduled(task))
+        {
+            object running = ((dynamic)task).Run(null);
+            if (running != null && Marshal.IsComObject(running)) Marshal.FinalReleaseComObject(running);
+        }
+        if (!confirmReady) return;
+        string sid = name[LoginBrokerPrefix.Length..];
+        var wait = Stopwatch.StartNew();
+        do
+        {
+            if ((int)((dynamic)task).State == 4 && DesktopStartupReady.IsSet(sid, loginBroker: true)) return;
+            Thread.Sleep(100);
+        } while (wait.Elapsed < TimeSpan.FromSeconds(10));
+        throw new TimeoutException("SoftKeys låsskärmsdel bekräftade inte att den hade startat.");
+    });
+
+    static void WithLoginBroker(string main, string name, Action<object> action)
+    {
+        object service = null, folder = null, task = null;
         try
         {
             service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
             ((dynamic)service).Connect();
             folder = ((dynamic)service).GetFolder(@"\");
-            foreach (string name in taskNames)
-            {
-                object task = null, running = null;
-                try
-                {
-                    task = ((dynamic)folder).GetTask(name);
-                    running = ((dynamic)task).Run(null);
-                }
-                finally
-                {
-                    if (running != null && Marshal.IsComObject(running)) Marshal.FinalReleaseComObject(running);
-                    if (task != null && Marshal.IsComObject(task)) Marshal.FinalReleaseComObject(task);
-                }
-            }
+            task = ((dynamic)folder).GetTask(name);
+            string sid = new SecurityIdentifier(name[LoginBrokerPrefix.Length..]).Value;
+            string xml = ((dynamic)task).Xml;
+            if (!StartupTask.MatchesBroker(xml, new StartupInstallation(main, main), sid))
+                throw new InvalidOperationException("Den registrerade låsskärmsuppgiften matchar inte SoftKey.");
+            action(task);
         }
         finally
         {
-            foreach (var com in new[] { folder, service })
+            foreach (var com in new[] { task, folder, service })
                 if (com != null && Marshal.IsComObject(com)) Marshal.FinalReleaseComObject(com);
         }
     }
@@ -722,12 +813,14 @@ static class SoftKeyUpdateInstaller
         catch { }
     }
 
-    static void CleanupOldRunners(string main)
+    static void CleanupOldRunners(string main, string current)
     {
         try
         {
             foreach (string dir in Directory.EnumerateDirectories(main, RunnerPrefix + "*"))
-                TryDeleteDirectory(dir, main);
+                if (!string.Equals(dir, current, StringComparison.OrdinalIgnoreCase)
+                    && IsRunnerDirectory(main, dir) && Directory.GetCreationTimeUtc(dir) < DateTime.UtcNow.AddDays(-1))
+                    TryDeleteDirectory(dir, main);
         }
         catch { }
     }

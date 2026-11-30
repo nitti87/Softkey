@@ -20,6 +20,12 @@ static class Program
         int recoveryAttempt = 0;
         if (args.Length != 0 && (args.Length != 2 || args[0] != DesktopCrashRecovery.RestartArgument
             || !DesktopCrashRecovery.TryReadAttempt(args[1], out recoveryAttempt))) { Environment.ExitCode = 2; return; }
+        if (!SoftKeyUpdateInstaller.WaitForPendingRecovery())
+        {
+            new SoftKeyNoticeWindow("SoftKey", "En tidigare uppdatering behöver återställas. Starta om Windows för att försöka igen.").ShowDialog();
+            Environment.ExitCode = 1;
+            return;
+        }
         StartupPriority.Apply();
         SingleInstance instance;
         try

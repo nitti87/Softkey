@@ -1,5 +1,6 @@
 ﻿$ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'SoftKey.UpdateDistribution.ps1')
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'SoftKey.DeliveryPackage.ps1')
 
 function Assert-UpdateRejected([scriptblock]$Check, [string]$Message) {
     try { & $Check | Out-Null }
@@ -55,7 +56,7 @@ function Assert-UpdateRejected([scriptblock]$Check, [string]$Message) {
 
 & {
     $repoRoot = Split-Path -Parent $PSScriptRoot
-    foreach ($scriptName in 'Start-SoftKeyDelivery.ps1', 'Publish-SoftKeyUpdatePackage.ps1', 'SoftKey.GitHub.ps1') {
+    foreach ($scriptName in 'Start-SoftKeyDelivery.ps1', 'SoftKey.DeliveryPackage.ps1', 'Publish-SoftKeyUpdatePackage.ps1', 'SoftKey.GitHub.ps1') {
         $parseErrors = $null
         $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot $scriptName), [ref]$null, [ref]$parseErrors)
         if ($parseErrors.Count -gt 0) { throw "Syntax error in ${scriptName}: $($parseErrors[0].Message)" }
@@ -117,21 +118,37 @@ function Assert-UpdateRejected([scriptblock]$Check, [string]$Message) {
         } finally {
             $env:SOFTKEY_DELIVERY_FUNCTIONS_ONLY = $previousFunctionsOnly
         }
-        $legacyAction = [pscustomobject]@{
-            Execute = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            Arguments = '-NoProfile -WindowStyle Hidden -File "{0}" -Once' -f (Join-Path $repoRoot 'Start-SoftKeyDelivery.ps1')
+        Assert-UpdateRejected { New-SoftKeyDeliveryAction $repoRoot } 'protected worker directory'
+        $credentialFile = Join-Path $tmpRepo 'delivery.credential'
+        $sampleToken = 'synthetic-softkey-credential'
+        $secure = ConvertTo-SecureString $sampleToken -AsPlainText -Force
+        try {
+            Export-DeliveryCredential $secure $credentialFile
+            $encrypted = Read-DeliveryCredential $credentialFile
+            if ($encrypted.Contains($sampleToken) -or (Get-DeliveryToken @{Token=$encrypted}) -cne $sampleToken) {
+                throw 'The delivery credential must survive the same-account DPAPI transfer without plaintext on disk.'
+            }
+            $rejected = $false
+            try { Export-DeliveryCredential $secure $credentialFile } catch { $rejected = $true }
+            if (-not $rejected -or (Read-DeliveryCredential $credentialFile) -cne $encrypted) {
+                throw 'Preparing a credential must preserve an existing file.'
+            }
+        } finally { $secure.Dispose() }
+        Write-Output 'PASS prepared delivery credential is encrypted for the Windows account and cannot overwrite an existing file'
+        if (-not (Test-SoftKeyArtifactLocation 'https://storage.blob.core.windows.net/artifact') -or
+            (Test-SoftKeyArtifactLocation 'http://storage.blob.core.windows.net/artifact') -or
+            (Test-SoftKeyArtifactLocation 'https://example.invalid/artifact')) {
+            throw 'Delivery must only follow HTTPS redirects to GitHub artifact storage.'
         }
-        if (-not (Test-SoftKeyLegacyDeliveryAction $legacyAction) -or
-            (Test-SoftKeyLegacyDeliveryAction @($legacyAction, $legacyAction))) {
-            throw 'Delivery migration must only replace the single legacy launcher for this checkout.'
+        $run = @{
+            id = 123; run_number = 42; status = 'completed'; conclusion = 'success'
+            repository = @{full_name = 'nitti87/Softkey'}; head_repository = @{full_name = 'nitti87/Softkey'}
+            path = '.github/workflows/build-and-test.yml'; event = 'push'; head_branch = 'main'; head_sha = $headCommit
         }
-        $backgroundAction = New-SoftKeyDeliveryAction
-        if ($backgroundAction.Execute -ine (Join-Path $env:SystemRoot 'System32\wscript.exe') -or
-            $backgroundAction.Arguments -cne ('//B //NoLogo "{0}"' -f (Join-Path $repoRoot 'Start-SoftKeyDelivery.js')) -or
-            (Test-SoftKeyLegacyDeliveryAction $backgroundAction)) {
-            throw 'Delivery must use Windows Script Host in batch mode and leave the migrated action alone.'
-        }
-        Write-Output 'PASS the delivery task migrates its legacy action to the background launcher'
+        Assert-SoftKeyDeliveryRun $run 'nitti87/Softkey'
+        $run.head_branch = 'feature'
+        Assert-UpdateRejected { Assert-SoftKeyDeliveryRun $run 'nitti87/Softkey' } 'push to main'
+        Write-Output 'PASS delivery only signs artifacts from the selected successful main workflow'
         $triggers = @(New-SoftKeyDeliveryTriggers ([Security.Principal.WindowsIdentity]::GetCurrent().Name))
         $triggerClasses = @($triggers | ForEach-Object { $_.CimClass.CimClassName })
         $periodicTrigger = $triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' } | Select-Object -First 1
@@ -161,6 +178,26 @@ try {
     foreach ($name in Get-SoftKeyUpdateFiles) {
         [IO.File]::WriteAllBytes((Join-Path $scratch $name), [Text.Encoding]::UTF8.GetBytes($name))
     }
+    $unsigned = Join-Path $scratch 'unsigned.zip'
+    $archiveStream = [IO.File]::Open($unsigned, 'CreateNew')
+    try {
+        $zip = [IO.Compression.ZipArchive]::new($archiveStream, 'Create', $true)
+        try {
+            foreach ($name in Get-SoftKeyUpdateFiles) {
+                $entryStream = $zip.CreateEntry($name).Open()
+                try {
+                    $bytes = [IO.File]::ReadAllBytes((Join-Path $scratch $name))
+                    $entryStream.Write($bytes, 0, $bytes.Length)
+                } finally { $entryStream.Dispose() }
+            }
+        } finally { $zip.Dispose() }
+    } finally { $archiveStream.Dispose() }
+    $unsignedFiles = [IO.Directory]::CreateDirectory((Join-Path $scratch 'extracted'))
+    Expand-SoftKeyBuildArtifact $unsigned $unsignedFiles.FullName
+    foreach ($name in Get-SoftKeyUpdateFiles) {
+        if ([IO.File]::ReadAllText((Join-Path $unsignedFiles.FullName $name)) -cne $name) { throw 'Build staging changed an artifact file.' }
+    }
+    Write-Output 'PASS the local signer stages all sixteen tested artifact files without executing them'
     $archive = Join-Path $scratch 'SoftKey-update-42.zip'
     $commit = '1234567890abcdef1234567890abcdef12345678'
     $newArchive = @{PackageDirectory=$scratch; ArchivePath=$archive; BuildNumber=42; Commit=$commit; Certificate=$certificate}

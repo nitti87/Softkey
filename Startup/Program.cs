@@ -27,9 +27,15 @@ static class StartupProgram
                 if (verifierConfiguration.NeedsUpgrade) return 5;
                 return 0;
             }
-            if (args.Length == 1 && args[0] == "--launch") { StartupPriority.Apply(); return StartupLauncher.Run(); }
-            if (args.Length == 1 && args[0] == EdgeLaunch.Argument) return EdgeLaunch.Run();
+            if (args.Length == 1 && args[0] == SoftKeyUpdateInstaller.RecoveryArgument)
+                return SoftKeyUpdateInstaller.RecoverInterruptedUpdate();
             if (args.Length == 1 && args[0] == "--login-broker") { LockedDesktopBroker.Run(); return 0; }
+            if (args.Length == 1 && args[0] is "--launch" or EdgeLaunch.Argument)
+            {
+                if (!SoftKeyUpdateInstaller.WaitForPendingRecovery()) return 1;
+                if (args[0] == "--launch") { StartupPriority.Apply(); return StartupLauncher.Run(); }
+                return EdgeLaunch.Run();
+            }
             if (args.Length == 9 && args[0] == SoftKeyUpdateInstaller.ApplyArgument) return SoftKeyUpdateInstaller.StageAndLaunch(args);
             if (args.Length == 10 && args[0] == SoftKeyUpdateInstaller.StagedArgument) return SoftKeyUpdateInstaller.RunStaged(args);
             if (args.Length == 4 && args[0] == DesktopCrashRecovery.WatchArgument)

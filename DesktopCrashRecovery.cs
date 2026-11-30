@@ -88,16 +88,17 @@ static class DesktopCrashRecovery
         if (observed == null) return 2;
         LogonDiagnostics.Record("desktop-recovery-watching");
         var run = Stopwatch.StartNew();
+        var monitor = new DesktopHangMonitor();
         using var heartbeat = OpenHeartbeat(processId, creationTime);
         if (heartbeat != null)
         {
-            try { WatchForUnresponsiveDesktop(observed, heartbeat, processId, creationTime, process.SessionId, sid, installation, attempted, run); }
+            try { WatchForUnresponsiveDesktop(observed, heartbeat, processId, creationTime, process.SessionId, sid, installation, attempted, run, monitor); }
             catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
             { Trace.TraceWarning("SoftKeys reservdialog kunde inte visas ({0}).", ex.GetType().Name); }
         }
         if (WaitForExit(observed) is not uint exitCode) return 1;
         if (exitCode == 0) return 0;
-        if (NextAttempt(exitCode, attempted, run.ElapsedMilliseconds) is not int next)
+        if (NextAttempt(exitCode, attempted, monitor.ResponsiveLifetime(run.ElapsedMilliseconds)) is not int next)
         {
             LogonDiagnostics.Record("desktop-recovery-retry-limit");
             return 0;
@@ -121,9 +122,8 @@ static class DesktopCrashRecovery
     }
 
     static void WatchForUnresponsiveDesktop(SafeProcessHandle observed, EventWaitHandle heartbeat, int processId,
-        long creationTime, int sessionId, string sid, StartupInstallation installation, int attempted, Stopwatch run)
+        long creationTime, int sessionId, string sid, StartupInstallation installation, int attempted, Stopwatch run, DesktopHangMonitor monitor)
     {
-        var monitor = new DesktopHangMonitor();
         long nextOffer = 0;
         bool Unresponsive()
         {
@@ -133,7 +133,7 @@ static class DesktopCrashRecovery
             return hung && WaitForSingleObject(observed, 0) == WaitTimeout;
         }
 
-        bool CanRestart() => NextAttempt(RestartUnresponsiveExitCode, attempted, run.ElapsedMilliseconds).HasValue;
+        bool CanRestart() => NextAttempt(RestartUnresponsiveExitCode, attempted, monitor.ResponsiveLifetime(run.ElapsedMilliseconds)).HasValue;
         bool ConfirmRestart()
         {
             if (!Unresponsive() || !CanRestart()) return false;
@@ -194,15 +194,17 @@ static class DesktopCrashRecovery
 
 sealed class DesktopHangMonitor
 {
-    const long UnresponsiveMs = 30_000, MaxObservationGapMs = 3_000;
-    long? lastObservation, lastResponse;
+    const long StartupTimeoutMs = 45_000, UnresponsiveMs = 30_000, MaxObservationGapMs = 3_000;
+    long? lastObservation, silenceSince, firstResponse;
+
+    internal long ResponsiveLifetime(long now) => firstResponse is long response ? now - response : 0;
 
     public bool Observe(long now, bool heartbeat, bool active)
     {
-        // Require a working desktop first and a continuous interval on that desktop.
-        if (heartbeat) lastResponse = now;
-        else if (lastResponse.HasValue && (!active || now - lastObservation > MaxObservationGapMs)) lastResponse = now;
+        if (heartbeat) firstResponse ??= now;
+        if (!active) silenceSince = null;
+        else if (heartbeat || silenceSince == null || now - lastObservation > MaxObservationGapMs) silenceSince = now;
         lastObservation = now;
-        return active && lastResponse is long response && now - response >= UnresponsiveMs;
+        return silenceSince is long since && now - since >= (firstResponse.HasValue ? UnresponsiveMs : StartupTimeoutMs);
     }
 }

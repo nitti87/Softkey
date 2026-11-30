@@ -20,6 +20,9 @@ static class LockedDesktopBroker
         string lockedDirectory = installation.LogonDirectory;
         using var instance = new SingleInstance(@"Local\SoftKey.Logon.Idle.v1." + userSid);
         if (!instance.IsOwner) return;
+        using var ready = DesktopStartupReady.Create(userSid, loginBroker: true);
+        bool signalledReady = false;
+        bool waitForUpdate = SoftKeyUpdateInstaller.HasPendingRecovery();
         Process child = null;
         long nextAttempt = 0;
         bool? previousLocked = null;
@@ -33,6 +36,17 @@ static class LockedDesktopBroker
             bool? registered = LogonRegistration.ReadState();
             if (registered == false) { Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Background); return; }
             if (registered == null) return;
+            if (!signalledReady)
+            {
+                ready?.Set();
+                signalledReady = true;
+            }
+            // Tell the installer the broker initialized. Activate the keyboard once the verified files are committed.
+            if (waitForUpdate)
+            {
+                if (SoftKeyUpdateInstaller.HasPendingRecovery()) return;
+                waitForUpdate = false;
+            }
             bool? locked = LockSession.IsLocked;
             bool active = DesktopContext.IsCurrentInputDesktop;
             if (locked != previousLocked)
@@ -95,9 +109,11 @@ static class LockedDesktopBroker
             }
         }
         LogonDiagnostics.Record("broker-started");
+        var dispatcher = Dispatcher.CurrentDispatcher;
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => Check();
-        Check(); timer.Start();
+        dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Check));
+        timer.Start();
         Dispatcher.Run();
         timer.Stop(); child?.Dispose();
     }

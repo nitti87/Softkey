@@ -16,6 +16,7 @@ static class LockedProgram
         if (args.Length == 1 && args[0] == "--verify-uiaccess") return uiAccess ? 0 : 3;
         if (args.Length != 1 || args[0] != "--locked-desktop"
             || !LockSession.CanStartLockedKeyboard(identity.IsSystem, DesktopContext.CurrentName, LockSession.IsLocked)) return 2;
+        if (!SoftKeyUpdateInstaller.WaitForPendingRecovery()) return 1;
         if (!uiAccess) { LogonDiagnostics.Record("locked-keyboard-no-uiaccess"); return 3; }
         StartupPriority.Apply();
         try
