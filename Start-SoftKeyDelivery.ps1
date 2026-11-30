@@ -244,6 +244,7 @@ $headers = $null
 $run = $null
 $publishedBuild = 0
 $publishedCommit = $null
+$publicFeedVerified = $false
 $step = 'ReadConfiguration'
 function Set-DeliveryStatus([string]$State, [string]$Message = '') {
     Write-DeliveryJson $status @{
@@ -253,6 +254,7 @@ function Set-DeliveryStatus([string]$State, [string]$Message = '') {
         Commit = $run.head_sha
         PublishedBuild = $publishedBuild
         PublishedCommit = $publishedCommit
+        PublicFeedVerified = $publicFeedVerified
         Message = $Message
         Time = [DateTime]::UtcNow.ToString('o')
     }
@@ -264,6 +266,7 @@ try {
         if ($previous.PublishedBuild) {
             $publishedBuild = $previous.PublishedBuild
             $publishedCommit = $previous.PublishedCommit
+            $publicFeedVerified = $previous.PublicFeedVerified -eq $true
         }
     }
     $configuration = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'configuration.json') -Raw | ConvertFrom-Json
@@ -274,7 +277,8 @@ try {
     $run = $runs.workflow_runs | Select-Object -First 1
     if (-not $run) { Set-DeliveryStatus 'Waiting' 'No successful main build is available.'; return }
     Assert-SoftKeyDeliveryRun $run $repository
-    if ($publishedBuild -gt $run.run_number -or ($publishedBuild -eq $run.run_number -and $publishedCommit -ceq $run.head_sha)) {
+    if ($publishedBuild -gt $run.run_number -or
+        ($publishedBuild -eq $run.run_number -and $publishedCommit -ceq $run.head_sha -and $publicFeedVerified)) {
         Set-DeliveryStatus 'Published'
         return
     }
@@ -317,6 +321,7 @@ try {
     }
     $publishedBuild = $run.run_number
     $publishedCommit = $run.head_sha
+    $publicFeedVerified = $true
     Set-DeliveryStatus 'Published'
 } catch {
     Set-DeliveryStatus 'Failed' $_.Exception.Message

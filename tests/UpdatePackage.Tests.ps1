@@ -247,10 +247,7 @@ try {
             $release
         }
         function Invoke-RestMethod($Uri, $Headers, [switch]$UseBasicParsing, $MaximumRedirection, $TimeoutSec) {
-            if ($Uri -cne "$softKeyReleaseApi/releases/tags/softkey-preview-42" -or $Headers.ContainsKey('Authorization')) {
-                throw 'Publication must use the same release tag that public clients see, without credentials.'
-            }
-            $release
+            throw 'Publication verification must work when the public GitHub API quota is exhausted.'
         }
         function Copy-SoftKeyReleaseAsset($Asset, [hashtable]$Headers, [IO.Stream]$Destination, [scriptblock]$OnBytes) {
             if ($Headers.ContainsKey('Authorization')) { throw 'Public download attempted to authenticate.' }
@@ -297,6 +294,47 @@ try {
             throw 'Fallback feed JSON lost release identity or asset digest.'
         }
         Write-Output 'PASS publication requires a signed download accessible without credentials'
+    }
+
+    & {
+        $release = @{ tag_name='softkey-preview-42'; target_commitish=$commit; body='Preview'; published_at='2026-11-27T12:00:00Z' }
+        $asset = @{ id=1; name='SoftKey-update-42.zip'; state='uploaded'; size=123; digest=('sha256:' + 'a' * 64) }
+        $auth = @{ Authorization='Bearer synthetic'; Accept='application/vnd.github+json'; 'X-GitHub-Api-Version'='2022-11-28' }
+        $expected = [Text.Encoding]::UTF8.GetBytes((Format-SoftKeyFallbackFeedJson $release $asset))
+        $previous = @{ id=2; name='latest-preview.json'; state='uploaded'; digest='old' }
+        $feedRelease = @{ id=3; tag_name='softkey-feed'; assets=@($previous) }
+        $calls = @{ Deleted=0; Uploaded=0; Reads=0; Stale=$true }
+        function Get-SoftKeyReleases($Headers) {
+            if (-not $Headers.Authorization) { throw 'Publishing requires the delivery account.' }
+            $feedRelease
+        }
+        function Invoke-RestMethod($Uri, $Method, $Headers, [switch]$UseBasicParsing, $MaximumRedirection, $TimeoutSec) {
+            if ($Method -ne 'Delete' -or -not $Headers.Authorization -or $Uri -cne "$softKeyReleaseApi/releases/assets/2") {
+                throw 'Unexpected GitHub API request during feed publication.'
+            }
+            $calls.Deleted++
+        }
+        function Send-SoftKeyReleaseAsset($Uri, $Headers, $PackageStream, $ContentType) {
+            if (-not $Headers.Authorization -or $ContentType -ne 'application/json') { throw 'Unexpected upload.' }
+            $calls.Uploaded++
+            $hash = (Get-FileHash -InputStream $PackageStream -Algorithm SHA256).Hash.ToLowerInvariant()
+            $previous.digest = "sha256:$hash"
+            $previous
+        }
+        function Copy-SoftKeyReleaseDownload($Uri, $Headers, $Size, $Destination) {
+            if ($Headers.Authorization -or $Uri -cne "https://github.com/$softKeyReleaseRepository/releases/download/softkey-feed/latest-preview.json") {
+                throw 'Public feed confirmation must use the same unauthenticated URL as SoftKey.'
+            }
+            $calls.Reads++
+            if (-not $calls.Stale) { $Destination.Write($expected, 0, $expected.Length) }
+        }
+        Assert-UpdateRejected { Publish-SoftKeyFallbackFeed $release $asset $auth } 'does not show the new update yet'
+        $calls.Stale = $false
+        Publish-SoftKeyFallbackFeed $release $asset $auth
+        if ($calls.Deleted -ne 1 -or $calls.Uploaded -ne 1 -or $calls.Reads -ne 2) {
+            throw 'Retrying a feed confirmation must reuse an already uploaded matching feed.'
+        }
+        Write-Output 'PASS publication verifies the public fallback feed and safely retries stale responses without re-uploading'
     }
 
     $feed = Join-Path $scratch 'OneDrive\SoftKey\Updates'

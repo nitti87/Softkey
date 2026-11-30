@@ -123,15 +123,21 @@ function Copy-SoftKeyReleaseAsset($Asset, [hashtable]$Headers, [IO.Stream]$Desti
         if ($Asset.name -cnotmatch '^SoftKey-update-([1-9][0-9]*)\.zip$') { throw 'Invalid public update filename.' }
         "https://github.com/$softKeyReleaseRepository/releases/download/softkey-preview-$($Matches[1])/$($Asset.name)"
     }
+    Copy-SoftKeyReleaseDownload $uri $Headers $Asset.size $Destination $OnBytes
+}
+
+function Copy-SoftKeyReleaseDownload([uri]$Uri, [hashtable]$Headers, [long]$Size, [IO.Stream]$Destination, [scriptblock]$OnBytes) {
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
     $client = [Net.Http.HttpClient]::new($handler)
     $deadline = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(90))
-    $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get, $uri)
+    $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get, $Uri)
     $request.Headers.Add('User-Agent', 'SoftKey-Updates')
     if ($Headers.Authorization) { $request.Headers.Add('Authorization', $Headers.Authorization) }
     $request.Headers.Add('X-GitHub-Api-Version', $Headers['X-GitHub-Api-Version'])
     $request.Headers.Add('Accept', 'application/octet-stream')
+    $request.Headers.CacheControl = [Net.Http.Headers.CacheControlHeaderValue]::new()
+    $request.Headers.CacheControl.NoCache = $true
     $response = $null
     try {
         $response = $client.SendAsync($request, 'ResponseHeadersRead', $deadline.Token).GetAwaiter().GetResult()
@@ -144,7 +150,11 @@ function Copy-SoftKeyReleaseAsset($Asset, [hashtable]$Headers, [IO.Stream]$Desti
             }
             $response.Dispose()
             # The signed download URL carries its own authorization.
-            $response = $client.GetAsync($location, 'ResponseHeadersRead', $deadline.Token).GetAwaiter().GetResult()
+            $download = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get, $location)
+            try {
+                $download.Headers.CacheControl = $request.Headers.CacheControl
+                $response = $client.SendAsync($download, 'ResponseHeadersRead', $deadline.Token).GetAwaiter().GetResult()
+            } finally { $download.Dispose() }
         }
         if ([int]$response.StatusCode -ne 200) { throw "GitHub update download returned HTTP $([int]$response.StatusCode)." }
 
@@ -152,9 +162,9 @@ function Copy-SoftKeyReleaseAsset($Asset, [hashtable]$Headers, [IO.Stream]$Desti
         try {
             $buffer = [byte[]]::new(65536)
             while (($length = $stream.ReadAsync($buffer, 0, $buffer.Length, $deadline.Token).GetAwaiter().GetResult()) -gt 0) {
-                if ($Destination.Position + $length -gt $Asset.size) { throw 'The download exceeds the GitHub asset size.' }
+                if ($Destination.Position + $length -gt $Size) { throw 'The download exceeds the GitHub asset size.' }
                 $Destination.Write($buffer, 0, $length)
-                if ($OnBytes) { $null = & $OnBytes $Destination.Position $Asset.size }
+                if ($OnBytes) { $null = & $OnBytes $Destination.Position $Size }
             }
         } finally { $stream.Dispose() }
     } finally {
@@ -195,19 +205,17 @@ function Save-SoftKeyReleaseAsset {
 }
 
 function Confirm-SoftKeyPublicPreview($Release, $Asset, $Manifest, [string]$Path, $Certificate) {
-    $headers = Get-SoftKeyPublicReleaseHeaders
-    $headers['Cache-Control'] = 'no-cache'
     $tag = "softkey-preview-$($Manifest.BuildNumber)"
-    $publicRelease = Invoke-RestMethod -Uri "$softKeyReleaseApi/releases/tags/$tag" -Headers $headers `
-        -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 25
-    $publicAsset = Get-SoftKeyReleaseAsset $publicRelease $Manifest.BuildNumber
-    if ($publicRelease.id -ne $Release.id -or $publicRelease.draft -ne $false -or $publicRelease.prerelease -ne $true -or
-        $publicRelease.target_commitish -cne $Manifest.Commit -or -not $publicAsset -or
-        $publicAsset.digest -cne $Asset.digest -or $publicAsset.size -ne $Asset.size) {
+    $publishedAsset = Get-SoftKeyReleaseAsset $Release $Manifest.BuildNumber
+    if ($Release.id -lt 1 -or $Release.tag_name -cne $tag -or $Release.draft -ne $false -or $Release.prerelease -ne $true -or
+        $Release.target_commitish -cne $Manifest.Commit -or -not $publishedAsset -or
+        $publishedAsset.id -ne $Asset.id -or $publishedAsset.digest -cne $Asset.digest -or $publishedAsset.size -ne $Asset.size) {
         throw 'The signed update is not yet visible on the public GitHub release.'
     }
-    Save-SoftKeyReleaseAsset -Asset $publicAsset -Headers $headers -Path $Path -Certificate $Certificate `
-        -BuildNumber $Manifest.BuildNumber -Commit $Manifest.Commit
+    # Public download verifies accessibility and package contents without spending an anonymous API request.
+    $options = @{ Asset = $publishedAsset; Headers = (Get-SoftKeyPublicReleaseHeaders); Path = $Path
+        Certificate = $Certificate; BuildNumber = $Manifest.BuildNumber; Commit = $Manifest.Commit }
+    Save-SoftKeyReleaseAsset @options
 }
 
 function Format-SoftKeyFallbackFeedJson($Release, $Asset) {
@@ -250,20 +258,40 @@ function Publish-SoftKeyFallbackFeed($Release, $Asset, [hashtable]$Headers) {
         $feedRelease = Invoke-RestMethod -Uri "$softKeyReleaseApi/releases" -Method Post -Body $createBody `
             -ContentType 'application/json; charset=utf-8' -Headers $Headers -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 25
     }
-    foreach ($oldAsset in @($feedRelease.assets | Where-Object { $_.name -ceq $feedAssetName })) {
-        $null = Invoke-RestMethod -Uri "$softKeyReleaseApi/releases/assets/$($oldAsset.id)" -Method Delete `
-            -Headers $Headers -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 25
-    }
-    $payload = [Text.Encoding]::UTF8.GetBytes((Format-SoftKeyFallbackFeedJson $Release $Asset))
-    $stream = [IO.MemoryStream]::new($payload)
+    $json = Format-SoftKeyFallbackFeedJson $Release $Asset
+    $payload = [Text.Encoding]::UTF8.GetBytes($json)
+    $sha256 = [Security.Cryptography.SHA256]::Create()
     try {
-        $uploadUri = "https://uploads.github.com/repos/$softKeyReleaseRepository/releases/$($feedRelease.id)/assets?name=$feedAssetName"
-        $uploaded = Send-SoftKeyReleaseAsset -Uri $uploadUri -Headers $Headers -PackageStream $stream -ContentType 'application/json'
-        if ($uploaded.name -cne $feedAssetName -or $uploaded.state -cne 'uploaded') {
-            throw 'GitHub did not confirm upload of latest-preview.json.'
+        $digest = 'sha256:' + [BitConverter]::ToString($sha256.ComputeHash($payload)).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $sha256.Dispose()
+    }
+    $existingAssets = @($feedRelease.assets | Where-Object { $_.name -ceq $feedAssetName })
+    if ($existingAssets.Count -ne 1 -or $existingAssets[0].state -cne 'uploaded' -or $existingAssets[0].digest -cne $digest) {
+        foreach ($oldAsset in $existingAssets) {
+            $delete = @{ Uri = "$softKeyReleaseApi/releases/assets/$($oldAsset.id)"; Method = 'Delete'
+                Headers = $Headers; UseBasicParsing = $true; MaximumRedirection = 0; TimeoutSec = 25 }
+            $null = Invoke-RestMethod @delete
+        }
+        $stream = [IO.MemoryStream]::new($payload)
+        try {
+            $uploadUri = "https://uploads.github.com/repos/$softKeyReleaseRepository/releases/$($feedRelease.id)/assets?name=$feedAssetName"
+            $uploaded = Send-SoftKeyReleaseAsset -Uri $uploadUri -Headers $Headers -PackageStream $stream -ContentType 'application/json'
+            if ($uploaded.name -cne $feedAssetName -or $uploaded.state -cne 'uploaded') {
+                throw 'GitHub did not confirm upload of latest-preview.json.'
+            }
+        } finally { $stream.Dispose() }
+    }
+
+    $publicUrl = "https://github.com/$softKeyReleaseRepository/releases/download/$feedTag/$feedAssetName"
+    $public = [IO.MemoryStream]::new()
+    try {
+        Copy-SoftKeyReleaseDownload $publicUrl (Get-SoftKeyPublicReleaseHeaders) 256KB $public
+        if ([Text.Encoding]::UTF8.GetString($public.ToArray()) -cne $json) {
+            throw 'The public SoftKey fallback feed does not show the new update yet.'
         }
     } finally {
-        $stream.Dispose()
+        $public.Dispose()
     }
 }
 
