@@ -323,7 +323,16 @@ static class Program
         Set(window, "currentWord", "kontroll");
         Call(window, "RefreshWordFeedback");
         Check(((TextBlock)Get(window, "statusText")).Text == "kontroll", "status row shows the word as before");
-        Check(((Button[])Get(window, "sugg")).Any(b => b.Visibility == Visibility.Visible && (string)b.Content == "kontrollord"), "ordinary predictions remain available");
+
+        // Suggestions need a measured viewport. Lay out the content without showing the window.
+        var keyboard = (FrameworkElement)window.Content;
+        var size = new Size(window.Width, window.Height);
+        keyboard.Measure(size);
+        keyboard.Arrange(new Rect(size));
+        keyboard.UpdateLayout();
+        Check(((Button[])Get(window, "sugg")).Any(button => button.Visibility == Visibility.Visible
+            && button.IsEnabled && button.Content is TextBlock { Text: "kontrollord" }),
+            "ordinary predictions remain available");
 
         var buttons = (IDictionary)Get(window, "btn");
         object key = buttons.Keys.Cast<object>().First(k => (string)k.GetType().GetProperty("Label").GetValue(k) == "Sft");
