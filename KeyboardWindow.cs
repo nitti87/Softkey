@@ -47,7 +47,7 @@ partial class KeyboardWindow : Window
     Viewbox updateConnectionIconBox;
     TextBlock dragKeyStatus;
     TextBlock modifierStatus;
-    ScrollViewer suggestionViewport;
+    Canvas suggestionViewport;
     Image emptySuggestionsIcon;
     MouseSettingsWindow mouseWin;                     // Musinställning (null = stängd)
     TabbedWordListWindow wordListWin;
@@ -479,7 +479,8 @@ partial class KeyboardWindow : Window
             button.BorderBrush = hovered ? KeyActiveBorder : KeyBorder;
             return;
         }
-        bool active = button.IsEnabled && button.Content is string word && !string.IsNullOrWhiteSpace(word);
+        string text = button.Content as string ?? (button.Content as TextBlock)?.Text;
+        bool active = button.IsEnabled && !string.IsNullOrWhiteSpace(text);
         button.Background = active && hovered ? (pressed ? KeyFlash : KeyHover) : Brushes.Transparent;
         button.BorderBrush = Brushes.Transparent;
         button.BorderThickness = new Thickness(0);
@@ -501,6 +502,7 @@ partial class KeyboardWindow : Window
             if (b.Template == KeyTemplate) SetKeyLegendSize(b, keyFontSize, cfg.KeyFontSizePercent);
             else b.FontSize = fs;
         }
+        if (suggestionCandidates.Length > 0) RefreshSuggestionButtons();
         statusText.FontSize = Math.Min(StatusFontSize, fs);
         if (dragKeyStatus != null) dragKeyStatus.FontSize = statusText.FontSize;
         if (updateConnectionIconBox != null)

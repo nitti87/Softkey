@@ -27,7 +27,7 @@ class CloseConfirmationWindow : Window
         cancel.IsDefault = true;
         cancel.Click += (_, _) => DialogResult = false;
 
-        var confirm = SoftKeyButtonDesign.Action("Stäng", true);
+        var confirm = SoftKeyButtonDesign.Action("OK", true);
         confirm.Click += (_, _) => DialogResult = true;
         var body = SoftKeyPopupDesign.Sections(384, card, SoftKeyButtonDesign.Row(cancel, confirm));
 

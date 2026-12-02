@@ -99,7 +99,7 @@ sealed class SoftKeyUpdateWindow : Window
     };
     readonly Button check = SoftKeyButtonDesign.Action("Sök efter uppdateringar", true);
     readonly Button install = SoftKeyButtonDesign.Action("Installera uppdateringen", true);
-    readonly Button close = SoftKeyButtonDesign.Action("Stäng");
+    readonly Button close = SoftKeyButtonDesign.Action("OK");
     readonly Func<Task<SoftKeyUpdates.Preview>> fetch;
     readonly Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, Task> apply;
     readonly TimeSpan checkRetryDelay;

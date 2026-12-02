@@ -50,36 +50,27 @@ partial class KeyboardWindow
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(StatusRowHeight) });
         var keys = keyboardKeyGrid = BuildKeyDeck(KeyBtn, out var navigation);
 
-        var suggestionList = new StackPanel();
-        var suggestionText = new FrameworkElementFactory(typeof(TextBlock));
-        suggestionText.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
-        suggestionText.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
-        suggestionText.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Center);
-        suggestionText.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-        var suggestionTemplate = new DataTemplate { VisualTree = suggestionText };
+        suggestionViewport = new Canvas { Margin = new Thickness(3, 3, 9, 3), ClipToBounds = true };
+        suggestionViewport.SizeChanged += (_, _) => RefreshSuggestionButtons();
         var suggestionButtonTemplate = KeyButtonTemplate(HorizontalAlignment.Stretch, cornerRadius: 4);
         for (int i = 0; i < sugg.Length; i++)
         {
             int n = i;
             sugg[i] = Btn("", SoftKeyPopupDesign.PrimaryText, () => PickWord(n));
             sugg[i].HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            sugg[i].ContentTemplate = suggestionTemplate;
+            sugg[i].Content = new TextBlock
+            {
+                FontFamily = FontFamily, FontWeight = FontWeights.Normal, UseLayoutRounding = true,
+                Padding = new Thickness(5, 4, 5, 4), TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center, IsHitTestVisible = false
+            };
             sugg[i].Template = suggestionButtonTemplate;
-            sugg[i].FontWeight = FontWeights.Normal;
-            sugg[i].Margin = new Thickness(0, 1, 0, 1);
-            sugg[i].MinHeight = 26;
-            sugg[i].Padding = new Thickness(5, 4, 5, 4);
+            sugg[i].Padding = new Thickness(0);
             sugg[i].IsEnabled = false;
             sugg[i].Visibility = Visibility.Collapsed;
             RefreshButtonVisual(sugg[i], false);
-            suggestionList.Children.Add(sugg[i]);
+            suggestionViewport.Children.Add(sugg[i]);
         }
-        suggestionViewport = new ScrollViewer
-        {
-            Content = suggestionList, Margin = new Thickness(3, 3, 9, 3), Visibility = Visibility.Collapsed,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false
-        };
         var suggestionArea = new Grid();
         if (!secureMode)
         {
@@ -197,10 +188,6 @@ partial class KeyboardWindow
             bool showSlots = usableWidth >= 56 && e.NewSize.Height >= 185;
             placeholderSlots.Visibility = showSlots ? Visibility.Visible : Visibility.Collapsed;
             emptyCenterStack.Margin = new Thickness(2, showSlots ? 18 : 2, 8, 2);
-            double inset = suggestionViewport.Margin.Top + suggestionViewport.Margin.Bottom;
-            double rowHeight = Math.Max(0, (e.NewSize.Height - inset) / sugg.Length);
-            foreach (var button in sugg)
-                button.MinHeight = Math.Max(26, Math.Floor(rowHeight - button.Margin.Top - button.Margin.Bottom));
         };
         Grid.SetColumn(suggestionArea, 0); Grid.SetRow(suggestionArea, 2);
         root.Children.Add(suggestionArea);

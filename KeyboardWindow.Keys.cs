@@ -4,6 +4,8 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 
 // Vad som händer när du klickar på en tangent, samt ordförslagen.
 partial class KeyboardWindow
@@ -12,6 +14,7 @@ partial class KeyboardWindow
 
     Dictionary<string, int> words;   // ordlista: ord -> hur ofta det använts
     string currentWord = "";
+    string[] suggestionCandidates = Array.Empty<string>();
     string statusMessage;
     (IntPtr Active, IntPtr Focus) wordTarget;
     DesktopWordField wordField;
@@ -297,27 +300,64 @@ partial class KeyboardWindow
         RefreshPhoneNumberKey();
         RefreshStatusText();
         string prefix = currentWord.ToLower();
-        bool capitalized = currentWord.Length > 0 && char.IsUpper(currentWord[0]);
-        var list = Array.Empty<string>();
+        suggestionCandidates = Array.Empty<string>();
         if (ShowingEmailSuggestions)
         {
             if (completedEmail.Field != focusedSuggestionField)
-                list = emailSuggestions.Where(address => DesktopWordFieldReader.MatchesEmailPrefix(address, emailPrefix))
+                suggestionCandidates = emailSuggestions.Where(address => DesktopWordFieldReader.MatchesEmailPrefix(address, emailPrefix))
                     .Take(sugg.Length).ToArray();
         }
         else if (prefix.Length > 0 && wordTarget.Focus != IntPtr.Zero)
-            list = words.Where(w => w.Key.StartsWith(prefix) && w.Key != prefix)
+        {
+            bool capitalized = char.IsUpper(currentWord[0]);
+            suggestionCandidates = words.Where(w => w.Key.StartsWith(prefix) && w.Key != prefix)
                 .OrderByDescending(w => w.Value).ThenBy(w => w.Key.Length)
-                .Take(sugg.Length).Select(w => w.Key).ToArray();
-        bool changed = false;
+                .Take(sugg.Length).Select(w => capitalized ? char.ToUpper(w.Key[0]) + w.Key[1..] : w.Key).ToArray();
+        }
+        bool showPasswordAction = !secureMode && cfg.SpecificSuggestionsEnabled && !mainWindowActionsLocked && focusedSuggestionField?.IsPassword == true
+            && focusedSuggestionField != completedPasswordField;
+        if (passwordSuggestionAction != null)
+            passwordSuggestionAction.Visibility = showPasswordAction ? Visibility.Visible : Visibility.Collapsed;
+        RefreshSuggestionButtons();
+    }
+
+    void RefreshSuggestionButtons()
+    {
+        double width = suggestionViewport.ActualWidth, height = suggestionViewport.ActualHeight;
+        double scale = VisualTreeHelper.GetDpi(suggestionViewport).DpiScaleY;
+        double insetPixels = Math.Round(scale);
+        double inset = insetPixels / scale;
+        double minimumRowPixels = Math.Max(Math.Ceiling(26 * scale), Math.Floor(height * scale / sugg.Length) - 2 * insetPixels);
+        double top = 0;
+        bool roomLeft = width > 0 && height > 0;
+        var available = new Size(width, double.PositiveInfinity);
         for (int i = 0; i < sugg.Length; i++)
         {
             var button = sugg[i];
-            string word = i < list.Length ? (capitalized && !ShowingEmailSuggestions
-                ? char.ToUpper(list[i][0]) + list[i][1..] : list[i]) : "";
+            var label = (TextBlock)button.Content;
+            string word = roomLeft && i < suggestionCandidates.Length ? suggestionCandidates[i] : "";
+            label.Text = word;
+            if (word.Length > 0)
+            {
+                // Measure the label itself because a collapsed button can still have an outdated layout.
+                label.FontSize = button.FontSize;
+                label.Measure(available);
+                double row = Math.Max(minimumRowPixels, Math.Ceiling(label.DesiredSize.Height * scale - 0.000001)) / scale;
+                double bottom = top + row + 2 * inset;
+                if (bottom <= height + 0.000001)
+                {
+                    button.Width = width;
+                    button.Height = row;
+                    Canvas.SetTop(button, top + inset);
+                    top = bottom;
+                }
+                else
+                {
+                    roomLeft = false;
+                    label.Text = word = "";
+                }
+            }
             bool hasWord = word.Length > 0;
-            changed |= !Equals(button.Content, word);
-            button.Content = word;
             // Restart a dwell when a different suggestion takes over the same button.
             button.DataContext = hasWord ? word : null;
             button.IsEnabled = hasWord;
@@ -325,13 +365,7 @@ partial class KeyboardWindow
             button.ToolTip = hasWord ? word : null;
             RefreshButtonVisual(button, button.IsMouseOver, button.IsPressed);
         }
-        suggestionViewport.Visibility = list.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (changed) suggestionViewport.ScrollToTop();
-        bool showPasswordAction = !secureMode && cfg.SpecificSuggestionsEnabled && !mainWindowActionsLocked && focusedSuggestionField?.IsPassword == true
-            && focusedSuggestionField != completedPasswordField;
-        if (passwordSuggestionAction != null)
-            passwordSuggestionAction.Visibility = showPasswordAction ? Visibility.Visible : Visibility.Collapsed;
-        emptySuggestionsIcon.Visibility = !secureMode && !showPasswordAction && list.Length == 0
+        emptySuggestionsIcon.Visibility = !secureMode && passwordSuggestionAction?.Visibility != Visibility.Visible && top == 0
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -341,7 +375,7 @@ partial class KeyboardWindow
         if (secureMode || mainWindowActionsLocked) return;
         if (ShowingEmailSuggestions) { PickEmail(n); return; }
         if (pendingWordKeys != null || currentWord.Length == 0 || wordTarget.Focus == IntPtr.Zero
-            || sugg[n].Content is not string w || w == "") return;
+            || sugg[n].DataContext is not string w) return;
         if (lockedModifiers.Count > 0)
         {
             ShowStatusMessage("Lås upp aktiva tangenter för att välja ordförslag");

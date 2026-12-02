@@ -83,7 +83,8 @@ class MouseSettingsWindow : Window
     readonly SoftKeyCheckBox repeat = SoftKeySettingsDesign.CheckOption("Upprepa klick",
         "Fortsätt klicka medan pekaren står stilla.",
         SoftKeySettingsDesign.Icon("M 3,9 A 7,7 0 0 1 15,5 L 17,7 M 17,3 V 7 H 13 M 17,11 A 7,7 0 0 1 5,15 L 3,13 M 3,17 V 13 H 7"));
-    readonly Button apply = SoftKeyButtonDesign.Apply(primary: true);
+    readonly Button apply = SoftKeyButtonDesign.Apply();
+    readonly Button ok = SoftKeyButtonDesign.Action("OK", true);
     bool signInTimingPending;
     readonly Button cancel = SoftKeyButtonDesign.Action("Avbryt");
     TextBox activeBox;   // rutan som SoftKey skriver i just nu (null = ingen)
@@ -151,8 +152,9 @@ class MouseSettingsWindow : Window
         repeat.Checked += (_, _) => RefreshApplyButton();
         repeat.Unchecked += (_, _) => RefreshApplyButton();
 
-        apply.IsDefault = cancel.IsCancel = true;
-        apply.Click += async (_, _) => await ApplyAndCloseAsync();
+        ok.IsDefault = cancel.IsCancel = true;
+        apply.Click += async (_, _) => await ApplyAsync(false);
+        ok.Click += async (_, _) => await ApplyAsync(true);
         cancel.Click += (_, _) => Close();
         Closing += (_, e) => { if (isSaving && Owner?.IsVisible == true) e.Cancel = true; };
         var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, content, BuildFooter());
@@ -162,7 +164,7 @@ class MouseSettingsWindow : Window
             panel.Width = Math.Min(SoftKeySettingsDesign.Width, Math.Max(280, available.Width - 20));
             double maxPageHeight = Math.Max(80, available.Height - 230);
             generalPage.MaxHeight = motionPage.MaxHeight = maxPageHeight;
-            cancel.Width = apply.Width = Math.Min(90, (panel.Width - 44) / 2);
+            cancel.Width = apply.Width = ok.Width = Math.Min(90, (panel.Width - 44) / 3);
         });
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
         tabs.SelectionChanged += (_, e) =>
@@ -311,7 +313,7 @@ class MouseSettingsWindow : Window
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var actions = SoftKeyButtonDesign.Row(cancel, apply);
+        var actions = SoftKeyButtonDesign.Row(cancel, apply, ok);
         actions.VerticalAlignment = VerticalAlignment.Center;
         var trial = BuildPreview();
         trial.HorizontalAlignment = HorizontalAlignment.Left;
@@ -321,7 +323,7 @@ class MouseSettingsWindow : Window
         footer.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
-            bool stack = e.NewSize.Width < 365;
+            bool stack = e.NewSize.Width < 455;
             Grid.SetColumnSpan(trial, stack ? 2 : 1);
             Grid.SetColumn(actions, stack ? 0 : 1);
             Grid.SetColumnSpan(actions, stack ? 2 : 1);
@@ -606,7 +608,7 @@ class MouseSettingsWindow : Window
             KeyAvailabilityChanged?.Invoke();
         }
         if (secureAttention) { requestSecureAttention?.Invoke(); return true; }
-        if (k.Label == "Enter") { _ = ApplyAndCloseAsync(); return true; }
+        if (k.Label == "Enter") { _ = ApplyAsync(true); return true; }
         if (k.Label == "Esc") { Close(); return true; }
         if (activeBox == null) return true;
         var l = k.Label;
@@ -735,42 +737,41 @@ class MouseSettingsWindow : Window
 
     void RefreshApplyButton() => SoftKeyButtonDesign.SetApplyState(apply, HasChanges(), isSaving);
 
-    async Task ApplyAndCloseAsync()
+    async Task ApplyAsync(bool closeAfterSave)
     {
-        if (await ApplyAsync()) Close();
-    }
-
-    async Task<bool> ApplyAsync()
-    {
-        if (isSaving || !HasChanges()) return false;
+        if (isSaving) return;
+        if (!HasChanges())
+        {
+            if (closeAfterSave) Close();
+            return;
+        }
         saveError.Visibility = Visibility.Collapsed;
-        if (!Apply()) return false;
-        if (shareTiming == null) return true;
+        if (!Apply()) return;
 
-        SetSaving(true);
-        try
+        if (shareTiming != null)
         {
-            await shareTiming(AutoclickTimingSettings.From(cfg));
-            signInTimingPending = false;
-            return IsLoaded;
+            SetSaving(true);
+            try
+            {
+                await shareTiming(AutoclickTimingSettings.From(cfg));
+                signInTimingPending = false;
+            }
+            catch (InvalidOperationException ex)
+            {
+                signInTimingPending = true;
+                saveError.Text = ex.Message;
+                saveError.Visibility = Visibility.Visible;
+                return;
+            }
+            finally { SetSaving(false); }
         }
-        catch (InvalidOperationException ex)
-        {
-            signInTimingPending = true;
-            saveError.Text = ex.Message;
-            saveError.Visibility = Visibility.Visible;
-            return false;
-        }
-        finally
-        {
-            SetSaving(false);
-        }
+        if (closeAfterSave && IsLoaded) Close();
     }
 
     void SetSaving(bool saving)
     {
         isSaving = saving;
-        tabs.IsEnabled = cancel.IsEnabled = autoClick.IsEnabled = repeat.IsEnabled = dwell.IsEnabled = jitter.IsEnabled = !saving;
+        tabs.IsEnabled = cancel.IsEnabled = ok.IsEnabled = autoClick.IsEnabled = repeat.IsEnabled = dwell.IsEnabled = jitter.IsEnabled = !saving;
         enableMotionFilter.IsEnabled = advancedMotion.IsEnabled = !saving;
         RefreshApplyButton();
         KeyAvailabilityChanged?.Invoke();

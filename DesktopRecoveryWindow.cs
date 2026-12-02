@@ -24,7 +24,7 @@ sealed class DesktopRecoveryWindow : Window
             Foreground = SoftKeyPopupDesign.PrimaryText, TextWrapping = TextWrapping.Wrap
         };
         var description = SoftKeyPopupDesign.PromptCard(SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.Accent,
-            RestartOutline, heading, "Vila pekaren på en knapp för att välja. Vid omstart kan osparade ändringar i SoftKey försvinna.");
+            RestartOutline, heading, "Vila pekaren på OK för att starta om. Osparade ändringar i SoftKey kan försvinna.");
         var error = new TextBlock
         {
             Text = "SoftKey kunde inte startas om. Försök igen.", Foreground = SoftKeyPopupDesign.ErrorText,
@@ -36,7 +36,7 @@ sealed class DesktopRecoveryWindow : Window
 
         var cancel = SoftKeyButtonDesign.Action("Avbryt");
         cancel.IsCancel = cancel.IsDefault = true;
-        var confirm = SoftKeyButtonDesign.Action("Starta om", true);
+        var confirm = SoftKeyButtonDesign.Action("OK", true);
         confirm.MinHeight = cancel.MinHeight = 42;
         cancel.Click += (_, _) => Close();
         confirm.Click += (_, _) => Confirm();

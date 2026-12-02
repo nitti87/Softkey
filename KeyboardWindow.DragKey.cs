@@ -367,7 +367,7 @@ partial class KeyboardWindow
         return IsPointerOnMenu(point) || IsPointInside(mouseWin, new Point(point.X, point.Y))
             || IsPointInside(passwordSuggestionAction, new Point(point.X, point.Y))
             || IsPointInside(phoneNumberKey, new Point(point.X, point.Y))
-            || (ShowingEmailSuggestions && IsPointInside(suggestionViewport, new Point(point.X, point.Y)))
+            || (ShowingEmailSuggestions && sugg[0].IsVisible && IsPointInside(suggestionViewport, screen))
             || mainWindowActionsLocked ? DwellTarget.SoftKeyControl : DwellTarget.SoftKeyRepeat;
     }
 }

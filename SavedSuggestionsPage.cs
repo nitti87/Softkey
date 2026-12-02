@@ -81,7 +81,7 @@ sealed class SavedSuggestionsPage : UserControl
         use.Click += async (_, _) => await UseEntry();
         ToolTipService.SetShowOnDisabled(use, true);
         entries.SelectionChanged += (_, _) => { ShowFeedback(listFeedback); RefreshListActions(); };
-        var done = ActionButton("Stäng");
+        var done = ActionButton("OK");
         done.Click += (_, _) => close();
         var heading = FieldLabel("Sparade förslag");
         heading.VerticalAlignment = VerticalAlignment.Center;
@@ -205,7 +205,7 @@ sealed class SavedSuggestionsPage : UserControl
         remove.Click += (_, _) => RemoveEntry();
         var cancel = ActionButton("Avbryt");
         cancel.Click += (_, _) => CloseEditor();
-        var save = ActionButton("Spara", true);
+        var save = ActionButton("OK", true);
         save.Click += (_, _) => SaveEntry();
         return SoftKeyPopupDesign.Sections(double.NaN, form, SoftKeyButtonDesign.Row(remove, cancel, save));
     }

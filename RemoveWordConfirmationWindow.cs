@@ -32,7 +32,7 @@ class RemoveWordConfirmationWindow : Window
         cancel.IsCancel = true;
         cancel.IsDefault = true;
         cancel.Click += (_, _) => DialogResult = false;
-        var confirm = SoftKeyButtonDesign.Destructive("Ta bort");
+        var confirm = SoftKeyButtonDesign.Destructive("OK");
         confirm.Click += (_, _) => DialogResult = true;
         var body = SoftKeyPopupDesign.Sections(384, card, SoftKeyButtonDesign.Row(cancel, confirm));
 

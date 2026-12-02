@@ -8,6 +8,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
@@ -261,8 +262,8 @@ class WordListWindow : Window
         feedback.TextTrimming = TextTrimming.CharacterEllipsis;
         AutomationProperties.SetLiveSetting(feedback, AutomationLiveSetting.Polite);
 
-        var close = SoftKeyButtonDesign.Action("Stäng");
-        close.Focusable = false;
+        var close = SoftKeyButtonDesign.Action("OK", true);
+        close.Margin = new Thickness(0);
         close.Click += (_, _) => Close();
         var actions = new Grid();
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -512,17 +513,18 @@ class WordListWindow : Window
         string word = item.Word;
         var confirmation = new RemoveWordConfirmationWindow(word) { Owner = this, Topmost = Topmost };
         RemovalConfirmation = confirmation;
-        var content = (UIElement)Content;
-        bool wasEnabled = content.IsEnabled;
-        double previousOpacity = content.Opacity;
+        var frame = (Border)Content;
+        var surface = frame.Child;
+        bool wasEnabled = frame.IsEnabled;
+        var previousEffect = surface.Effect;
         bool confirmed;
-        content.IsEnabled = false;
-        content.Opacity = 0.55;
+        frame.IsEnabled = false;
+        surface.Effect = new BlurEffect { Radius = 6, RenderingBias = RenderingBias.Performance };
         try { confirmed = confirmation.ShowDialog() == true; }
         finally
         {
-            content.IsEnabled = wasEnabled;
-            content.Opacity = previousOpacity;
+            surface.Effect = previousEffect;
+            frame.IsEnabled = wasEnabled;
             RemovalConfirmation = null;
         }
         if (!confirmed) return;

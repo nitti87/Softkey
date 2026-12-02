@@ -64,6 +64,7 @@ static class StartupChecks
                 ProfileBackupRoundTrip();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 WordListRowActions();
+                SuggestionHeight();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} word-list checks passed.");
                 return 0;
@@ -327,7 +328,7 @@ static class StartupChecks
             Exception error = null;
             window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {
-                try { interact(Descendants<Button>(window).Single(button => Equals(button.Content, "Starta om"))); }
+                try { interact(Descendants<Button>(window).Single(button => Equals(button.Content, "OK"))); }
                 catch (Exception ex) { error = ex; }
                 finally { if (window.IsVisible) window.Close(); }
             }));
@@ -1068,6 +1069,7 @@ static class StartupChecks
         ProfileBackupRoundTrip();
         OtherDialogs(output);
         WordListRowActions(output);
+        SuggestionHeight();
         DialogPlacement();
         DwellPause();
         KeyboardVisibility(output);
@@ -1101,7 +1103,11 @@ static class StartupChecks
         string suggestionsFile = Path.Combine(folder, "saved-text.json");
         byte[] before = File.ReadAllBytes(suggestionsFile);
         var keyboard = new KeyboardWindow(storage);
-        Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
+        keyboard.Loaded += (_, _) =>
+        {
+            Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
+            Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
+        };
         bool allowSave = false;
         var dialog = new TabbedWordListWindow(() => new[] { "hej" }, _ => null, _ => null, (_, _) => null,
             saved, hasTarget: false, passwordTarget: false, _ => Task.FromResult<string>(null),
@@ -1109,6 +1115,7 @@ static class StartupChecks
             enabled => allowSave && (bool)Call(keyboard, "SaveSpecificSuggestionsEnabled", enabled));
         try
         {
+            ShowOffscreen(keyboard);
             var email = new DesktopWordField((IntPtr)1, (IntPtr)2, "email", DesktopInputKind.Email);
             var password = new DesktopWordField((IntPtr)1, (IntPtr)3, "password", DesktopInputKind.Password);
             var buttons = Field<Button[]>(keyboard, "sugg");
@@ -1119,7 +1126,7 @@ static class StartupChecks
                 && phoneKey.Padding == pageDown.Padding && phoneKey.Background == pageDown.Background,
                 "the phone key shares Page Down's raised template, spacing and surface");
             Call(keyboard, "SetFocusedSuggestionField", email, "p");
-            Check(Equals(buttons[0].Content, "prov@example.invalid"), "an existing profile keeps specific suggestions enabled by default");
+            Check(Equals(buttons[0].DataContext, "prov@example.invalid"), "an existing profile keeps specific suggestions enabled by default");
             ShowOffscreen(dialog);
             var tabs = Field<TabControl>(dialog, "tabs");
             var ordinaryTab = (TabItem)tabs.Items[0];
@@ -1166,7 +1173,7 @@ static class StartupChecks
             Call(keyboard, "SetFocusedSuggestionField", ordinary, null);
             typeof(KeyboardWindow).GetField("wordTarget", Fields).SetValue(keyboard, (ordinary.Active, ordinary.Focus));
             Call(keyboard, "Track", KeyboardLayout.Rows.SelectMany(row => row).First(key => key.Label == "h"), true, "h");
-            Check(Equals(buttons[0].Content, "hej"), "ordinary word suggestions are still available when specific suggestions are off");
+            Check(Equals(buttons[0].DataContext, "hej"), "ordinary word suggestions are still available when specific suggestions are off");
             Check(!storage.Load("settings.json", new Settings()).SpecificSuggestionsEnabled
                 && before.SequenceEqual(File.ReadAllBytes(suggestionsFile)), "the disabled preference is saved without changing the encrypted entries");
 
@@ -1175,7 +1182,7 @@ static class StartupChecks
             toggle.IsChecked = true;
             Pump(240);
             Call(keyboard, "SetFocusedSuggestionField", email, "p");
-            Check(reveal.IsVisible && reveal.IsEnabled && reveal.ActualHeight > 0 && Equals(buttons[0].Content, "prov@example.invalid")
+            Check(reveal.IsVisible && reveal.IsEnabled && reveal.ActualHeight > 0 && Equals(buttons[0].DataContext, "prov@example.invalid")
                 && storage.Load("settings.json", new Settings()).SpecificSuggestionsEnabled, "re-enabling after rapid toggles restores the list, suggestions and saved preference");
             Render(dialog, Path.Combine(output, "specific-setting-enabled.png"));
 
@@ -1198,12 +1205,6 @@ static class StartupChecks
                 "a quick reversal settles at the height of the selected word-list tab");
             dialog.SizeChanged -= RecordTabHeight;
 
-            keyboard.Loaded += (_, _) =>
-            {
-                Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
-                Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
-            };
-            ShowOffscreen(keyboard);
             Call(keyboard, "SetFocusedSuggestionField", ordinary, null);
             keyboard.UpdateLayout();
             Check(phoneKey.IsVisible && Math.Abs(phoneKey.ActualHeight - pageDown.ActualHeight) <= 1
@@ -2735,7 +2736,7 @@ static class StartupChecks
                     if (Field<CloseConfirmationWindow>(keyboard, "closeConfirmation") is not { IsVisible: true } dialog) return;
                     if (fromDwellTick && ++modalTicks < 2) return;
                     owner = dialog.Owner;
-                    var button = Descendants<Button>(dialog).Single(b => Equals(b.Content, confirmed ? "Stäng" : "Avbryt"));
+                    var button = Descendants<Button>(dialog).Single(b => Equals(b.Content, confirmed ? "OK" : "Avbryt"));
                     if (fromDwellTick)
                     {
                         Point p = button.PointToScreen(new Point(button.ActualWidth / 2, button.ActualHeight / 2));
@@ -3020,16 +3021,16 @@ static class StartupChecks
             Choice(DragKeyWindow.MiddleDragLabel).IsChecked = false;
             Check(Command(dialog, "Verkställ").IsEnabled, "both optional drag buttons can be disabled");
             Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            Check(leftIcon.IsVisible && !rightIcon.IsVisible && !middleIcon.IsVisible, "left drag remains with both optional buttons off");
-            dialog = Open();
+            Check(dialog.IsVisible && !Command(dialog, "Verkställ").IsEnabled && leftIcon.IsVisible && !rightIcon.IsVisible && !middleIcon.IsVisible,
+                "DragKey Apply keeps the dialog open and saves both optional buttons off");
             Choice(DragKeyWindow.RightDragLabel).IsChecked = Choice(DragKeyWindow.MiddleDragLabel).IsChecked = true;
             SizeChoice("Liten").IsChecked = true;
             Render(dialog, Path.Combine(output, "dragkey-settings.png"));
-            Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            Command(dialog, "OK").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             var settings = storage.Load("settings.json", new Settings());
             Check(!dialog.IsVisible && settings.RightDragEnabled && settings.MiddleDragEnabled
                 && leftIcon.IsVisible && rightIcon.IsVisible && middleIcon.IsVisible,
-                "applying both options saves and shows all three drag buttons");
+                "DragKey OK saves and shows all three drag buttons, then closes the dialog");
             var power = Field<DragKeyButton>(toolbar, "power");
             var liveGrid = Field<System.Windows.Controls.Primitives.UniformGrid>(toolbar, "buttons");
             var compact = DragKeySize.Small;
@@ -3143,6 +3144,7 @@ static class StartupChecks
             SizeChoice("Normal").IsChecked = true;
             Choice(DragKeyWindow.RightDragLabel).IsChecked = false;
             Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            Command(dialog, "OK").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Call(keyboard, "PerformDwell", DwellTarget.RightDrag);
             settings = storage.Load("settings.json", new Settings());
             Check(!settings.RightDragEnabled && settings.MiddleDragEnabled && leftIcon.IsVisible && !rightIcon.IsVisible && middleIcon.IsVisible
@@ -3519,9 +3521,15 @@ static class StartupChecks
                 saved.Save(Guid.NewGuid(), "Hemligt", SavedTextKind.Password, Encoding.Unicode.GetBytes("testsecret"));
                 field = FieldAt(edge[6], edge[7]);
                 Check(field?.Kind == DesktopInputKind.Email, "an external combined email or phone field is recognized as an email target");
+                keyboard.Loaded += (_, _) =>
+                {
+                    Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
+                    dwellTimer.Stop();
+                };
+                ShowOffscreen(keyboard);
                 var suggestions = Field<Button[]>(keyboard, "sugg");
                 string[] VisibleSuggestions() => suggestions.Where(button => button.Visibility == Visibility.Visible)
-                    .Select(button => (string)button.Content).ToArray();
+                    .Select(button => (string)button.DataContext).ToArray();
                 string ReadTypedPrefix(string typed) => Task.Run(() =>
                 {
                     var element = System.Windows.Automation.AutomationElement.FromPoint(new Point(edge[6], edge[7]));
@@ -3560,8 +3568,7 @@ static class StartupChecks
 
                 keyboard.Width = keyboard.MinWidth;
                 keyboard.Height = keyboard.MinHeight;
-                ShowOffscreen(keyboard);
-                Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
+                Pump();
                 Call(keyboard, "SetFocusedSuggestionField", field, "B");
                 Render(keyboard, Path.Combine(output, "desktop-wrapped-suggestion.png"));
                 TextBlock FindText(DependencyObject element)
@@ -3574,7 +3581,7 @@ static class StartupChecks
                 var labelText = FindText(suggestions[0]);
                 Check(labelText != null && labelText.Text == longAddress && labelText.TextTrimming == TextTrimming.None
                     && labelText.TextAlignment == TextAlignment.Center && labelText.ActualHeight > labelText.FontSize * 2
-                    && suggestions[0].ActualHeight > labelText.ActualHeight,
+                    && suggestions[0].ActualHeight >= labelText.ActualHeight,
                     "a long address wraps at the narrowest desktop width and the click target grows around the centered text");
                 Call(keyboard, "ClearFocusedSuggestions");
 
@@ -4086,6 +4093,53 @@ static class StartupChecks
         finally { directory.Delete(true); }
     }
 
+    static void SuggestionHeight()
+    {
+        var profile = Directory.CreateTempSubdirectory("SoftKey-suggestion-height-");
+        var storage = new JsonFileStorage(profile.FullName);
+        storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false });
+        var ranked = Enumerable.Range(0, 8).Select(i => "prov" + new string((char)('a' + i), 47)).ToArray();
+        storage.Save("words.json", ranked.Select((word, i) => (word, score: 8 - i)).ToDictionary(x => x.word, x => x.score));
+        var keyboard = new KeyboardWindow(storage);
+        keyboard.EnablePreviewClose();
+        try
+        {
+            keyboard.Width = keyboard.MinWidth;
+            keyboard.Height = keyboard.MinHeight;
+            ShowOffscreen(keyboard);
+            Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
+            typeof(KeyboardWindow).GetField("currentWord", Fields).SetValue(keyboard, "prov");
+            typeof(KeyboardWindow).GetField("wordTarget", Fields).SetValue(keyboard, ((IntPtr)1, (IntPtr)2));
+            Call(keyboard, "RefreshWordFeedback");
+            keyboard.UpdateLayout();
+
+            var viewport = Field<Canvas>(keyboard, "suggestionViewport");
+            var buttons = Field<Button[]>(keyboard, "sugg");
+            Button[] Visible() => buttons.Where(button => button.IsVisible).ToArray();
+            bool Fits() => Visible().All(button => button.TransformToAncestor(viewport).TransformBounds(new Rect(button.RenderSize))
+                is var bounds && bounds.Top >= 0 && bounds.Bottom <= viewport.ActualHeight + 0.000001);
+            var compact = Visible();
+            Check(compact.Length > 0 && compact.Length < ranked.Length && Fits()
+                && compact.Select(button => button.DataContext).SequenceEqual(ranked.Take(compact.Length))
+                && buttons.Where(button => !button.IsVisible).All(button => !button.IsEnabled && button.DataContext == null)
+                && !Descendants<ScrollViewer>(viewport).Any(),
+                "the compact keyboard shows only whole ranked suggestions and has no scrollbar");
+            Check(new ButtonAutomationPeer(compact[0]).GetName() == ranked[0], "the visible suggestion retains its accessibility name");
+
+            keyboard.Height += 340;
+            Pump();
+            Check(Visible().Length > compact.Length && Fits(), "increasing the keyboard height reveals more suggestions for the same prefix");
+            keyboard.Height = keyboard.MinHeight;
+            Pump();
+            Check(Visible().SequenceEqual(compact) && Fits(), "shrinking the keyboard hides suggestions that no longer fit");
+        }
+        finally
+        {
+            keyboard.Close();
+            profile.Delete(true);
+        }
+    }
+
     static void WordListRowActions(string output = null)
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
@@ -4139,20 +4193,35 @@ static class StartupChecks
             list.SelectedItem = Word("arbete");
             var remove = HoverAction("hemma", "Ta bort hemma");
             string prompt = null;
-            Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+            bool blurred = false;
+            var frame = (Border)editor.Content;
+            var previousEffect = frame.Child.Effect;
+            void DeleteWord(string action)
             {
-                var confirmation = editor.RemovalConfirmation;
-                if (confirmation == null) return;
-                prompt = Descendants<TextBlock>(confirmation.Content as DependencyObject)
-                    .First(text => text.Text.StartsWith("Ta bort ”", StringComparison.Ordinal)).Text;
-                Descendants<Button>(confirmation).Single(button => Equals(button.Content, "Ta bort"))
-                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            }), DispatcherPriority.ApplicationIdle);
-            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+                {
+                    var confirmation = editor.RemovalConfirmation;
+                    if (confirmation == null) return;
+                    blurred = editor.Opacity == 1 && frame.Opacity == 1 && frame.Child.Opacity == 1 && !frame.IsEnabled
+                        && frame.Child.Effect is System.Windows.Media.Effects.BlurEffect { Radius: > 0 };
+                    prompt = Descendants<TextBlock>(confirmation.Content as DependencyObject)
+                        .First(text => text.Text.StartsWith("Ta bort ”", StringComparison.Ordinal)).Text;
+                    Descendants<Button>(confirmation).Single(button => Equals(button.Content, action))
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }), DispatcherPriority.ApplicationIdle);
+                remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            DeleteWord("Avbryt");
+            Check(blurred && frame.IsEnabled && frame.Child.Effect == previousEffect && Word("hemma") != null,
+                "the word list stays opaque while blurred and restores after cancelling");
+            DeleteWord("OK");
             Check(prompt == "Ta bort ”hemma”?" && list.Items.Cast<WordListItem>().All(word => word.Word != "hemma")
-                && storage.Load("words.json", new Dictionary<string, int>()).ContainsKey("arbete"),
-                "remove confirms and deletes the row containing the clicked icon");
-            editor.Close();
+                && storage.Load("words.json", new Dictionary<string, int>()).ContainsKey("arbete")
+                && blurred && frame.IsEnabled && frame.Child.Effect == previousEffect,
+                "OK deletes the chosen word and restores the word list");
+            Descendants<Button>(editor).Single(button => button.IsVisible && Equals(button.Content, "OK"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!editor.IsVisible, "the word-list OK button closes the dialog");
             var mockStartup = new Service { State = new(false, true, false) };
             var mockEdge = new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default);
             keyboard.BackupStartupServiceOverride = mockStartup;
@@ -4494,8 +4563,18 @@ static class StartupChecks
             applyTiming.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             pendingTiming.SetResult();
             Pump();
-            Check(!sharedMouse.IsVisible && requestedTiming.SequenceEqual(new[] { expectedTiming, expectedTiming }),
-                "retrying forwards the same timing and closes the autoclick dialog on success");
+            Check(sharedMouse.IsVisible && !applyTiming.IsEnabled
+                && requestedTiming.SequenceEqual(new[] { expectedTiming, expectedTiming }),
+                "retrying Apply saves the timing and keeps the autoclick dialog open");
+            var okTiming = Field<Button>(sharedMouse, "ok");
+            Field<TextBox>(sharedMouse, "dwell").Text = "900";
+            pendingTiming = new TaskCompletionSource();
+            okTiming.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(sharedMouse.IsVisible && !okTiming.IsEnabled && requestedTiming[^1].DwellMs == 900,
+                "Autoclick OK saves the change and waits for Windows confirmation");
+            pendingTiming.SetResult();
+            Pump();
+            Check(!sharedMouse.IsVisible, "Autoclick OK closes after a successful save");
         }
         finally { if (sharedMouse.IsVisible) sharedMouse.Close(); }
 

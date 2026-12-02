@@ -14,11 +14,10 @@ static class SavedSuggestionPickerDesign
     {
         SoftKeyPopupDesign.ConfigureWindow(window);
         window.ShowInTaskbar = false;
-        var paddedBody = new Border
-        {
-            Width = 478, Padding = new Thickness(8, 5, 8, 7), Child = body
-        };
-        window.Content = SoftKeyPopupDesign.Frame(window.Title, paddedBody, window.Close, window.DragMove);
+        var ok = SoftKeyButtonDesign.Action("OK", true);
+        ok.Click += (_, _) => window.Close();
+        var sections = SoftKeyPopupDesign.Sections(478, body, SoftKeyButtonDesign.Row(ok), new Thickness(8, 5, 8, 7));
+        window.Content = SoftKeyPopupDesign.Frame(window.Title, sections, window.Close, window.DragMove);
     }
 
     public static ScrollViewer ScrollCards(Panel rows) => new()

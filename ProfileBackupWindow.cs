@@ -109,7 +109,7 @@ sealed class ProfileBackupWindow : Window
     readonly Button browseButton;
     readonly Button exportActionButton = SoftKeyButtonDesign.Action("Spara kopia…", primary: true);
     readonly Button restoreActionButton = SoftKeyButtonDesign.Action("Återställ valda", primary: true);
-    readonly Button closeButton = SoftKeyButtonDesign.Action("Stäng");
+    readonly Button closeButton = SoftKeyButtonDesign.Action("OK");
 
     ProfileBackup selected;
     ProfileRestoreProgressWindow activeCover;

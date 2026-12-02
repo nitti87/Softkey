@@ -146,7 +146,7 @@ partial class KeyboardWindow
     async void PickEmail(int index)
     {
         if (inputRecoveryPending || !ShowingEmailSuggestions || emailInsertion != null || focusedSuggestionField is not { Kind: DesktopInputKind.Email } target
-            || sugg[index].Content is not string { Length: > 0 } address) return;
+            || sugg[index].DataContext is not string address) return;
         if (lockedModifiers.Count > 0)
         {
             ShowStatusMessage("Lås upp aktiva tangenter för att välja en e-postadress");

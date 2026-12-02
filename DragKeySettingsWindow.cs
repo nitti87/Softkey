@@ -49,8 +49,9 @@ sealed class DragKeySettingsWindow : Window
         options.Children.Add(message);
 
         var cancel = SoftKeyButtonDesign.Action("Avbryt");
-        var apply = SoftKeyButtonDesign.Apply(primary: true);
-        cancel.IsCancel = apply.IsDefault = true;
+        var apply = SoftKeyButtonDesign.Apply();
+        var ok = SoftKeyButtonDesign.Action("OK", true);
+        cancel.IsCancel = ok.IsDefault = true;
         cancel.Click += (_, _) => Close();
         bool saving = false, closed = false, signInPending = false;
         Closing += (_, e) => { if (saving && Owner?.IsVisible == true) e.Cancel = true; };
@@ -66,14 +67,22 @@ sealed class DragKeySettingsWindow : Window
         bool HasChanges() => signInPending || ReadChoices() != StoredChoices();
         void RefreshApplyButton() => SoftKeyButtonDesign.SetApplyState(apply, HasChanges(), saving);
 
-        apply.Click += async (_, _) =>
+        apply.Click += async (_, _) => await SaveAsync(false);
+        ok.Click += async (_, _) => await SaveAsync(true);
+
+        async Task SaveAsync(bool closeAfterSave)
         {
-            if (saving || !HasChanges()) return;
+            if (saving) return;
+            if (!HasChanges())
+            {
+                if (closeAfterSave) Close();
+                return;
+            }
             var choices = ReadChoices();
             var previous = StoredChoices();
             saving = true;
             message.Visibility = Visibility.Collapsed;
-            cancel.IsEnabled = options.IsEnabled = false;
+            cancel.IsEnabled = ok.IsEnabled = options.IsEnabled = false;
             RefreshApplyButton();
             bool saved = false;
             try
@@ -89,19 +98,19 @@ sealed class DragKeySettingsWindow : Window
                 signInPending = !saved && (signInPending || StoredChoices() != previous);
                 if (!closed)
                 {
-                    cancel.IsEnabled = options.IsEnabled = true;
+                    cancel.IsEnabled = ok.IsEnabled = options.IsEnabled = true;
                     RefreshApplyButton();
                 }
             }
             if (closed) return;
-            if (saved) Close();
-            else message.Visibility = Visibility.Visible;
-        };
+            if (!saved) message.Visibility = Visibility.Visible;
+            else if (closeAfterSave) Close();
+        }
 
         var scroll = new ScrollViewer { Content = options, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, scroll, SoftKeyButtonDesign.Row(cancel, apply));
+        var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, scroll, SoftKeyButtonDesign.Row(cancel, apply, ok));
         Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!saving) DragMove(); });
-        SoftKeySettingsDesign.FitDialog(this, panel, scroll, 132, cancel, apply);
+        SoftKeySettingsDesign.FitDialog(this, panel, scroll, 132, cancel, apply, ok);
     }
 
     static RadioButton SizeOption(string label, bool small)
