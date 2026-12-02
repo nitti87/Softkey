@@ -156,10 +156,10 @@ partial class KeyboardWindow
         string password,
         ProfileRestoreProgressWindow cover)
     {
-        // Kontrollera eventuellt lösenord först innan några inställningar ändras.
-        PlainSavedTextItem[] decryptedSecrets = null;
+        // Validate the password and protect all entries before applying any changes.
+        SavedTextEntry[] preparedSecrets = null;
         if (selectedParts.HasFlag(ProfileBackupParts.SavedTexts) && backup.EncryptedSavedTexts != null)
-            decryptedSecrets = backup.EncryptedSavedTexts.Decrypt(password);
+            preparedSecrets = await Task.Run(() => SavedTextStore.PrepareRestore(backup.EncryptedSavedTexts, password));
 
         var steps = new List<ProfileBackupParts>();
         if (selectedParts.HasFlag(ProfileBackupParts.Autoclick) && backup.Autoclick != null)
@@ -170,7 +170,7 @@ partial class KeyboardWindow
             steps.Add(ProfileBackupParts.StartupAndEdge);
         if (selectedParts.HasFlag(ProfileBackupParts.Words) && backup.Words != null)
             steps.Add(ProfileBackupParts.Words);
-        if (selectedParts.HasFlag(ProfileBackupParts.SavedTexts) && decryptedSecrets != null)
+        if (preparedSecrets != null)
             steps.Add(ProfileBackupParts.SavedTexts);
 
         if (steps.Count == 0)
@@ -263,18 +263,12 @@ partial class KeyboardWindow
 
                 case ProfileBackupParts.SavedTexts:
                     cover?.ReportStep(currentStep, steps.Count, part, completed,
-                        $"Läser in krypterade lösenord, e-post och telefonnummer ({decryptedSecrets.Length} poster)…");
+                        $"Sparar krypterade lösenord, e-post och telefonnummer ({preparedSecrets.Length} poster)…");
                     await PauseStepAsync();
-                    if (savedTextStore != null)
-                    {
-                        foreach (var item in decryptedSecrets)
-                        {
-                            if (!savedTextStore.Save(item.Id, item.Name, item.Kind, item.Value))
-                                throw new InvalidOperationException("Kunde inte spara alla krypterade poster lokalt.");
-                            restoredSecrets++;
-                        }
-                        RefreshWordFeedback();
-                    }
+                    if (savedTextStore == null || !await Task.Run(() => savedTextStore.Restore(preparedSecrets)))
+                        throw new InvalidOperationException("Kunde inte spara de krypterade posterna lokalt.");
+                    restoredSecrets = preparedSecrets.Length;
+                    RefreshWordFeedback();
                     break;
             }
             completed |= part;

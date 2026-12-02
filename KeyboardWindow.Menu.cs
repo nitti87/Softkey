@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using static SoftKeyPopupDesign;
 
@@ -378,7 +379,8 @@ partial class KeyboardWindow
                 && message.ToInt32() is WmLeftButtonDown or WmRightButtonDown or WmMiddleButtonDown)
             {
                 var mouse = Marshal.PtrToStructure<MouseHookData>(data);
-                if ((currentWord.Length > 0 || ShowingEmailSuggestions) && !Native.IsSoftKeyWindowAt(mouse.Point))
+                Point screen = new(mouse.Point.X, mouse.Point.Y);
+                if ((currentWord.Length > 0 || ShowingEmailSuggestions) && !IsClickInsideSoftKey(mouse.Point, screen))
                 {
                     currentWord = "";
                     Dispatcher.BeginInvoke(new Action(() =>
@@ -389,7 +391,6 @@ partial class KeyboardWindow
                 }
                 if (openMenu >= 0)
                 {
-                    Point screen = new(mouse.Point.X, mouse.Point.Y);
                     bool inPopup = IsPointInside(menuPanel, screen);
                     bool inHeader = Array.Exists(menuHeaders, header => IsPointInside(header, screen));
                     bool inWordAnchor = message.ToInt32() == WmLeftButtonDown && IsPointOnWordMenuAnchor(screen);
@@ -399,6 +400,16 @@ partial class KeyboardWindow
         }
         catch (Exception ex) { Trace.WriteLine($"Mouse callback failed: {ex.GetType().Name}"); }
         return CallNextHookEx(outsideClickHook, code, message, data);
+    }
+
+    bool IsClickInsideSoftKey(Native.POINT point, Point screen)
+    {
+        var target = Native.RootWindowAt(point);
+        if (Native.OwnsWindow(target)) return true;
+        // A hit on an empty part of the keyboard can resolve to the window behind it.
+        return IsPointInside(this, screen)
+            && PresentationSource.FromVisual(this) is HwndSource source
+            && !Native.IsWindowAbove(target, source.Handle);
     }
 
     bool IsPointerOnMenu(Native.POINT pointer)

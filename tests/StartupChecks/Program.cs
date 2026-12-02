@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -4089,6 +4090,37 @@ static class StartupChecks
             Check(wrongPasswordRejected && unlocked.Length == 1 && unlocked[0].Id == secretId
                 && unlocked[0].Value.SequenceEqual(secretBytes),
                 "AES-GCM encrypted saved texts reject wrong passwords and round-trip exact secret bytes");
+
+            var savedTexts = new SavedTextStore(storage);
+            var existingId = Guid.NewGuid();
+            Check(savedTexts.Save(existingId, "Befintlig", SavedTextKind.Password, secretBytes)
+                && savedTexts.Save(secretId, "Tidigare namn", SavedTextKind.Password, secretBytes),
+                "the restore test starts with both an unrelated entry and an entry to replace");
+            string savedPath = Path.Combine(directory.FullName, "saved-text.json");
+            byte[] originalFile = File.ReadAllBytes(savedPath);
+            var batch = Enumerable.Range(0, 249)
+                .Select(i => new PlainSavedTextItem(Guid.NewGuid(), $"Testkonto {i}", SavedTextKind.Password, secretBytes))
+                .Append(unlocked[0]).ToArray();
+            var payload = EncryptedSavedTextsPayload.Encrypt(batch, "stark-kod");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var prepared = SavedTextStore.PrepareRestore(payload, "stark-kod");
+            double preparationMs = watch.Elapsed.TotalMilliseconds;
+            Check(originalFile.SequenceEqual(File.ReadAllBytes(savedPath)),
+                "preparing all 250 entries leaves the live file byte-for-byte intact");
+            using (var heldFile = File.OpenRead(savedPath))
+                Check(!savedTexts.Restore(prepared), "a locked destination rejects the entire restored batch");
+            Check(originalFile.SequenceEqual(File.ReadAllBytes(savedPath))
+                && !Directory.EnumerateFiles(directory.FullName, "saved-text.json.*.tmp").Any(),
+                "a failed replacement keeps the old file and cleans up the temporary file");
+            watch.Restart();
+            bool restoredBatch = savedTexts.Restore(prepared);
+            watch.Stop();
+            var entries = savedTexts.Read();
+            Check(restoredBatch && entries.Length == 251
+                && entries.Any(entry => entry.Id == existingId && entry.Name == "Befintlig")
+                && entries.Single(entry => entry.Id == secretId).Name == unlocked[0].Name
+                && entries.All(entry => SavedTextStore.Open(entry).SequenceEqual(secretBytes)),
+                $"one replacement restores 250 entries and retains unrelated entries ({preparationMs:F0} ms preparation, {watch.Elapsed.TotalMilliseconds:F0} ms write)");
         }
         finally { directory.Delete(true); }
     }
@@ -4132,6 +4164,62 @@ static class StartupChecks
             keyboard.Height = keyboard.MinHeight;
             Pump();
             Check(Visible().SequenceEqual(compact) && Fits(), "shrinking the keyboard hides suggestions that no longer fit");
+
+            var handle = new WindowInteropHelper(keyboard).Handle;
+            Check(Native.GetWindowRect(handle, out var bounds)
+                && WindowPositioning.TryWorkArea(bounds, out var area)
+                && Native.MoveWithoutActivation(handle, area.Left + 20, area.Top + 20),
+                "the test keyboard can expose its actual hit targets");
+            Native.KeepOnTop(handle);
+            Pump();
+            var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
+            var a = keys.Single(pair => pair.Key.Label == "a").Value;
+            var s = keys.Single(pair => pair.Key.Label == "s").Value;
+            var aEdge = a.PointToScreen(new Point(a.ActualWidth, a.ActualHeight / 2));
+            var sEdge = s.PointToScreen(new Point(0, s.ActualHeight / 2));
+            var gap = new Native.POINT { X = (int)Math.Round((aEdge.X + sEdge.X) / 2), Y = (int)aEdge.Y };
+            var tracker = Field<DwellTracker>(keyboard, "dwellTracker");
+            var cfg = Field<Settings>(keyboard, "cfg");
+            cfg.AutoClick = true;
+            Check(Equals(DesktopDwellTargets.FindLocal(gap, null), (handle, Native.HtClient)),
+                "the point between two letter keys is an empty part of the keyboard");
+            Call(keyboard, "TrackDwell", gap, DwellTarget.SoftKeyRepeat, 100.0);
+            Check(tracker.Progress(500, cfg.DwellMs) == 0,
+                "the gap does not start an Autoclick dwell");
+            cfg.AutoClick = false;
+
+            var field = new DesktopWordField((IntPtr)1, (IntPtr)2, "text");
+            typeof(KeyboardWindow).GetField("focusedSuggestionField", Fields).SetValue(keyboard, field);
+            typeof(KeyboardWindow).GetField("wordField", Fields).SetValue(keyboard, field);
+            typeof(KeyboardWindow).GetField("readDesktopTypingTarget", Fields)
+                .SetValue(keyboard, (Func<(IntPtr, IntPtr)>)(() => (field.Active, field.Focus)));
+            Call(keyboard, "PollDesktopTyping", null, EventArgs.Empty);
+            Check(Field<TextBlock>(keyboard, "statusText").Text == "prov" && Visible().SequenceEqual(compact),
+                "an unavailable focus sample leaves the word and suggestions visible");
+
+            var status = Field<TextBlock>(keyboard, "statusText");
+            var margin = status.PointToScreen(new Point(status.ActualWidth - 2, status.ActualHeight / 2));
+            var hookDataType = typeof(KeyboardWindow).GetNestedType("MouseHookData", BindingFlags.NonPublic);
+            IntPtr click = Marshal.AllocHGlobal(Marshal.SizeOf(hookDataType));
+            try
+            {
+                void MouseDown(Native.POINT point)
+                {
+                    var data = Activator.CreateInstance(hookDataType);
+                    hookDataType.GetField("Point").SetValue(data, point);
+                    Marshal.StructureToPtr(data, click, false);
+                    Call(keyboard, "OutsideClickHook", 0, (IntPtr)0x0201, click);
+                    Pump();
+                }
+                MouseDown(gap);
+                MouseDown(new Native.POINT { X = (int)margin.X, Y = (int)margin.Y });
+                Check(status.Text == "prov" && Visible().SequenceEqual(compact),
+                    "clicking between letters or on the blank status area preserves the word and suggestions");
+                MouseDown(new Native.POINT { X = -32000, Y = -32000 });
+                Check(status.Text == "Redo" && Visible().Length == 0,
+                    "the outside-click handler still clears the word and suggestions for an external click");
+            }
+            finally { Marshal.FreeHGlobal(click); }
         }
         finally
         {

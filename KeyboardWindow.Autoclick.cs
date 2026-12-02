@@ -179,8 +179,15 @@ partial class KeyboardWindow
         var window = target == DwellTarget.External ? Native.RootWindowAt(point) : Native.WindowFromPoint(point);
         if (window == IntPtr.Zero) { dwellTracker.Reset(); return; }
         bool localControl = target is DwellTarget.SoftKeyControl or DwellTarget.SoftKeyRepeat;
-        object control = localControl ? DesktopDwellTargets.FindLocal(point, wordMenuAnchor)
+        var wordAnchor = CanSaveCurrentWord ? wordMenuAnchor : null;
+        object control = localControl ? DesktopDwellTargets.FindLocal(point, wordAnchor)
             : target == DwellTarget.External ? window : null;
+        if (control is ValueTuple<IntPtr, int> background && background.Item2 == Native.HtClient
+            && background.Item1 == new WindowInteropHelper(this).Handle)
+        {
+            dwellTracker.Reset();
+            return;
+        }
         bool repeat = CanRepeatDwell(target);
         if (!dwellTracker.Update(point.X, point.Y, target, now, cfg.DwellMs, cfg.JitterPx, repeat, control)) return;
 
@@ -188,7 +195,8 @@ partial class KeyboardWindow
         if (!TryReadDwellPointer(out var current)
             || (target == DwellTarget.External ? Native.RootWindowAt(current) != window : !Native.IsWindowAt(current, window))
             || GetDwellTarget(current) != target
-            || (localControl && !Equals(control, DesktopDwellTargets.FindLocal(current, wordMenuAnchor))))
+            || (target == DwellTarget.External && IsClickInsideSoftKey(current, new Point(current.X, current.Y)))
+            || (localControl && !Equals(control, DesktopDwellTargets.FindLocal(current, wordAnchor))))
         {
             dwellTracker.Reset();
             return;

@@ -22,6 +22,7 @@ sealed record SavedTextEntry(Guid Id, string Name, SavedTextKind Kind, byte[] En
 sealed class SavedTextStore(JsonFileStorage storage)
 {
     const string FileName = "saved-text.json";
+    readonly object writeLock = new();
 
     SavedTextEntry[] ReadAll() => storage.Load(FileName, Array.Empty<SavedTextEntry>(), useBackup: false)
         .Where(entry => entry is { Name.Length: > 0, Encrypted.Length: > 0 }
@@ -46,14 +47,46 @@ sealed class SavedTextStore(JsonFileStorage storage)
         if (!IsSpecificKind(kind)) return false;
         try
         {
-            byte[] encrypted = ProtectedData.Protect(value, Entropy(id, kind), DataProtectionScope.CurrentUser);
-            return storage.Save(FileName, ReadAll().Where(entry => entry.Id != id)
-                .Append(new SavedTextEntry(id, name, kind, encrypted)).ToArray(), keepBackup: false);
+            var replacement = Protect(id, name, kind, value);
+            lock (writeLock)
+                return storage.Save(FileName, ReadAll().Where(entry => entry.Id != id)
+                    .Append(replacement).ToArray(), keepBackup: false);
         }
         catch (CryptographicException) { return false; }
     }
 
-    public bool Remove(Guid id) => storage.Save(FileName, ReadAll().Where(entry => entry.Id != id).ToArray(), keepBackup: false);
+    public bool Remove(Guid id)
+    {
+        lock (writeLock)
+            return storage.Save(FileName, ReadAll().Where(entry => entry.Id != id).ToArray(), keepBackup: false);
+    }
+
+    public static SavedTextEntry[] PrepareRestore(EncryptedSavedTextsPayload backup, string password)
+    {
+        var items = backup.Decrypt(password);
+        try { return items.Select(item => Protect(item.Id, item.Name, item.Kind, item.Value)).ToArray(); }
+        catch (CryptographicException ex)
+        {
+            throw new InvalidOperationException("Kunde inte skydda de återställda posterna för ditt Windows-konto.", ex);
+        }
+        finally
+        {
+            foreach (var item in items) CryptographicOperations.ZeroMemory(item.Value);
+        }
+    }
+
+    public bool Restore(SavedTextEntry[] entries)
+    {
+        if (entries.Length == 0) return true;
+        var replacements = new Dictionary<Guid, SavedTextEntry>();
+        foreach (var entry in entries) replacements[entry.Id] = entry;
+        lock (writeLock)
+            return storage.Save(FileName, ReadAll().Where(entry => !replacements.ContainsKey(entry.Id))
+                .Concat(replacements.Values).ToArray(), keepBackup: false);
+    }
+
+    static SavedTextEntry Protect(Guid id, string name, SavedTextKind kind, byte[] value)
+        => new(id, name, kind, ProtectedData.Protect(value, Entropy(id, kind), DataProtectionScope.CurrentUser));
 
     public static byte[] Open(SavedTextEntry entry)
     {

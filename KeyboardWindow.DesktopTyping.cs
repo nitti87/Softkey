@@ -69,19 +69,22 @@ partial class KeyboardWindow
         if (desktopCapsHook == IntPtr.Zero) capsLockOn = Native.CapsLockOn;
         RefreshKeyboardLabels();
         if (checkingDisplayedWord || mainWindowActionsLocked) return;
-        var target = Native.InputTarget();
+        var target = readDesktopTypingTarget();
         if (completedPasswordField is { } completed && target != (completed.Active, completed.Focus))
             completedPasswordField = null;
         if (focusedSuggestionField is { } field && target != (field.Active, field.Focus)) SetFocusedSuggestionField(null);
         int version = focusVersion;
         var check = displayedWordFieldReader.BeginRead(target, includePassword: cfg.SpecificSuggestionsEnabled,
             includeEmailPrefix: cfg.SpecificSuggestionsEnabled);
+        if (check == null) return;
         checkingDisplayedWord = true;
         try
         {
-            var actual = check != null && await Task.WhenAny(check, Task.Delay(160)) == check ? await check : default;
+            // A delayed provider has not reported a focus change.
+            if (await Task.WhenAny(check, Task.Delay(160)) != check) return;
+            var actual = await check;
             if (!Dispatcher.HasShutdownStarted && IsVisible && !desktopSessionSuspended && !mainWindowActionsLocked
-                && focusVersion == version && Native.InputTarget() == target)
+                && focusVersion == version && readDesktopTypingTarget() == target)
                 SetFocusedSuggestionField(actual.Field, actual.EmailPrefix);
         }
         catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
