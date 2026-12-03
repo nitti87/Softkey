@@ -35,15 +35,20 @@ sealed class PhoneNumberWindow : Window
         "L 7.65,6.9 Q 8.1,6.5 7.9,5.9 L 7.1,3.2 Q 6.9,2.6 6.3,2.6 Z";
     readonly SavedPhoneNumber[] numbers;
     readonly Func<SavedPhoneNumber, Task<string>> insert;
+    readonly SavedSuggestionPickerChrome chrome;
     readonly TextBox search = new()
     {
         FontSize = 13, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-        Padding = new Thickness(2, 6, 8, 6), VerticalContentAlignment = VerticalAlignment.Center,
+        Padding = new Thickness(2, 6, 4, 6), VerticalContentAlignment = VerticalAlignment.Center,
         MaxLength = 512
     };
     readonly StackPanel rows = new();
     readonly ScrollViewer results;
-    readonly TextBlock status = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+    readonly TextBlock status = new()
+    {
+        FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText,
+        TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed
+    };
     bool inserting;
 
     public event Action InputAvailabilityChanged;
@@ -56,8 +61,13 @@ sealed class PhoneNumberWindow : Window
         Title = "Sparade telefonnummer";
         results = SavedSuggestionPickerDesign.ScrollCards(rows);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        var body = new StackPanel { Children = { SearchField(), results, status } };
-        SavedSuggestionPickerDesign.Configure(this, body);
+        var body = new StackPanel
+        {
+            Children = { SavedSuggestionPickerDesign.SearchField(search, "Sök på namn eller nummer"), results, status }
+        };
+        chrome = SavedSuggestionPickerDesign.Configure(this, body, PhoneIcon(16));
+        chrome.AttachList(results, rows);
+        chrome.SetBadgeCount(numbers.Length);
         search.TextChanged += (_, _) => RefreshResults();
         Loaded += (_, _) => search.Focus();
         PreviewKeyDown += (_, e) =>
@@ -71,48 +81,23 @@ sealed class PhoneNumberWindow : Window
 
     public bool FocusSearchInput() => CanType && (search.IsKeyboardFocusWithin || (Activate() && search.Focus()));
 
-    Border SearchField()
-    {
-        var icon = new Path
-        {
-            Data = Geometry.Parse("M 11,11 L 15,15 M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7"),
-            Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.5, Stretch = Stretch.Uniform,
-            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            Width = 15, Height = 15, Margin = new Thickness(9, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center
-        };
-        var placeholder = new TextBlock
-        {
-            Text = "Sök på namn eller nummer", Foreground = SoftKeyPopupDesign.ActionText, FontSize = 13,
-            IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 8, 0)
-        };
-        AutomationProperties.SetName(search, placeholder.Text);
-        DockPanel.SetDock(icon, Dock.Left);
-        var content = new DockPanel { Children = { icon, new Grid { Children = { search, placeholder } } } };
-        var field = new Border
-        {
-            Height = 35, Margin = new Thickness(7, 4, 7, 4), Background = SoftKeyPopupDesign.CardSurface,
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9),
-            BorderBrush = SoftKeyPopupDesign.ControlOutline, Child = content
-        };
-        search.GotKeyboardFocus += (_, _) => field.BorderBrush = SoftKeyPopupDesign.Accent;
-        search.LostKeyboardFocus += (_, _) => field.BorderBrush = SoftKeyPopupDesign.ControlOutline;
-        search.TextChanged += (_, _) => placeholder.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        return field;
-    }
-
     void RefreshResults()
     {
         rows.Children.Clear();
         SetStatus(null);
         foreach (var number in numbers.Where(number => number.Matches(search.Text)))
         {
-            var button = SavedSuggestionPickerDesign.Card(number.Name, PhoneIcon(16),
-                number.Name == number.Number ? null : number.Number);
+            var button = SavedSuggestionPickerDesign.Card(
+                number.Name,
+                PhoneIcon(18),
+                number.Name == number.Number ? null : number.Number,
+                tabularDetail: true);
             button.Click += async (_, _) => await Insert(number);
             rows.Children.Add(button);
         }
         results.ScrollToTop();
         results.Visibility = rows.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        chrome.SetResultCount(rows.Children.Count);
         if (rows.Children.Count == 0)
             SetStatus(numbers.Length == 0 ? "Inga sparade telefonnummer. Lägg till nummer under Ordlista → Specifika förslag."
                 : "Inga telefonnummer matchar sökningen.");
@@ -141,7 +126,7 @@ sealed class PhoneNumberWindow : Window
     void SetStatus(string message)
     {
         status.Text = message ?? "";
-        status.Margin = new Thickness(7, 7, 7, 2);
+        status.Margin = new Thickness(9, 8, 9, 4);
         status.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -149,7 +134,7 @@ sealed class PhoneNumberWindow : Window
     {
         Width = size, Height = size, Stretch = Stretch.Uniform, IsHitTestVisible = false,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.8,
+        Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.75,
         StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
         Data = Geometry.Parse(PhoneIconGeometry)
     };

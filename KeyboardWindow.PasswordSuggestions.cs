@@ -30,8 +30,11 @@ partial class KeyboardWindow
         var picker = new PasswordSuggestionWindow(id => FillPassword(id, previous, field))
             { Owner = this, Topmost = cfg.AlwaysOnTop };
         passwordPicker = picker;
+        picker.InputAvailabilityChanged += RefreshDialogKeys;
         picker.Closed += (_, _) =>
         {
+            picker.InputAvailabilityChanged -= RefreshDialogKeys;
+            ReleaseHeldModifiersCore(!desktopSessionSuspended);
             passwordPicker = null;
             SetMainWindowActionsAvailable(true);
             if (!desktopSessionSuspended)
@@ -63,6 +66,7 @@ partial class KeyboardWindow
         }
         catch
         {
+            picker.InputAvailabilityChanged -= RefreshDialogKeys;
             passwordPicker = null;
             SetMainWindowActionsAvailable(true);
             throw;

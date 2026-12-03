@@ -1312,18 +1312,51 @@ static class StartupChecks
 
     static void PhoneNumberDialog(string output)
     {
+        IEnumerable<T> VisualDescendants<T>(DependencyObject root) where T : DependencyObject
+        {
+            if (root is T match) yield return match;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+                foreach (var child in VisualDescendants<T>(VisualTreeHelper.GetChild(root, i))) yield return child;
+        }
+
         var mobile = new SavedPhoneNumber(new(Guid.NewGuid(), "Privat mobil", SavedTextKind.Phone, new byte[] { 1 }), "+46 70-123 45 67");
         var office = new SavedPhoneNumber(new(Guid.NewGuid(), "Jobb", SavedTextKind.Phone, new byte[] { 1 }), "08-555 10 10");
+        var extra = new[]
+        {
+            mobile, office,
+            new SavedPhoneNumber(new(Guid.NewGuid(), "Mamma", SavedTextKind.Phone, new byte[] { 1 }), "070-987 65 43"),
+            new SavedPhoneNumber(new(Guid.NewGuid(), "Vårdcentralen", SavedTextKind.Phone, new byte[] { 1 }), "08-123 45 00"),
+            new SavedPhoneNumber(new(Guid.NewGuid(), "Hemtjänst jour", SavedTextKind.Phone, new byte[] { 1 }), "070-555 12 34")
+        };
         SavedPhoneNumber selected = null;
-        var dialog = new PhoneNumberWindow([mobile, office], number => { selected = number; return Task.FromResult<string>(null); });
+        var dialog = new PhoneNumberWindow(extra, number => { selected = number; return Task.FromResult<string>(null); });
         try
         {
             ShowOffscreen(dialog);
             var search = Field<TextBox>(dialog, "search");
             var rows = Field<StackPanel>(dialog, "rows");
+            var chrome = Field<SavedSuggestionPickerChrome>(dialog, "chrome");
+            var rangeText = Field<TextBlock>(chrome, "rangeText");
+            var scrollUp = Field<Button>(chrome, "scrollUp");
+            var scrollDown = Field<Button>(chrome, "scrollDown");
+            var badgeText = Field<TextBlock>(chrome, "countText");
+            Check(badgeText.Text == "5 st" && Field<StackPanel>(chrome, "pager").IsVisible
+                && rangeText.Text == "Visar 1\u20134 av 5" && !scrollUp.IsEnabled && scrollDown.IsEnabled,
+                "telephone picker shows total badge and HeadMouse pagination controls when more than four entries exist");
             Render(dialog, Path.Combine(output, "phone-number-dialog.png"));
+            scrollDown.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(40);
+            Check(scrollUp.IsEnabled && rangeText.Text.EndsWith("av 5", StringComparison.Ordinal),
+                "the HeadMouse down button scrolls the telephone list and enables scrolling back up");
+
             search.Text = "MOBIL";
-            Check(rows.Children.OfType<Button>().Count() == 1, "telephone suggestions are searchable by name regardless of case");
+            var clearButton = VisualDescendants<Button>(dialog).Single(b => AutomationProperties.GetName(b) == "Rensa sökning");
+            Check(rows.Children.OfType<Button>().Count() == 1 && clearButton.IsVisible
+                && !Field<StackPanel>(chrome, "pager").IsVisible,
+                "telephone suggestions are searchable by name regardless of case, reveal the clear button and hide pagination when all matches fit");
+            clearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(search.Text.Length == 0 && rows.Children.OfType<Button>().Count() == 5 && !clearButton.IsVisible,
+                "clicking the search clear button resets the query and restores the full list");
             search.Text = "(08) 5551010";
             Check(System.Windows.Automation.AutomationProperties.GetName(rows.Children.OfType<Button>().Single()) == "Jobb, 08-555 10 10",
                 "search compares telephone digits independent of spaces and punctuation");
@@ -1335,6 +1368,50 @@ static class StartupChecks
             Check(selected == mobile && !dialog.IsVisible, "choosing a phone result returns the exact original number and closes the dialog");
         }
         finally { if (dialog.IsVisible) dialog.Close(); }
+
+        Guid? selectedPassword = null;
+        var passwordDialog = new PasswordSuggestionWindow(id => { selectedPassword = id; return Task.FromResult<string>(null); });
+        try
+        {
+            ShowOffscreen(passwordDialog);
+            Check(!passwordDialog.IsUnlocked && !passwordDialog.CanType
+                && Field<Border>(passwordDialog, "loadingCard").IsVisible
+                && !Field<StackPanel>(passwordDialog, "unlockedPanel").IsVisible,
+                "password picker shows a dedicated Windows Hello loading card before unlock");
+            Render(passwordDialog, Path.Combine(output, "password-dialog-loading.png"));
+
+            var entries = new (Guid Id, string Name)[]
+            {
+                (Guid.NewGuid(), "BankID / Handelsbanken"),
+                (Guid.NewGuid(), "Google-konto"),
+                (Guid.NewGuid(), "Microsoft-konto"),
+                (Guid.NewGuid(), "Vårdguiden 1177"),
+                (Guid.NewGuid(), "PostNord"),
+                (Guid.NewGuid(), "Skatteverket")
+            };
+            passwordDialog.ShowEntries(entries);
+            Pump(40);
+            var pwSearch = Field<TextBox>(passwordDialog, "search");
+            var pwRows = Field<StackPanel>(passwordDialog, "rows");
+            var pwChrome = Field<SavedSuggestionPickerChrome>(passwordDialog, "chrome");
+            Check(passwordDialog.IsUnlocked && passwordDialog.CanType
+                && Field<TextBlock>(pwChrome, "countText").Text == "6 st"
+                && Field<StackPanel>(pwChrome, "pager").IsVisible
+                && Field<TextBlock>(pwChrome, "rangeText").Text == "Visar 1\u20134 av 6"
+                && pwRows.Children.OfType<Button>().Select(AutomationProperties.GetName).First() == "BankID / Handelsbanken"
+                && VisualDescendants<Button>(passwordDialog).Any(b => b.Content as string == "Stäng"),
+                "unlocked password picker shows count badge, HeadMouse pagination, accessible entry names and neutral Stäng footer button");
+            Render(passwordDialog, Path.Combine(output, "password-dialog-unlocked.png"));
+
+            pwSearch.Text = "google";
+            var filtered = pwRows.Children.OfType<Button>().ToArray();
+            Check(filtered.Length == 1 && AutomationProperties.GetName(filtered[0]) == "Google-konto",
+                "password picker filters saved password names case-insensitively");
+            filtered[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(selectedPassword == entries[1].Id && !passwordDialog.IsVisible,
+                "choosing a filtered password entry returns its id and closes the dialog");
+        }
+        finally { if (passwordDialog.IsVisible) passwordDialog.Close(); }
     }
 
     static void SecureAttentionLogic()
@@ -3904,8 +3981,8 @@ static class StartupChecks
                     && PickerElements<TextBlock>(picker).All(text => !text.Text.Contains(PasswordFixture)),
                     "verification unlocks the picker with only the saved password names");
                 Render(picker, Path.Combine(output, "desktop-password-picker.png"));
-                Check(picker.ActualWidth <= 500 && picker.ActualHeight <= 245
-                    && Gmail(picker).ActualWidth >= picker.ActualWidth - 55 && Gmail(picker).ActualHeight >= 46,
+                Check(picker.ActualWidth <= 500 && picker.ActualHeight <= 460
+                    && Gmail(picker).ActualWidth >= picker.ActualWidth - 55 && Gmail(picker).ActualHeight >= 52,
                     "the password cards keep a full-width dwell target for each name");
 
                 var differentField = FocusOrdinary();

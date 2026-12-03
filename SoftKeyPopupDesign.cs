@@ -145,11 +145,12 @@ static class SoftKeyPopupDesign
         }
     }
 
-    public static Border Frame(string title, UIElement body, Action close, Action beginDrag)
+    public static Border Frame(string title, UIElement body, Action close, Action beginDrag,
+        UIElement titleIcon = null, UIElement titleBadge = null)
     {
         var titleBar = new DockPanel
         {
-            Height = 40, Background = TitleBarSurface, Margin = new Thickness(7, 1, 7, 0)
+            Height = 40, Background = TitleBarSurface, Margin = new Thickness(7, 1, 7, 0), LastChildFill = false
         };
         if (close != null)
         {
@@ -157,11 +158,37 @@ static class SoftKeyPopupDesign
             DockPanel.SetDock(closeButton, Dock.Right);
             titleBar.Children.Add(closeButton);
         }
-        titleBar.Children.Add(new TextBlock
+        if (titleIcon != null)
+        {
+            if (titleIcon is FrameworkElement iconElement)
+            {
+                iconElement.VerticalAlignment = VerticalAlignment.Center;
+                iconElement.Margin = new Thickness(9, 0, 0, 0);
+                iconElement.IsHitTestVisible = false;
+            }
+            DockPanel.SetDock(titleIcon, Dock.Left);
+            titleBar.Children.Add(titleIcon);
+        }
+        var titleLabel = new TextBlock
         {
             Text = title, FontSize = TitleFontSize, FontWeight = FontWeights.SemiBold, Foreground = PrimaryText,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 0)
-        });
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(titleIcon == null ? 9 : 8, 0, 0, 0),
+            IsHitTestVisible = false
+        };
+        DockPanel.SetDock(titleLabel, Dock.Left);
+        titleBar.Children.Add(titleLabel);
+        if (titleBadge != null)
+        {
+            if (titleBadge is FrameworkElement badgeElement)
+            {
+                badgeElement.VerticalAlignment = VerticalAlignment.Center;
+                badgeElement.Margin = new Thickness(8, 0, 0, 0);
+                badgeElement.IsHitTestVisible = false;
+            }
+            DockPanel.SetDock(titleBadge, Dock.Left);
+            titleBar.Children.Add(titleBadge);
+        }
         titleBar.MouseLeftButtonDown += (_, e) =>
         {
             if (e.OriginalSource is Button) return;
