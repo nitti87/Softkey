@@ -175,9 +175,9 @@ partial class KeyboardWindow : Window
             CaptureWindowPositions();
             if (!secureMode)
             {
+                WriteCurrentSettings();
                 lock (storageWriteLock)
                 {
-                    storage.Save("settings.json", cfg);
                     storage.Save(WordListFile, words);
                     wordsDirty = false;
                 }
@@ -199,8 +199,7 @@ partial class KeyboardWindow : Window
     {
         CaptureWindowPositions();
         if (secureMode) return false; // Sign-in settings are read-only; never open a user's data files.
-        bool saved;
-        lock (storageWriteLock) saved = storage.Save("settings.json", cfg);
+        bool saved = WriteCurrentSettings();
         ShowStatusMessage(saved ? null : "Kunde inte spara inställningarna");
         return saved;
     }

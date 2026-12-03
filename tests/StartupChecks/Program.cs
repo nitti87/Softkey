@@ -49,6 +49,7 @@ static class StartupChecks
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 DesktopRecoveryDialog();
                 DesktopHeightAfterRestart();
+                UndockPositionSaveOrder();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} desktop recovery checks passed.");
                 return 0;
@@ -160,6 +161,43 @@ static class StartupChecks
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
+    static void UndockPositionSaveOrder()
+    {
+        var folder = Directory.CreateTempSubdirectory("SoftKey-undock-");
+        var storage = new JsonFileStorage(folder.FullName);
+        var position = new WindowPosition(40, 40);
+        storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false,
+            DragKeyPlacement = DragKeyPlacement.Top, DragKeyPosition = position });
+        var keyboard = new KeyboardWindow(storage);
+        keyboard.EnablePreviewClose();
+        try
+        {
+            ShowOffscreen(keyboard);
+            var saveTimer = Field<DispatcherTimer>(keyboard, "positionSaveTimer");
+            lock (Field<object>(keyboard, "storageWriteLock"))
+            {
+                // Queue the old docked snapshot, then save the undock while the worker is blocked.
+                saveTimer.Start();
+                Pump(500);
+                Check(!saveTimer.IsEnabled, "the position save is queued while DragKey is docked");
+                Call(keyboard, "FloatDragKeyFromBackground", new Point(40, 40));
+                Check(storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Floating,
+                    "undocking saves the floating placement immediately");
+            }
+            Pump(500);
+            var saved = storage.Load("settings.json", new Settings());
+            var toolbar = Field<DragKeyWindow>(keyboard, "dragKeyWin");
+            var actual = WindowPositioning.Capture(new WindowInteropHelper(toolbar).Handle);
+            Check(saved.DragKeyPlacement == DragKeyPlacement.Floating && saved.DragKeyPosition == actual,
+                "the delayed save cannot restore the old docked state over the floating position");
+        }
+        finally
+        {
+            keyboard.CloseForDesktopTransition();
+            folder.Delete(recursive: true);
+        }
+    }
+
     static void DesktopHeightAfterRestart()
     {
         string folder = Path.Combine(Path.GetTempPath(), "SoftKey-height-" + Guid.NewGuid().ToString("N"));

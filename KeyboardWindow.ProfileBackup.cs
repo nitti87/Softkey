@@ -244,7 +244,7 @@ partial class KeyboardWindow
                     backup.Autoclick.ApplyTo(cfg);
                     ApplyAutoclickSettings();
                     RefreshDragKey();
-                    if (!storage.Save("settings.json", cfg))
+                    if (!WriteCurrentSettings())
                         throw new InvalidOperationException("Kunde inte spara autoklicksinställningarna.");
                     if (syncSignInTiming)
                     {
@@ -260,7 +260,7 @@ partial class KeyboardWindow
                         showWindowsHint: syncSignInLayout);
                     await PauseStepAsync();
                     ApplyRestoredKeyboardAndDragKeyLive(backup.Keyboard);
-                    if (!storage.Save("settings.json", cfg))
+                    if (!WriteCurrentSettings())
                         throw new InvalidOperationException("Kunde inte spara tangentbordsinställningarna.");
                     if (useInstalledLayout && BackupStartupServiceOverride == null)
                     {

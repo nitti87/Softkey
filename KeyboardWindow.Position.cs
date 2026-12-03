@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
@@ -9,6 +10,7 @@ partial class KeyboardWindow
     readonly DispatcherTimer positionSaveTimer = new(DispatcherPriority.Background)
         { Interval = TimeSpan.FromMilliseconds(400) };
     bool positionTrackingReady, nativeWindowMove;
+    long settingsSaveVersion;
 
     void InitializePositionTracking()
     {
@@ -26,11 +28,20 @@ partial class KeyboardWindow
             CaptureWindowPositions();
             if (secureMode || storage == null) return;
             var snapshot = cfg.Clone();
-            _ = Task.Run(() =>
-            {
-                lock (storageWriteLock) storage.Save("settings.json", snapshot);
-            });
+            long version = Interlocked.Increment(ref settingsSaveVersion);
+            _ = Task.Run(() => WriteSettings(snapshot, version));
         };
+    }
+
+    bool WriteCurrentSettings() => WriteSettings(cfg, Interlocked.Increment(ref settingsSaveVersion));
+
+    bool WriteSettings(Settings snapshot, long version)
+    {
+        lock (storageWriteLock)
+        {
+            // A delayed position snapshot must not overwrite a newer save, such as an undock.
+            return version == Volatile.Read(ref settingsSaveVersion) && storage.Save("settings.json", snapshot);
+        }
     }
 
     void RestoreKeyboardPosition()
