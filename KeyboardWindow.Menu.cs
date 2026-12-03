@@ -6,8 +6,10 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using static SoftKeyPopupDesign;
 
 // Menu bar, dropdown actions, and outside-click dismissal for KeyboardWindow.
@@ -16,15 +18,129 @@ partial class KeyboardWindow
     const int WordMenuIndex = 4;
     const int KeyboardMenuIndex = 1;
 
+    internal static readonly DependencyProperty MenuIconDataProperty = DependencyProperty.RegisterAttached(
+        "MenuIconData", typeof(Geometry), typeof(KeyboardWindow), new PropertyMetadata(null));
+    internal static readonly DependencyProperty MenuDestructiveProperty = DependencyProperty.RegisterAttached(
+        "MenuDestructive", typeof(bool), typeof(KeyboardWindow), new PropertyMetadata(false));
+
+    static readonly Geometry UpdateMenuIcon = FrozenGeometry(
+        "M 13.2,5.6 A 5.8,5.8 0 0 0 3.0,6.8 M 3.0,3.2 V 6.8 H 6.6 " +
+        "M 2.8,10.4 A 5.8,5.8 0 0 0 13.0,9.2 M 13.0,12.8 V 9.2 H 9.4");
+    static readonly Geometry StartupMenuIcon = FrozenGeometry(
+        "M 2,3.5 Q 2,2 3.5,2 H 12.5 Q 14,2 14,3.5 V 12.5 Q 14,14 12.5,14 H 3.5 Q 2,14 2,12.5 Z " +
+        "M 2,5.5 H 14 M 6.8,7.6 L 10.6,9.8 L 6.8,12.0 Z");
+    static readonly Geometry BackupMenuIcon = FrozenGeometry(
+        "M 8,1.6 L 13.6,3.8 V 8.0 C 13.6,11.4 11.2,13.6 8,14.8 C 4.8,13.6 2.4,11.4 2.4,8.0 V 3.8 Z " +
+        "M 5.8,8.2 L 7.4,9.8 L 10.4,6.6");
+    static readonly Geometry ExitMenuIcon = FrozenGeometry(
+        "M 5.1,4.1 A 5.6,5.6 0 1 0 10.9,4.1 M 8,2 V 7.5");
+    static readonly Geometry KeyboardSettingsMenuIcon = FrozenGeometry(
+        "M 1.8,4.2 Q 1.8,3 3,3 H 13 Q 14.2,3 14.2,4.2 V 11.8 Q 14.2,13 13,13 H 3 Q 1.8,13 1.8,11.8 Z " +
+        "M 4.2,6.0 H 5.4 M 7.4,6.0 H 8.6 M 10.6,6.0 H 11.8 " +
+        "M 4.2,8.4 H 5.4 M 7.4,8.4 H 8.6 M 10.6,8.4 H 11.8 M 5.2,10.7 H 10.8");
+    static readonly Geometry WordListMenuIcon = FrozenGeometry(
+        "M 2.8,4.2 H 3.2 M 2.8,8.0 H 3.2 M 2.8,11.8 H 3.2 " +
+        "M 5.8,4.2 H 13.5 M 5.8,8.0 H 12.0 M 5.8,11.8 H 13.5");
+    static readonly Geometry PinMenuIcon = FrozenGeometry(
+        "M 9.6,2.2 L 13.8,6.4 L 11.6,7.4 L 8.6,10.4 L 9.0,12.2 L 6.0,9.2 L 2.2,13.0 " +
+        "M 6.0,9.2 L 3.8,7.0 L 5.6,7.4 L 8.6,4.4 Z");
+    static readonly Geometry AutoclickMenuIcon = FrozenGeometry(
+        "M 9.2,4.8 A 4.0,4.0 0 1 0 4.8,9.2 M 6.6,6.6 L 14.0,9.8 L 10.7,11.0 L 9.5,14.2 Z");
+    static readonly Geometry DragKeyMenuIcon = FrozenGeometry(
+        "M 2.2,6.8 Q 2.2,5.6 3.4,5.6 H 11.2 Q 12.4,5.6 12.4,6.8 V 12.6 Q 12.4,13.8 11.2,13.8 H 3.4 Q 2.2,13.8 2.2,12.6 Z " +
+        "M 7.2,2.2 H 13.4 Q 14.4,2.2 14.4,3.2 V 5.8 Q 14.4,6.8 13.4,6.8 H 7.2 Q 6.2,6.8 6.2,5.8 V 3.2 Q 6.2,2.2 7.2,2.2 Z");
+    static readonly Geometry SaveWordMenuIcon = FrozenGeometry(
+        "M 2.2,4.5 H 10.2 M 2.2,8.5 H 8.2 M 2.2,12.5 H 8.2 M 11.8,8.8 V 13.6 M 9.4,11.2 H 14.2");
+
     static readonly Brush MenuStroke = SoftKeyKeyDesign.Outline;
-    static readonly Brush MenuPanelStroke = new SolidColorBrush(Color.FromRgb(0xD2, 0xCF, 0xC6));
     static readonly Brush MenuSeparatorBrush = new SolidColorBrush(Color.FromRgb(0xE6, 0xE3, 0xDC));
     static readonly Brush MenuHeaderHover = SoftKeyKeyDesign.HeaderHover;
     static readonly Brush ActiveMenu = SoftKeyKeyDesign.KeyHeld;
     static readonly Brush ActiveMenuBorder = SoftKeyKeyDesign.SlateOutline;
     static readonly Brush ActiveMenuText = SoftKeyKeyDesign.SlateAccentText;
-    static readonly ControlTemplate MenuHeaderTemplate = KeyButtonTemplate(cornerRadius: 4);
-    static readonly ControlTemplate MenuActionTemplate = KeyButtonTemplate(HorizontalAlignment.Stretch, cornerRadius: 4);
+    static readonly ControlTemplate MenuHeaderTemplate = KeyButtonTemplate(cornerRadius: 7);
+    static readonly ControlTemplate MenuActionTemplate = CreateMenuActionTemplate();
+
+    static Geometry FrozenGeometry(string data)
+    {
+        var geometry = Geometry.Parse(data);
+        geometry.Freeze();
+        return geometry;
+    }
+
+    static ControlTemplate CreateMenuActionTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button));
+        Binding TemplateBinding(string path) => new(path)
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        };
+
+        var container = new FrameworkElementFactory(typeof(Grid));
+        var root = new FrameworkElementFactory(typeof(System.Windows.Controls.Border), "Root");
+        root.SetValue(System.Windows.Controls.Border.CornerRadiusProperty, new CornerRadius(7));
+        root.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+        root.SetBinding(System.Windows.Controls.Border.BackgroundProperty, TemplateBinding("Background"));
+        container.AppendChild(root);
+
+        var accentBar = new FrameworkElementFactory(typeof(System.Windows.Controls.Border), "AccentBar");
+        accentBar.SetValue(FrameworkElement.WidthProperty, 3.0);
+        accentBar.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+        accentBar.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 5, 0, 5));
+        accentBar.SetValue(System.Windows.Controls.Border.CornerRadiusProperty, new CornerRadius(1.5));
+        accentBar.SetValue(System.Windows.Controls.Border.BackgroundProperty, SoftKeyPopupDesign.Accent);
+        accentBar.SetValue(UIElement.OpacityProperty, 0.0);
+        accentBar.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        container.AppendChild(accentBar);
+
+        var contentFrame = new FrameworkElementFactory(typeof(System.Windows.Controls.Border));
+        contentFrame.SetBinding(System.Windows.Controls.Border.PaddingProperty, TemplateBinding("Padding"));
+        var row = new FrameworkElementFactory(typeof(DockPanel));
+
+        var iconPath = new FrameworkElementFactory(typeof(Path), "IconPath");
+        iconPath.SetValue(DockPanel.DockProperty, Dock.Left);
+        iconPath.SetValue(FrameworkElement.WidthProperty, 16.0);
+        iconPath.SetValue(FrameworkElement.HeightProperty, 16.0);
+        iconPath.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        iconPath.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 10, 0));
+        iconPath.SetValue(Shape.StretchProperty, Stretch.Uniform);
+        iconPath.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.ActionText);
+        iconPath.SetValue(Shape.StrokeThicknessProperty, 1.55);
+        iconPath.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
+        iconPath.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
+        iconPath.SetValue(Shape.StrokeLineJoinProperty, PenLineJoin.Round);
+        iconPath.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        iconPath.SetBinding(Path.DataProperty, new Binding
+        {
+            Path = new PropertyPath(MenuIconDataProperty),
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        });
+        row.AppendChild(iconPath);
+
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
+        content.SetBinding(ContentPresenter.ContentProperty, TemplateBinding("Content"));
+        row.AppendChild(content);
+
+        contentFrame.AppendChild(row);
+        container.AppendChild(contentFrame);
+        template.VisualTree = container;
+
+        var noIcon = new Trigger { Property = MenuIconDataProperty, Value = null };
+        noIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed, "IconPath"));
+        template.Triggers.Add(noIcon);
+
+        var destructive = new Trigger { Property = MenuDestructiveProperty, Value = true };
+        destructive.Setters.Add(new Setter(Shape.StrokeProperty, SoftKeyPopupDesign.ErrorText, "IconPath"));
+        destructive.Setters.Add(new Setter(System.Windows.Controls.Border.BackgroundProperty, SoftKeyPopupDesign.ErrorText, "AccentBar"));
+        template.Triggers.Add(destructive);
+
+        var hovered = new MultiTrigger { Conditions = { new(IsMouseOverProperty, true), new(IsEnabledProperty, true) } };
+        hovered.Setters.Add(new Setter(UIElement.OpacityProperty, 1.0, "AccentBar"));
+        template.Triggers.Add(hovered);
+        return template;
+    }
 
     readonly Button[] menuHeaders = new Button[4];
     readonly List<Control> menuTextControls = new();
@@ -60,7 +176,7 @@ partial class KeyboardWindow
             header.Children.Add(new TextBlock
             {
                 Text = "Arkiv", VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 3, 8, 3)
+                Margin = new Thickness(9, 3, 9, 3)
             });
             header.Children.Add(updateIndicator);
             menuHeaders[0].Padding = new Thickness(0);
@@ -79,11 +195,12 @@ partial class KeyboardWindow
         menuPanel = new Border
         {
             Background = MenuSurface,
-            BorderBrush = MenuPanelStroke,
+            BorderBrush = CardBorder,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(4),
-            MinWidth = 176,
+            CornerRadius = new CornerRadius(11),
+            Padding = new Thickness(6),
+            Margin = new Thickness(12, 5, 12, 16),
+            MinWidth = 224,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             Visibility = Visibility.Collapsed,
@@ -91,8 +208,8 @@ partial class KeyboardWindow
             UseLayoutRounding = true,
             Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
-                Color = Colors.Black, Opacity = 0.12, BlurRadius = 3,
-                ShadowDepth = 1, Direction = 315
+                Color = ((SolidColorBrush)PrimaryText).Color, Opacity = 0.16, BlurRadius = 16,
+                ShadowDepth = 4, Direction = 270
             }
         };
         menuPopup = new Popup
@@ -108,9 +225,9 @@ partial class KeyboardWindow
 
     static Border CreateUpdateDot() => new()
     {
-        Width = 5, Height = 5, CornerRadius = new CornerRadius(2.5),
-        Background = SoftKeyKeyDesign.SlateAccent, Opacity = 0.88,
-        Margin = new Thickness(0, 3, 2, 0),
+        Width = 6, Height = 6, CornerRadius = new CornerRadius(3),
+        Background = SoftKeyKeyDesign.SlateAccent, Opacity = 0.92,
+        Margin = new Thickness(0, 2, 2, 0),
         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
         IsHitTestVisible = false, SnapsToDevicePixels = true
     };
@@ -118,7 +235,7 @@ partial class KeyboardWindow
     static Border CreateNewMenuBadge() => new()
     {
         Background = ActionSurface, CornerRadius = new CornerRadius(6),
-        Padding = new Thickness(7, 1, 7, 2), Margin = new Thickness(12, 0, 0, 0),
+        Padding = new Thickness(7, 1, 7, 2), Margin = new Thickness(14, 0, 0, 0),
         VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
         Child = new TextBlock
         {
@@ -147,10 +264,11 @@ partial class KeyboardWindow
         {
             if (menuHeaders[i] == null) continue;
             bool active = i == openMenu;
-            menuHeaders[i].Background = active ? ActiveMenu : SoftKeyKeyDesign.WindowSurface;
+            SoftKeyHoverTransition.Apply(menuHeaders[i], BackgroundProperty, active ? ActiveMenu : SoftKeyKeyDesign.WindowSurface, animate: false);
             menuHeaders[i].Foreground = !menuLayer.IsEnabled ? SystemColors.GrayTextBrush
                 : active ? ActiveMenuText : SoftKeyKeyDesign.PrimaryText;
-            menuHeaders[i].BorderBrush = active ? ActiveMenuBorder : Brushes.Transparent;
+            SoftKeyHoverTransition.Apply(menuHeaders[i], BorderBrushProperty, active ? ActiveMenuBorder : Brushes.Transparent, animate: false);
+            menuHeaders[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
         RefreshUpdateIndicator();
     }
@@ -161,8 +279,8 @@ partial class KeyboardWindow
         {
             Content = label, Foreground = SoftKeyKeyDesign.PrimaryText,
             Background = SoftKeyKeyDesign.WindowSurface, BorderBrush = Brushes.Transparent,
-            BorderThickness = new Thickness(1), Padding = new Thickness(8, 3, 8, 3),
-            Margin = new Thickness(0), FontSize = 13,
+            BorderThickness = new Thickness(1), Padding = new Thickness(9, 3, 9, 3),
+            Margin = new Thickness(0, 1, 3, 1), FontSize = 13,
             FontWeight = FontWeights.Normal, Focusable = false, Template = MenuHeaderTemplate
         };
         button.Click += (_, _) => ToggleMenu(index);
@@ -173,12 +291,20 @@ partial class KeyboardWindow
             else if (openMenu == index) RefreshTopBar();
             else
             {
-                button.Background = KeyboardHeaderHidden ? KeyHover : MenuHeaderHover;
+                SoftKeyHoverTransition.Apply(button, BackgroundProperty, KeyboardHeaderHidden ? KeyHover : MenuHeaderHover);
                 button.Foreground = SoftKeyKeyDesign.PrimaryText;
-                button.BorderBrush = KeyboardHeaderHidden ? ActiveMenuBorder : MenuStroke;
+                SoftKeyHoverTransition.Apply(button, BorderBrushProperty, KeyboardHeaderHidden ? ActiveMenuBorder : MenuStroke);
             }
         };
-        button.MouseLeave += (_, _) => RefreshTopBar();
+        button.MouseLeave += (_, _) =>
+        {
+            if (openMenu == index) RefreshTopBar();
+            else
+            {
+                SoftKeyHoverTransition.Apply(button, BackgroundProperty, SoftKeyKeyDesign.WindowSurface);
+                SoftKeyHoverTransition.Apply(button, BorderBrushProperty, Brushes.Transparent);
+            }
+        };
         return button;
     }
 
@@ -259,7 +385,7 @@ partial class KeyboardWindow
         updateMenuAction = null;
         if (index == 0)
         {
-            updateMenuAction = MenuAction("Uppdatering…", OpenUpdateSettings);
+            updateMenuAction = MenuAction("Uppdatering…", OpenUpdateSettings, UpdateMenuIcon);
             updateMenuBadge = CreateNewMenuBadge();
             DockPanel.SetDock(updateMenuBadge, Dock.Right);
             updateMenuAction.Content = new DockPanel
@@ -268,19 +394,19 @@ partial class KeyboardWindow
             };
             RefreshUpdateIndicator();
             items.Children.Add(updateMenuAction);
-            items.Children.Add(MenuAction("Startup…", OpenStartupSettings));
-            items.Children.Add(MenuAction("Säkerhetskopia…", OpenProfileBackup));
+            items.Children.Add(MenuAction("Startup…", OpenStartupSettings, StartupMenuIcon));
+            items.Children.Add(MenuAction("Säkerhetskopia…", OpenProfileBackup, BackupMenuIcon));
             items.Children.Add(MenuSeparator());
-            items.Children.Add(MenuAction("Avsluta", Close));
+            items.Children.Add(MenuAction("Avsluta", Close, ExitMenuIcon, destructive: true));
         }
         else if (index == KeyboardMenuIndex)
         {
-            items.Children.Add(MenuAction("Inställningar…", OpenKeyboardSettings));
-            items.Children.Add(MenuAction("Ordlista…", OpenWordList));
+            items.Children.Add(MenuAction("Inställningar…", OpenKeyboardSettings, KeyboardSettingsMenuIcon));
+            items.Children.Add(MenuAction("Ordlista…", OpenWordList, WordListMenuIcon));
         }
         else if (index == 2)
         {
-            var alwaysOnTop = SoftKeyCheckBox.Menu("Alltid överst", menuFontSize);
+            var alwaysOnTop = SoftKeyCheckBox.Menu("Alltid överst", menuFontSize, PinMenuIcon);
             alwaysOnTop.IsChecked = cfg.AlwaysOnTop;
             alwaysOnTop.ToolTip = "Håll SoftKey framför vanliga programfönster.";
             menuTextControls.Add(alwaysOnTop);
@@ -291,18 +417,18 @@ partial class KeyboardWindow
         {
             string word = currentWord;
             string label = $"Spara ”{word}”";
-            var save = MenuAction(label, () => SaveWord(word));
+            var save = MenuAction(label, () => SaveWord(word), SaveWordMenuIcon);
             save.Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis };
             save.MaxWidth = 336;
             save.ToolTip = label;
-            System.Windows.Automation.AutomationProperties.SetName(save, label);
+            AutomationProperties.SetName(save, label);
             items.Children.Add(save);
         }
         else
         {
-            items.Children.Add(MenuAction("Autoklick…", OpenMouseSettings));
+            items.Children.Add(MenuAction("Autoklick…", OpenMouseSettings, AutoclickMenuIcon));
             items.Children.Add(MenuSeparator());
-            items.Children.Add(MenuAction(DragKeyWindow.DisplayName + "…", OpenDragKeySettings));
+            items.Children.Add(MenuAction(DragKeyWindow.DisplayName + "…", OpenDragKeySettings, DragKeyMenuIcon));
         }
         return items;
     }
@@ -310,32 +436,37 @@ partial class KeyboardWindow
     static Border MenuSeparator() => new()
     {
         Height = 1, Background = MenuSeparatorBrush,
-        Margin = new Thickness(8, 3, 8, 3), IsHitTestVisible = false
+        Margin = new Thickness(10, 4, 10, 4), IsHitTestVisible = false
     };
 
-    Button MenuAction(string label, Action action)
+    Button MenuAction(string label, Action action, Geometry iconData = null, bool destructive = false)
     {
         var button = new Button
         {
             Content = label, Template = MenuActionTemplate,
-            Background = MenuSurface, Foreground = Brushes.Black,
+            Background = MenuSurface, Foreground = destructive ? ErrorText : PrimaryText,
             BorderThickness = new Thickness(0),
             Padding = MenuRowPadding, Margin = MenuRowMargin,
             FontSize = menuFontSize, FontWeight = FontWeights.Normal,
             MinHeight = MenuRowHeight, Focusable = false
         };
+        if (iconData != null) button.SetValue(MenuIconDataProperty, iconData);
+        if (destructive) button.SetValue(MenuDestructiveProperty, true);
         menuTextControls.Add(button);
-        button.MouseEnter += (_, _) => SetMenuButtonState(button, button.IsPressed, true);
-        button.PreviewMouseLeftButtonDown += (_, _) => SetMenuButtonState(button, true, true);
-        button.PreviewMouseLeftButtonUp += (_, _) => SetMenuButtonState(button, false, button.IsMouseOver);
-        button.MouseLeave += (_, _) => SetMenuButtonState(button, false, false);
+        button.MouseEnter += (_, _) => SetMenuButtonState(button, button.IsPressed, true, destructive);
+        button.PreviewMouseLeftButtonDown += (_, _) => SetMenuButtonState(button, true, true, destructive);
+        button.PreviewMouseLeftButtonUp += (_, _) => SetMenuButtonState(button, false, button.IsMouseOver, destructive);
+        button.MouseLeave += (_, _) => SetMenuButtonState(button, false, false, destructive);
         button.Click += (_, _) => { CloseMenu(); action(); };
         return button;
     }
 
-    static void SetMenuButtonState(Button button, bool pressed, bool hovered)
+    static void SetMenuButtonState(Button button, bool pressed, bool hovered, bool destructive)
     {
-        button.Background = pressed ? MenuPressed : hovered ? MenuHover : MenuSurface;
+        Brush next = pressed ? (destructive ? ErrorBorder : ActionHover)
+            : hovered ? (destructive ? ErrorSurface : CardHoverSurface)
+            : MenuSurface;
+        SoftKeyHoverTransition.Apply(button, BackgroundProperty, next, animate: !pressed);
     }
 
     bool NeedsOutsideClickHook => !IsKeyboardActivitySuspended && IsSourceInitialized

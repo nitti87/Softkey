@@ -36,9 +36,9 @@ static class SoftKeyPopupDesign
     public static readonly Brush ErrorText = new SolidColorBrush(Color.FromRgb(0x9F, 0x30, 0x24));
     public static readonly Brush ErrorSurface = new SolidColorBrush(Color.FromRgb(0xFA, 0xEC, 0xE6));
     public static readonly Brush ErrorBorder = new SolidColorBrush(Color.FromRgb(0xD8, 0xA9, 0x9B));
-    public static readonly Thickness MenuRowPadding = new(8, 4, 8, 4);
+    public static readonly Thickness MenuRowPadding = new(10, 6, 12, 6);
     public static readonly Thickness MenuRowMargin = new(0, 1, 0, 1);
-    public const double MenuRowHeight = 32;
+    public const double MenuRowHeight = 36;
     public const double TitleFontSize = 12;
     public const double CardCornerRadius = 10;
     const double FrameCornerRadius = 11;

@@ -10,6 +10,8 @@ class SoftKeyCheckBox : CheckBox
     static readonly Brush ToggleOffTrack = Rgb(0xEC, 0xE9, 0xE1);
     static readonly Brush ToggleOffBorder = Rgb(0x94, 0x8F, 0x84);
     static readonly Brush ToggleOffThumb = Rgb(0x6E, 0x69, 0x5F);
+    public static readonly DependencyProperty MenuIconProperty = DependencyProperty.RegisterAttached(
+        "MenuIcon", typeof(Geometry), typeof(SoftKeyCheckBox), new PropertyMetadata(null));
     static readonly ControlTemplate MenuTemplate = CreateTemplate(menu: true);
     static readonly ControlTemplate OptionTemplate = CreateTemplate(menu: false);
     static readonly ControlTemplate SettingsRowTemplate = CreateTemplate(menu: false, settingsRow: true);
@@ -28,16 +30,21 @@ class SoftKeyCheckBox : CheckBox
         VerticalContentAlignment = VerticalAlignment.Center;
     }
 
-    public static SoftKeyCheckBox Menu(string title, double fontSize) => new()
+    public static SoftKeyCheckBox Menu(string title, double fontSize, Geometry icon = null)
     {
-        Content = new TextBlock { Text = title },
-        Template = MenuTemplate,
-        Padding = SoftKeyPopupDesign.MenuRowPadding,
-        Margin = SoftKeyPopupDesign.MenuRowMargin,
-        MinHeight = SoftKeyPopupDesign.MenuRowHeight,
-        FontSize = fontSize,
-        Focusable = false
-    };
+        var item = new SoftKeyCheckBox
+        {
+            Content = new TextBlock { Text = title },
+            Template = MenuTemplate,
+            Padding = SoftKeyPopupDesign.MenuRowPadding,
+            Margin = SoftKeyPopupDesign.MenuRowMargin,
+            MinHeight = SoftKeyPopupDesign.MenuRowHeight,
+            FontSize = fontSize,
+            Focusable = false
+        };
+        if (icon != null) item.SetValue(MenuIconProperty, icon);
+        return item;
+    }
 
     public static SoftKeyCheckBox Option(string title, string description) => new()
     {
@@ -80,6 +87,110 @@ class SoftKeyCheckBox : CheckBox
         return content;
     }
 
+    static ControlTemplate CreateMenuTemplate()
+    {
+        var template = new ControlTemplate(typeof(SoftKeyCheckBox));
+        Binding TemplateBinding(string property) => new(property)
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        };
+
+        var container = new FrameworkElementFactory(typeof(Grid));
+        var root = new FrameworkElementFactory(typeof(Border), "Root");
+        root.SetValue(SoftKeyHoverTransition.BackgroundProperty, SoftKeyPopupDesign.MenuSurface);
+        root.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+        root.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+        container.AppendChild(root);
+
+        var accentBar = new FrameworkElementFactory(typeof(Border), "AccentBar");
+        accentBar.SetValue(FrameworkElement.WidthProperty, 3.0);
+        accentBar.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+        accentBar.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 5, 0, 5));
+        accentBar.SetValue(Border.CornerRadiusProperty, new CornerRadius(1.5));
+        accentBar.SetValue(Border.BackgroundProperty, SoftKeyPopupDesign.Accent);
+        accentBar.SetValue(UIElement.OpacityProperty, 0.0);
+        accentBar.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        container.AppendChild(accentBar);
+
+        var contentFrame = new FrameworkElementFactory(typeof(Border));
+        contentFrame.SetBinding(Border.PaddingProperty, TemplateBinding("Padding"));
+        var row = new FrameworkElementFactory(typeof(DockPanel));
+
+        var iconPath = new FrameworkElementFactory(typeof(Path), "IconPath");
+        iconPath.SetValue(DockPanel.DockProperty, Dock.Left);
+        iconPath.SetValue(FrameworkElement.WidthProperty, 16.0);
+        iconPath.SetValue(FrameworkElement.HeightProperty, 16.0);
+        iconPath.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        iconPath.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 10, 0));
+        iconPath.SetValue(Shape.StretchProperty, Stretch.Uniform);
+        iconPath.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.ActionText);
+        iconPath.SetValue(Shape.StrokeThicknessProperty, 1.55);
+        iconPath.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
+        iconPath.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
+        iconPath.SetValue(Shape.StrokeLineJoinProperty, PenLineJoin.Round);
+        iconPath.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        iconPath.SetBinding(Path.DataProperty, new Binding { Path = new PropertyPath(MenuIconProperty), RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent) });
+        row.AppendChild(iconPath);
+
+        var box = new FrameworkElementFactory(typeof(Border), "Box");
+        box.SetValue(DockPanel.DockProperty, Dock.Right);
+        box.SetValue(FrameworkElement.WidthProperty, 36.0);
+        box.SetValue(FrameworkElement.HeightProperty, 20.0);
+        box.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        box.SetValue(FrameworkElement.MarginProperty, new Thickness(14, 0, 0, 0));
+        box.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+        box.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        box.SetValue(Border.BorderBrushProperty, ToggleOffBorder);
+        box.SetValue(Border.BackgroundProperty, ToggleOffTrack);
+
+        var mark = new FrameworkElementFactory(typeof(Ellipse), "Mark");
+        mark.SetValue(FrameworkElement.WidthProperty, 12.0);
+        mark.SetValue(FrameworkElement.HeightProperty, 12.0);
+        mark.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+        mark.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        mark.SetValue(FrameworkElement.MarginProperty, new Thickness(3, 0, 0, 0));
+        mark.SetValue(Shape.FillProperty, ToggleOffThumb);
+        box.AppendChild(mark);
+        row.AppendChild(box);
+
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetBinding(ContentPresenter.ContentProperty, TemplateBinding("Content"));
+        row.AppendChild(content);
+
+        contentFrame.AppendChild(row);
+        container.AppendChild(contentFrame);
+        template.VisualTree = container;
+
+        var noIcon = new Trigger { Property = MenuIconProperty, Value = null };
+        noIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed, "IconPath"));
+        template.Triggers.Add(noIcon);
+
+        var checkedSwitch = new Trigger { Property = IsCheckedProperty, Value = true };
+        checkedSwitch.Setters.Add(new Setter(FrameworkElement.WidthProperty, 14.0, "Mark"));
+        checkedSwitch.Setters.Add(new Setter(FrameworkElement.HeightProperty, 14.0, "Mark"));
+        checkedSwitch.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right, "Mark"));
+        checkedSwitch.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0, 0, 2, 0), "Mark"));
+        checkedSwitch.Setters.Add(new Setter(Shape.FillProperty, SoftKeyPopupDesign.OnAccentText, "Mark"));
+        checkedSwitch.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyPopupDesign.Accent, "Box"));
+        checkedSwitch.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyPopupDesign.Accent, "Box"));
+        template.Triggers.Add(checkedSwitch);
+
+        var switchHover = new MultiTrigger { Conditions = { new(IsMouseOverProperty, true), new(IsEnabledProperty, true) } };
+        switchHover.Setters.Add(new Setter(SoftKeyHoverTransition.BackgroundProperty, SoftKeyPopupDesign.CardHoverSurface, "Root"));
+        switchHover.Setters.Add(new Setter(UIElement.OpacityProperty, 1.0, "AccentBar"));
+        template.Triggers.Add(switchHover);
+
+        var switchPressed = new Trigger { Property = IsPressedProperty, Value = true };
+        switchPressed.Setters.Add(new Setter(SoftKeyHoverTransition.BackgroundProperty, SoftKeyPopupDesign.ActionHover, "Root"));
+        template.Triggers.Add(switchPressed);
+
+        var switchDisabled = new Trigger { Property = IsEnabledProperty, Value = false };
+        switchDisabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.5, "Root"));
+        template.Triggers.Add(switchDisabled);
+        return template;
+    }
+
     static ControlTemplate CreateTemplate(bool menu, bool settingsRow = false, bool radio = false)
     {
         var template = new ControlTemplate(radio ? typeof(RadioButton) : typeof(SoftKeyCheckBox));
@@ -88,14 +199,16 @@ class SoftKeyCheckBox : CheckBox
             RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
         };
 
+        if (menu) return CreateMenuTemplate();
+
         var root = new FrameworkElementFactory(typeof(Border));
         root.Name = "Root";
-        var rowBackground = menu ? Border.BackgroundProperty : SoftKeyHoverTransition.BackgroundProperty;
-        var rowBorder = menu ? Border.BorderBrushProperty : SoftKeyHoverTransition.BorderBrushProperty;
-        root.SetValue(rowBackground, menu ? SoftKeyPopupDesign.MenuSurface : SoftKeyPopupDesign.CardSurface);
-        root.SetValue(rowBorder, menu ? Brushes.Transparent : SoftKeyPopupDesign.CardBorder);
-        root.SetValue(Border.CornerRadiusProperty, new CornerRadius(menu ? 4 : SoftKeyPopupDesign.CardCornerRadius));
-        root.SetValue(Border.BorderThicknessProperty, new Thickness(menu ? 0 : 1));
+        var rowBackground = SoftKeyHoverTransition.BackgroundProperty;
+        var rowBorder = SoftKeyHoverTransition.BorderBrushProperty;
+        root.SetValue(rowBackground, SoftKeyPopupDesign.CardSurface);
+        root.SetValue(rowBorder, SoftKeyPopupDesign.CardBorder);
+        root.SetValue(Border.CornerRadiusProperty, new CornerRadius(SoftKeyPopupDesign.CardCornerRadius));
+        root.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         root.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
         root.SetBinding(Border.PaddingProperty, TemplateBinding("Padding"));
 
@@ -105,13 +218,13 @@ class SoftKeyCheckBox : CheckBox
         var box = new FrameworkElementFactory(typeof(Border));
         box.Name = "Box";
         box.SetValue(DockPanel.DockProperty, settingsRow ? Dock.Right : Dock.Left);
-        box.SetValue(FrameworkElement.WidthProperty, toggleSwitch ? 42.0 : radio ? 20.0 : menu ? 18.0 : 20.0);
-        box.SetValue(FrameworkElement.HeightProperty, toggleSwitch ? 22.0 : radio ? 20.0 : menu ? 18.0 : 20.0);
+        box.SetValue(FrameworkElement.WidthProperty, toggleSwitch ? 42.0 : 20.0);
+        box.SetValue(FrameworkElement.HeightProperty, toggleSwitch ? 22.0 : 20.0);
         box.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         box.SetValue(FrameworkElement.MarginProperty, settingsRow
             ? new Thickness(12, 0, 0, 0)
-            : new Thickness(0, 0, menu ? 8 : 10, 0));
-        box.SetValue(Border.CornerRadiusProperty, new CornerRadius(toggleSwitch ? 11 : radio ? 10 : menu ? 4 : 5));
+            : new Thickness(0, 0, 10, 0));
+        box.SetValue(Border.CornerRadiusProperty, new CornerRadius(toggleSwitch ? 11 : radio ? 10 : 5));
         box.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         box.SetValue(Border.BorderBrushProperty, settingsRow ? ToggleOffBorder : SoftKeyPopupDesign.ControlOutline);
         box.SetValue(Border.BackgroundProperty, toggleSwitch ? ToggleOffTrack : SoftKeyPopupDesign.CardSurface);
@@ -170,7 +283,7 @@ class SoftKeyCheckBox : CheckBox
         checkedState.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyPopupDesign.Accent, "Box"));
         if (radio)
             checkedState.Setters.Add(new Setter(rowBorder, SoftKeyPopupDesign.ActionBorder, "Root"));
-        else if (!menu && !settingsRow)
+        else if (!settingsRow)
         {
             checkedState.Setters.Add(new Setter(rowBackground, SoftKeyPopupDesign.FieldSelected, "Root"));
             checkedState.Setters.Add(new Setter(rowBorder, SoftKeyPopupDesign.ActionBorder, "Root"));
@@ -178,12 +291,12 @@ class SoftKeyCheckBox : CheckBox
         template.Triggers.Add(checkedState);
 
         var hovered = new MultiTrigger { Conditions = { new(IsMouseOverProperty, true), new(IsEnabledProperty, true) } };
-        hovered.Setters.Add(new Setter(rowBackground, menu ? SoftKeyPopupDesign.MenuHover : SoftKeyPopupDesign.CardHoverSurface, "Root"));
-        if (!menu) hovered.Setters.Add(new Setter(rowBorder, SoftKeyPopupDesign.CardHoverBorder, "Root"));
+        hovered.Setters.Add(new Setter(rowBackground, SoftKeyPopupDesign.CardHoverSurface, "Root"));
+        hovered.Setters.Add(new Setter(rowBorder, SoftKeyPopupDesign.CardHoverBorder, "Root"));
         template.Triggers.Add(hovered);
 
         var pressed = new Trigger { Property = IsPressedProperty, Value = true };
-        pressed.Setters.Add(new Setter(rowBackground, menu ? SoftKeyPopupDesign.MenuPressed : SoftKeyPopupDesign.ActionPressed, "Root"));
+        pressed.Setters.Add(new Setter(rowBackground, SoftKeyPopupDesign.ActionPressed, "Root"));
         template.Triggers.Add(pressed);
 
         var focused = new Trigger { Property = IsKeyboardFocusedProperty, Value = true };

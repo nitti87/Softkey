@@ -5136,6 +5136,34 @@ static class StartupChecks
                     "the existing Arkiv row gains the Ny badge and background polling continues");
                 Call(keyboard, "CloseMenu");
 
+                var renderedMenuNames = new[] { "menu-arkiv.png", "menu-tangentbord.png", "menu-visa.png", "menu-mus.png" };
+                for (int menuIndex = 0; menuIndex < renderedMenuNames.Length; menuIndex++)
+                {
+                    headers[menuIndex].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Pump(30);
+                    var openPopup = Field<System.Windows.Controls.Primitives.Popup>(keyboard, "menuPopup");
+                    var openPanel = Field<Border>(keyboard, "menuPanel");
+                    var activeHeader = headers[menuIndex];
+                    Check(openPopup.IsOpen && openPanel.IsVisible
+                        && activeHeader.FontWeight == FontWeights.SemiBold
+                        && activeHeader.Background == SoftKeyKeyDesign.KeyHeld,
+                        renderedMenuNames[menuIndex] + ": opening a top menu opens the rounded dropdown and highlights its header pill");
+                    foreach (var actionButton in Descendants<Button>(openPanel))
+                        Check(actionButton.GetValue(KeyboardWindow.MenuIconDataProperty) is Geometry,
+                            renderedMenuNames[menuIndex] + ": menu item '" + actionButton.Content + "' has a vector icon");
+                    if (menuIndex == 0)
+                        Check((bool)Descendants<Button>(openPanel).Last().GetValue(KeyboardWindow.MenuDestructiveProperty),
+                            "Arkiv marks Avsluta as destructive");
+                    if (menuIndex == 2)
+                    {
+                        var alwaysOnTopItem = Descendants<SoftKeyCheckBox>(openPanel).Single();
+                        Check(alwaysOnTopItem.GetValue(SoftKeyCheckBox.MenuIconProperty) is Geometry,
+                            "Visa -> Alltid överst carries its vector icon and toggle switch");
+                    }
+                    Render(openPanel, Path.Combine(output, renderedMenuNames[menuIndex]));
+                    Call(keyboard, "CloseMenu");
+                }
+
                 feed.Json = JsonForBuild(41);
                 RunScheduledCheck();
                 Check(!indicator.IsVisible && timer.Interval == TimeSpan.FromMinutes(2),
