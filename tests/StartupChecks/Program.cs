@@ -41,6 +41,7 @@ static class StartupChecks
             }
             if (args.Length == 1 && args[0] == "--desktop-recovery")
             {
+                DesktopContextName();
                 DesktopRecovery();
                 InterruptedUpdateRecovery();
                 CornerLaunchGesture();
@@ -157,6 +158,21 @@ static class StartupChecks
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
+    static void DesktopContextName()
+    {
+        var expected = new StringBuilder(256);
+        Check(ReadDesktopName(GetThreadDesktop(GetCurrentThreadId()), 2, expected, expected.Capacity * sizeof(char), out _)
+            && expected.Length > 0, "Windows reports the current thread's desktop name");
+        Check(DesktopContext.CurrentName == expected.ToString(),
+            "the optimized desktop lookup preserves the full name that the lock-screen broker checks");
+    }
+
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+    [DllImport("user32.dll", EntryPoint = "GetUserObjectInformationW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool ReadDesktopName(IntPtr desktop, int index, StringBuilder value, int bytes, out int needed);
+
     static void InterruptedUpdateRecovery()
     {
         var directory = Directory.CreateTempSubdirectory("SoftKey-interrupted-update-");
