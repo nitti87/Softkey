@@ -74,11 +74,11 @@ partial class KeyboardWindow
         // The dock can have just been attached during startup. Measure both header
         // states after layout so attaching it isn't counted as a change in height.
         UpdateLayout();
-        if (!TryGetFrameHeight(handle, out var before, out int frameHeight)) return false;
+        if (!Native.GetWindowRect(handle, out var before)) return false;
 
         CloseMenu();
         double scale = source.CompositionTarget.TransformToDevice.M22;
-        double previousRowsHeight = DesktopHeaderRowsHeight;
+        double previousHeaderHeight = DesktopTitleBarVisibleHeight + DesktopHeaderRowsHeight;
         double previousReduction = hiddenHeaderHeight;
         double previousMinimum = MinHeight;
         bool titleChanged = hide != wasHidden;
@@ -90,16 +90,10 @@ partial class KeyboardWindow
             if (titleChanged) SetTitleBarVisibility(!hide);
             ApplyDesktopMenuLayout(!hide);
             UpdateLayout();
-            if (!TryGetFrameHeight(handle, out _, out int newFrameHeight)
-                || (titleChanged && hide && newFrameHeight >= frameHeight))
-                return false;
-            int captionChange = newFrameHeight - frameHeight;
-            double captionReduction = titleChanged ? -captionChange / scale
-                : previousReduction - (wasAbove ? DesktopMenuRowHeight : 0);
-            hiddenHeaderHeight = hide ? captionReduction + (menuAbove ? DesktopMenuRowHeight : 0) : 0;
+            hiddenHeaderHeight = hide ? DesktopTitleBarTotalHeight + (menuAbove ? DesktopMenuRowHeight : 0) : 0;
             UpdateKeyboardMinimumSize();
 
-            int heightChange = captionChange + (int)Math.Round((DesktopHeaderRowsHeight - previousRowsHeight) * scale);
+            int heightChange = (int)Math.Round((DesktopTitleBarVisibleHeight + DesktopHeaderRowsHeight - previousHeaderHeight) * scale);
             var bounds = AdjustKeyboardHeight(before, heightChange);
             resized = Native.ResizeWithoutActivation(handle, bounds.Left, bounds.Top,
                 bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
@@ -126,9 +120,7 @@ partial class KeyboardWindow
 
     void SetTitleBarVisibility(bool visible)
     {
-        WindowStyle = visible ? WindowStyle.SingleBorderWindow : WindowStyle.None;
-        if (visible && Content is FrameworkElement surface)
-            surface.Margin = new Thickness(KeyboardInset, 0, KeyboardInset, 0);
+        if (desktopTitleBar != null) desktopTitleBar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     bool UpdateTitlelessFrame(IntPtr window)
@@ -138,20 +130,12 @@ partial class KeyboardWindow
         // The status row needs less visual padding than the native resize target below it.
         compactBottomInsetPixels = Math.Min(compactFrame.Bottom,
             (int)Math.Round(CompactBottomInset * scale, MidpointRounding.AwayFromZero));
-        if (Content is FrameworkElement surface)
+        FrameworkElement surface = secureMode ? Content as FrameworkElement : desktopBodyRoot;
+        if (surface != null)
         {
             surface.Margin = new Thickness(KeyboardInset - compactFrame.Left / scale, 0,
                 KeyboardInset + compactFrame.Right / scale, compactBottomInsetPixels / scale);
         }
-        return true;
-    }
-
-    bool TryGetFrameHeight(IntPtr handle, out Native.RECT bounds, out int height)
-    {
-        height = 0;
-        if (!Native.GetWindowRect(handle, out bounds) || !Native.GetClientRect(handle, out var client)) return false;
-        height = bounds.Bottom - bounds.Top - (client.Bottom - client.Top);
-        if (WindowStyle == WindowStyle.None) height += compactBottomInsetPixels;
         return true;
     }
 

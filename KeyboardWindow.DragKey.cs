@@ -374,6 +374,7 @@ partial class KeyboardWindow
             if (hit == 2) return DwellTarget.MoveKeyboard;
         }
         return IsPointerOnMenu(point) || IsPointInside(mouseWin, new Point(point.X, point.Y))
+            || IsPointOnDesktopTitleBar(screen)
             || IsSignInActionAt(screen)
             || IsPointInside(passwordSuggestionAction, new Point(point.X, point.Y))
             || IsPointInside(phoneNumberKey, new Point(point.X, point.Y))

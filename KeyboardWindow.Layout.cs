@@ -225,7 +225,15 @@ partial class KeyboardWindow
             UpdateKeyboardTextForSize();
             RememberDesktopKeyboardArea();
         };
-        return secureMode ? WrapSignInLayout(root, keys, navigation) : root;
+        if (secureMode) return WrapSignInLayout(root, keys, navigation);
+
+        desktopBodyRoot = root;
+        var titleBar = BuildDesktopTitleBar();
+        DockPanel.SetDock(titleBar, Dock.Top);
+        var shell = new DockPanel { LastChildFill = true };
+        shell.Children.Add(titleBar);
+        shell.Children.Add(desktopBodyRoot);
+        return shell;
     }
 
     KeyboardAreaSize? CurrentKeyboardArea() => KeyboardAreaSize.Measure(keyboardKeyGrid.ActualWidth, keyboardKeyGrid.ActualHeight);

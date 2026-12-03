@@ -264,9 +264,27 @@ static class Native
     public const int WmNcHitTest = 0x0084;
     public const int WmNcPaint = 0x0085;
     public const int WmNcActivate = 0x0086;
-    public const int HtClient = 1, HtTop = 12;
+    public const int WmNcLButtonDblClk = 0x00A3;
+    public const int WmNcRButtonUp = 0x00A5;
+    public const int HtClient = 1, HtCaption = 2, HtTop = 12;
     public const int MaNoActivate = 3;
     public const int ScMinimize = 0xF020, ScMaximize = 0xF030, ScClose = 0xF060;
+    const int DwmwaWindowCornerPreference = 33, DwmwaBorderColor = 34, DwmwcpRound = 2;
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    internal static void ApplyRoundedWindowFrame(IntPtr window, int borderColorRef)
+    {
+        if (window == IntPtr.Zero) return;
+        try
+        {
+            int corner = DwmwcpRound;
+            DwmSetWindowAttribute(window, DwmwaWindowCornerPreference, ref corner, sizeof(int));
+            int border = borderColorRef;
+            DwmSetWindowAttribute(window, DwmwaBorderColor, ref border, sizeof(int));
+        }
+        catch { }
+    }
 
     internal static IntPtr ActivateWithoutRepaintingFrame(IntPtr window, IntPtr active)
         // Update Windows' activation state without painting over the extended client area.

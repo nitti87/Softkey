@@ -92,7 +92,8 @@ partial class KeyboardWindow : Window
         Focusable = false;
         Topmost = cfg.AlwaysOnTop;
         ResizeMode = ResizeMode.CanResize;   // går att dra i kanterna
-        if (secureMode) { WindowStyle = WindowStyle.None; ShowInTaskbar = false; }
+        WindowStyle = WindowStyle.None;
+        if (secureMode) ShowInTaskbar = false;
         UpdateKeyboardMinimumSize();
         var workArea = SystemParameters.WorkArea;
         Width = Math.Clamp(cfg.WindowWidth + DockWidth(cfg.DragKeyPlacement), MinWidth, Math.Max(MinWidth, workArea.Width));
@@ -220,7 +221,7 @@ partial class KeyboardWindow : Window
         double sideHeight = DragKeySize.Normal.SideHeight(true, true);
         MinHeight = Math.Max(MinimumWindowHeight() + DragKeySize.Normal.TopHeight * WindowResizeGeometry.MaxPanelScale + DragKeyDocking.Gap,
             sideHeight * WindowResizeGeometry.MaxPanelScale + StatusRowHeight + 8 + 35
-                + SystemParameters.CaptionHeight + 2 * SystemParameters.ResizeFrameHorizontalBorderHeight) - hiddenHeaderHeight;
+                + DesktopTitleBarTotalHeight + CompactBottomInset) - hiddenHeaderHeight;
     }
 
     double MinimumWindowWidth()
@@ -243,7 +244,7 @@ partial class KeyboardWindow : Window
         double headerHeight = secureMode ? (adaptiveSignIn ? SignInActionHeight : SignInMoveGripHeight)
             : cfg.MenuAboveDragKey ? DesktopMenuRowHeight : 25;
         double clientHeight = headerHeight + 8 + KeyboardLayout.Rows.Length * keyRowHeight + StatusRowHeight;
-        return secureMode ? clientHeight : (clientHeight + SystemParameters.CaptionHeight + 2 * SystemParameters.ResizeFrameHorizontalBorderHeight) * 1.10;
+        return secureMode ? clientHeight : (clientHeight + DesktopTitleBarTotalHeight + CompactBottomInset) * 1.10;
     }
 
     bool ReleaseHeldModifiers() => ReleaseHeldModifiersCore(true);
@@ -375,8 +376,12 @@ partial class KeyboardWindow : Window
         var handle = new WindowInteropHelper(this).Handle;
         Native.NoActivate(handle);
         HwndSource.FromHwnd(handle).AddHook(FilterMainWindowCommands);
+        if (cfg.AlwaysOnTop) StartTopmostEnforcement();
+        InitializeMenuDismissHook();
+        if (!secureMode) StartDesktopTypingTracking();
         if (secureMode && !closeConfirmed) Native.SetWindowButtonsEnabled(handle, false);
-        else if (WindowStyle == WindowStyle.None) Native.RecalculateWindowFrame(handle);
+        if (WindowStyle == WindowStyle.None) Native.RecalculateWindowFrame(handle);
+        if (!secureMode) Native.ApplyRoundedWindowFrame(handle, 0x00A4B0B5);
         if (secureMode && RemovedCompactBottomPadding > 0)
         {
             UpdateKeyboardMinimumSize();
@@ -387,9 +392,6 @@ partial class KeyboardWindow : Window
                 Height = dragKeyReferenceSize.Height;
             }
         }
-        if (cfg.AlwaysOnTop) StartTopmostEnforcement();
-        InitializeMenuDismissHook();
-        if (!secureMode) StartDesktopTypingTracking();
     }
 
     IntPtr FilterMainWindowCommands(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -420,14 +422,24 @@ partial class KeyboardWindow : Window
             && ResizeMode is (ResizeMode.CanResize or ResizeMode.CanResizeWithGrip))
         {
             var pointer = Native.ScreenPointFromMessage(lParam);
-            int edge = Native.HitTestResizeBorder(window, pointer, compactFrame);
-            if (edge != 0)
+            int hit = secureMode
+                ? Native.HitTestResizeBorder(window, pointer, compactFrame)
+                : HitTestDesktopTitleBar(window, pointer);
+            if (hit != 0)
             {
                 handled = true;
-                if (edge == Native.HtTop && !secureMode && IsDesktopHeaderAt(new Point(pointer.X, pointer.Y)))
-                    return new IntPtr(Native.HtClient);
-                return new IntPtr(edge);
+                return new IntPtr(hit);
             }
+        }
+        if (!secureMode && message == Native.WmNcLButtonDblClk && wParam == new IntPtr(Native.HtCaption))
+        {
+            handled = true;
+            return IntPtr.Zero;
+        }
+        if (!secureMode && mainWindowActionsLocked && message == Native.WmNcRButtonUp && wParam == new IntPtr(Native.HtCaption))
+        {
+            handled = true;
+            return IntPtr.Zero;
         }
         if (message is 0x0216 or 0x0214 or 0x0046 && FilterKeyboardEdges(window, message, lParam))
         {
@@ -732,6 +744,7 @@ partial class KeyboardWindow : Window
         if (!secureMode) RefreshDialogKeys();
         RefreshDragKey();
         SetMenuAvailable(available);
+        SetDesktopTitleBarButtonsAvailable(available);
         Native.SetWindowButtonsEnabled(new WindowInteropHelper(this).Handle, available);
     }
 

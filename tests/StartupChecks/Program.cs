@@ -1608,7 +1608,7 @@ static class StartupChecks
                 {
                     ShowOffscreen(window);
                     Render(window, Path.Combine(output, restricted ? "sas-logon-keyboard.png" : "sas-desktop-keyboard.png"));
-                    Check(restricted || (window.WindowStyle == WindowStyle.SingleBorderWindow
+                    Check(restricted || (HasDesktopTitleBar(window) && window.WindowStyle == WindowStyle.None
                         && Field<StackPanel>(window, "menuLayer").IsVisible && Field<Button[]>(window, "menuHeaders").All(b => b.IsVisible)),
                         "simplifying sign-in preserves the desktop title bar and all desktop menus");
                     Check(Field<StackPanel>(window, "menuLayer").Children.OfType<Button>().All(b => !Equals(b.Content, "Ctrl + Alt + Del")),
@@ -1670,7 +1670,8 @@ static class StartupChecks
             display.Observe(true);
             display.Observe(true);
             Check(ready == 1, "the secure keyboard confirms its first active render exactly once");
-            Check(window.WindowStyle == WindowStyle.None && !window.ShowInTaskbar,
+            Check(window.WindowStyle == WindowStyle.None && !window.ShowInTaskbar
+                && Field<UIElement>(window, "desktopTitleBar") == null,
                 "sign-in has no title bar or taskbar controls");
             CheckTitlelessFrame(window, "sign-in");
             Check(Field<StackPanel>(window, "menuLayer").Visibility == Visibility.Collapsed,
@@ -2343,7 +2344,7 @@ static class StartupChecks
                     Call(keyboard, "PerformDwell", DwellTarget.ToggleKeyboard);
                     Call(keyboard, "PerformDwell", DwellTarget.ToggleKeyboardHeader);
                     Call(keyboard, "PerformDwell", DwellTarget.UndockDragKey);
-                    Check(keyboard.IsVisible && keyboard.WindowStyle == WindowStyle.SingleBorderWindow && settings.DragKeyPlacement == placement,
+                    Check(keyboard.IsVisible && HasDesktopTitleBar(keyboard) && settings.DragKeyPlacement == placement,
                         placement + ": a stale dwell action cannot hide the keyboard or its header or undock while autoclick is paused");
                     Call(keyboard, "PerformDwell", DwellTarget.AutoClick);
                     Check(settings.AutoClick && controls.Where(b => b.Visibility == Visibility.Visible).All(b => b.IsEnabled),
@@ -2431,11 +2432,12 @@ static class StartupChecks
                         moveKeyboard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
                     }
                     Native.GetWindowRect(handle, out var snapped);
-                    Check(snapped.Top == area.Top && keyboard.WindowStyle == WindowStyle.SingleBorderWindow,
+                    Check(snapped.Top == area.Top && HasDesktopTitleBar(keyboard),
                         placement + ": quick move reaches the upper edge with the header visible");
                     headerToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
                     Native.GetWindowRect(handle, out var compact);
-                    Check(keyboard.WindowStyle == WindowStyle.None && compact.Top == area.Top && compact.Bottom < snapped.Bottom
+                    Check(!HasDesktopTitleBar(keyboard) && keyboard.WindowStyle == WindowStyle.None
+                        && compact.Top == area.Top && compact.Bottom < snapped.Bottom
                         && settings.KeyboardPosition?.Y == area.Top,
                         placement + ": hiding the header keeps the keyboard and its saved position at the upper edge");
                     Call(keyboard, "PerformDwell", DwellTarget.ToggleKeyboardHeader); Pump();
@@ -2683,7 +2685,7 @@ static class StartupChecks
             Select(dialog, "Avbryt");
             Check(!dialog.IsVisible && settings.HorizontalKeyGap == 4 && settings.VerticalKeyGap == 4 && settings.KeyFontSizePercent == 100
                 && a.FontSize == originalSize && a.IsEnabled && !settings.MenuAboveDragKey
-                && keyboard.WindowStyle == WindowStyle.SingleBorderWindow,
+                && HasDesktopTitleBar(keyboard),
                 "cancelling keeps the live keyboard and preferences unchanged");
 
             dialog = Open();
@@ -2747,7 +2749,7 @@ static class StartupChecks
             above.IsChecked = true;
             Select(dialog, "Verkställ");
             WaitForUi(() => above.IsEnabled);
-            Check(above.IsEnabled && beside.IsChecked == false && keyboard.WindowStyle == WindowStyle.SingleBorderWindow
+            Check(above.IsEnabled && beside.IsChecked == false && HasDesktopTitleBar(keyboard)
                 && menu.IsVisible && dock.Parent == Field<Grid>(keyboard, "dragKeyLayout")
                 && dock.TranslatePoint(default, band).Y >= band.ActualHeight
                 && Math.Abs(keyboardArea.ActualHeight - beforeKeyHeight) <= 1
@@ -2762,7 +2764,7 @@ static class StartupChecks
             headerToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
             Native.GetWindowRect(handle, out var compactFrame);
-            Check(keyboard.WindowStyle == WindowStyle.None && !menu.IsVisible && band.ActualHeight == 0
+            Check(!HasDesktopTitleBar(keyboard) && keyboard.WindowStyle == WindowStyle.None && !menu.IsVisible && band.ActualHeight == 0
                 && dock.IsVisible && compactFrame.Bottom - compactFrame.Top < fullFrame.Bottom - fullFrame.Top
                 && Math.Abs(keyboardArea.ActualHeight - beforeKeyHeight) <= 1
                 && AutomationProperties.GetName(headerToggle) == "Visa titelrad",
@@ -2774,14 +2776,14 @@ static class StartupChecks
             try
             {
                 ShowOffscreen(restored);
-                Check(restored.WindowStyle == WindowStyle.None && !Field<StackPanel>(restored, "menuLayer").IsVisible
+                Check(!HasDesktopTitleBar(restored) && restored.WindowStyle == WindowStyle.None && !Field<StackPanel>(restored, "menuLayer").IsVisible
                     && Field<Settings>(restored, "cfg").MenuAboveDragKey,
                     "restarting restores both the Above placement and the hidden title bar");
             }
             finally { restored.Close(); }
             headerToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
-            Check(menu.IsVisible && keyboard.WindowStyle == WindowStyle.SingleBorderWindow
+            Check(menu.IsVisible && HasDesktopTitleBar(keyboard)
                 && Native.GetWindowRect(handle, out var restoredFrame) && restoredFrame.Equals(fullFrame),
                 "restoring the title also brings back the Above menu at its original frame");
             dialog = Open();
@@ -2792,7 +2794,7 @@ static class StartupChecks
             WaitForUi(() => !dialog.IsVisible);
             headerToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
-            Check(keyboard.WindowStyle == WindowStyle.None && menu.IsVisible && dock.Parent == band
+            Check(!HasDesktopTitleBar(keyboard) && keyboard.WindowStyle == WindowStyle.None && menu.IsVisible && dock.Parent == band
                 && !storage.Load("settings.json", new Settings()).MenuAboveDragKey,
                 "Beside keeps the menu visible alongside the toolbar in compact mode");
             dialog = Open();
@@ -2801,13 +2803,13 @@ static class StartupChecks
             above.IsChecked = true;
             Select(dialog, "Verkställ");
             WaitForUi(() => above.IsEnabled);
-            Check(keyboard.WindowStyle == WindowStyle.None && !menu.IsVisible && dock.Parent != band,
+            Check(!HasDesktopTitleBar(keyboard) && keyboard.WindowStyle == WindowStyle.None && !menu.IsVisible && dock.Parent != band,
                 "changing to Above with the title already hidden also hides the menu immediately");
             beside = PlacementOption(dialog, besideLabel);
             beside.IsChecked = true;
             Select(dialog, "OK");
             WaitForUi(() => !dialog.IsVisible);
-            Check(keyboard.WindowStyle == WindowStyle.None && menu.IsVisible && dock.Parent == band,
+            Check(!HasDesktopTitleBar(keyboard) && keyboard.WindowStyle == WindowStyle.None && menu.IsVisible && dock.Parent == band,
                 "switching back to Beside shows the menu without changing title-bar visibility");
             headerToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
@@ -3112,6 +3114,9 @@ static class StartupChecks
         }
     }
 
+    static bool HasDesktopTitleBar(Window window)
+        => Field<UIElement>(window, "desktopTitleBar") is { Visibility: Visibility.Visible, IsVisible: true };
+
     static void CheckKeyboardHeader(KeyboardWindow keyboard, DragKeyWindow toolbar, DragKeyButton toggle,
         DragKeyPlacement placement, string output)
     {
@@ -3125,6 +3130,44 @@ static class StartupChecks
         bool atTopEdge = WindowPositioning.TryWorkArea(before, out var area) && before.Top == area.Top;
         double minimum = keyboard.MinHeight, keyHeight = keys.ActualHeight, savedHeight = settings.WindowHeight;
         var savedPosition = settings.KeyboardPosition;
+
+        var titleBar = Field<StackPanel>(keyboard, "desktopTitleBar");
+        var titleSurface = Field<Grid>(keyboard, "desktopTitleBarSurface");
+        var minimizeButton = Field<Button>(keyboard, "desktopMinimizeButton");
+        var closeButton = Field<Button>(keyboard, "desktopCloseButton");
+        Check(HasDesktopTitleBar(keyboard)
+            && Math.Abs(titleBar.ActualHeight - 37) <= 0.5
+            && titleSurface.Background == SoftKeyPopupDesign.TitleBarSurface
+            && Descendants<Button>(titleBar).Count() == 2
+            && Math.Abs(minimizeButton.ActualWidth - 40) <= 0.5 && Math.Abs(minimizeButton.ActualHeight - 26) <= 0.5
+            && Math.Abs(closeButton.ActualWidth - 40) <= 0.5 && Math.Abs(closeButton.ActualHeight - 26) <= 0.5
+            && AutomationProperties.GetName(minimizeButton) == "Minimera"
+            && AutomationProperties.GetName(closeButton) == "Stäng",
+            placement + ": custom Varm Sten title bar renders with Minimize and Close buttons and no Maximize button");
+        Point titleDragPoint = titleSurface.PointToScreen(new Point(titleSurface.ActualWidth / 2, titleSurface.ActualHeight / 2));
+        Point minCenter = minimizeButton.PointToScreen(new Point(minimizeButton.ActualWidth / 2, minimizeButton.ActualHeight / 2));
+        Point closeCenter = closeButton.PointToScreen(new Point(closeButton.ActualWidth / 2, closeButton.ActualHeight / 2));
+        Check(Native.HitTestAt(new Native.POINT { X = (int)titleDragPoint.X, Y = (int)titleDragPoint.Y }, handle) == Native.HtCaption
+            && Native.HitTestAt(new Native.POINT { X = (int)minCenter.X, Y = (int)minCenter.Y }, handle) == Native.HtClient
+            && Native.HitTestAt(new Native.POINT { X = (int)closeCenter.X, Y = (int)closeCenter.Y }, handle) == Native.HtClient
+            && WindowResizeGeometry.FromHitTest(Native.HitTestAt(new Native.POINT { X = (before.Left + before.Right) / 2, Y = before.Top + 1 }, handle)) == WindowResizeEdges.Top,
+            placement + ": custom title bar exposes HTCAPTION drag area, HTCLIENT buttons, and top resize edge");
+        Call(keyboard, "SetMainWindowActionsAvailable", false);
+        Check(!minimizeButton.IsEnabled && !closeButton.IsEnabled,
+            placement + ": locking main window actions disables custom title bar caption buttons");
+        Call(keyboard, "SetMainWindowActionsAvailable", true);
+        Check(minimizeButton.IsEnabled && closeButton.IsEnabled,
+            placement + ": unlocking main window actions restores custom title bar caption buttons");
+        if (placement == DragKeyPlacement.Top)
+        {
+            Render(keyboard, Path.Combine(output, "desktop-custom-titlebar.png"));
+            minimizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            Check(keyboard.WindowState == WindowState.Minimized,
+                "custom Minimize caption button minimizes the desktop keyboard window");
+            keyboard.WindowState = WindowState.Normal; Pump();
+            Native.GetWindowRect(handle, out before);
+        }
+
         Point button = toggle.PointToScreen(new Point(toggle.ActualWidth / 2, toggle.ActualHeight / 2));
         Check(toolbar.TargetAt(button) == DwellTarget.ToggleKeyboardHeader && !toolbar.IsMoveAreaAt(button),
             placement + ": the header button supports dwell and is separate from the toolbar drag area");
@@ -3134,7 +3177,7 @@ static class StartupChecks
         Check(popup.IsOpen, placement + ": the desktop menu is available before collapsing the header");
         toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
         Native.GetWindowRect(handle, out var compact);
-        Check(keyboard.WindowStyle == WindowStyle.None && menu.IsVisible && !popup.IsOpen
+        Check(!HasDesktopTitleBar(keyboard) && keyboard.WindowStyle == WindowStyle.None && menu.IsVisible && !popup.IsOpen
             && keyboard.IsVisible && keys.IsVisible && compact.Bottom - compact.Top < before.Bottom - before.Top
             && (atTopEdge ? compact.Top == before.Top : compact.Bottom == before.Bottom)
             && compact.Left == before.Left && compact.Right == before.Right,
@@ -3185,7 +3228,7 @@ static class StartupChecks
         }
         Call(keyboard, "PerformDwell", DwellTarget.ToggleKeyboardHeader); Pump();
         Native.GetWindowRect(handle, out var after);
-        Check(keyboard.WindowStyle == WindowStyle.SingleBorderWindow && menu.IsVisible && after.Equals(before)
+        Check(HasDesktopTitleBar(keyboard) && menu.IsVisible && after.Equals(before)
             && Math.Abs(keyboard.MinHeight - minimum) < 0.01 && Native.ForegroundWindow == foreground,
             placement + ": a dwell restores the exact frame, menu and title bar without taking focus");
         if (placement != DragKeyPlacement.Right) return;
