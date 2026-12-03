@@ -16,6 +16,11 @@ readonly record struct DwellMotionTuning(int RecentDistancePx, int RecentPeriodM
         && DirectionalGapMs is >= MinPeriodMs and <= MaxPeriodMs;
 }
 
+readonly record struct DragKeyResizeReference(double Width, double Height)
+{
+    internal bool IsValid => double.IsFinite(Width) && Width > 0 && double.IsFinite(Height) && Height > 0;
+}
+
 // Inställningar som sparas mellan starterna (settings.json i %AppData%\SoftKey).
 // Ny inställning = lägg till en rad här.
 class Settings
