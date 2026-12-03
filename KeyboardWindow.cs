@@ -270,37 +270,46 @@ partial class KeyboardWindow : Window
         if (!btn.TryGetValue(key, out var button)) return;
         bool isHovered = hovered ?? button.IsMouseOver;
         bool isPressed = pressed ?? button.IsPressed;
+        bool isEnter = key.Label == "Enter";
+        bool isHeld = held.Contains(key);
+        bool isLocked = isHeld && lockedModifiers.Contains(key);
+        bool isSelected = isHeld || mouseWin?.IsChordModifierSelected(key) == true;
+        bool isFlashing = flashingKeys.Contains(key);
         var style = keyBaseStyle[key];
         Brush background = style.Background;
         Brush foreground = held.Any(m => m.Label == "AltGr") && KeyboardLayout.IsPrintable(key)
             ? AltGrValueColor : style.Foreground;
-        Brush border = key.Label == "Enter" ? SoftKeyKeyDesign.EnterBorder : KeyBorder;
+        Brush border = isEnter ? SoftKeyKeyDesign.EnterBorder : KeyBorder;
         bool capsActive = key.Label == "Cap" && capsLockOn;
-        button.SetValue(SoftKeyKeyDesign.IndicatorVisibleProperty, capsActive);
-        if (held.Contains(key) && lockedModifiers.Contains(key))
+        Brush indicator = null;
+        if (isLocked) indicator = SoftKeyKeyDesign.HeldIndicator;
+        else if (isSelected || capsActive || isFlashing || (isHovered && isPressed))
+            indicator = isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccent;
+
+        if (isLocked)
         {
             background = KeyLocked;
             foreground = Brushes.White;
             border = SoftKeyKeyDesign.EnterBorder;
         }
-        else if (held.Contains(key) || mouseWin?.IsChordModifierSelected(key) == true)
+        else if (isSelected)
         {
             background = KeyHeld;
             foreground = SoftKeyKeyDesign.SlateAccentText;
             border = KeyActiveBorder;
         }
-        else if (flashingKeys.Contains(key))
+        else if (isFlashing)
         {
-            background = key.Label == "Enter" ? EnterKeyPressed : KeyFlash;
-            foreground = key.Label == "Enter" ? Brushes.White : SoftKeyKeyDesign.SlateAccentText;
-            border = key.Label == "Enter" ? SoftKeyKeyDesign.EnterBorder : KeyActiveBorder;
+            background = isEnter ? EnterKeyPressed : KeyFlash;
+            foreground = isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccentText;
+            border = isEnter ? SoftKeyKeyDesign.EnterBorder : KeyActiveBorder;
         }
         else if (isHovered)
         {
-            background = key.Label == "Enter" ? (isPressed ? EnterKeyPressed : EnterKeyHover)
+            background = isEnter ? (isPressed ? EnterKeyPressed : EnterKeyHover)
                 : isPressed ? KeyFlash : KeyHover;
-            foreground = key.Label == "Enter" ? Brushes.White : foreground;
-            border = key.Label == "Enter" ? SoftKeyKeyDesign.EnterBorder : KeyActiveBorder;
+            foreground = isEnter ? Brushes.White : foreground;
+            border = isEnter ? SoftKeyKeyDesign.EnterBorder : KeyActiveBorder;
         }
         else if (capsActive)
         {
@@ -311,6 +320,7 @@ partial class KeyboardWindow : Window
         button.Foreground = foreground;
         button.BorderBrush = border;
         button.BorderThickness = new Thickness(1);
+        button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, indicator);
     }
 
     void SyncCapsLock()
@@ -495,6 +505,7 @@ partial class KeyboardWindow : Window
         {
             button.Background = hovered ? (pressed ? KeyFlash : KeyHover) : SoftKeyKeyDesign.FunctionFace;
             button.BorderBrush = hovered ? KeyActiveBorder : KeyBorder;
+            button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, hovered && pressed ? SoftKeyKeyDesign.SlateAccent : null);
             return;
         }
         string text = button.Content as string ?? (button.Content as TextBlock)?.Text;
@@ -964,16 +975,15 @@ partial class KeyboardWindow : Window
             indicator.SetValue(WidthProperty, 4.5);
             indicator.SetValue(HeightProperty, 4.5);
             indicator.SetValue(Border.CornerRadiusProperty, new CornerRadius(2.25));
-            indicator.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.SlateAccent);
+            indicator.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
             indicator.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Right);
             indicator.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);
             indicator.SetValue(MarginProperty, new Thickness(0, 3.5, 3.5, 0));
-            indicator.SetValue(VisibilityProperty, Visibility.Collapsed);
             indicator.SetValue(IsHitTestVisibleProperty, false);
             raisedSurface.AppendChild(indicator);
-            var indicatorActive = new Trigger { Property = SoftKeyKeyDesign.IndicatorVisibleProperty, Value = true };
-            indicatorActive.Setters.Add(new Setter(VisibilityProperty, Visibility.Visible, "KeyIndicator"));
-            template.Triggers.Add(indicatorActive);
+            var indicatorInactive = new Trigger { Property = SoftKeyKeyDesign.IndicatorBrushProperty, Value = null };
+            indicatorInactive.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed, "KeyIndicator"));
+            template.Triggers.Add(indicatorInactive);
             template.VisualTree = raisedSurface;
         }
         else

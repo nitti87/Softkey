@@ -58,6 +58,7 @@ static class StartupChecks
                 DwellClickState();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 DwellPause();
+                KeyIndicators();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} Autoclick checks passed.");
                 return 0;
@@ -2054,6 +2055,51 @@ static class StartupChecks
 
     static object Call(object target, string method, params object[] args)
         => target.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(target, args);
+
+    static void KeyIndicators()
+    {
+        var keyboard = new KeyboardWindow(null, true, new Settings { AutoClick = false });
+        keyboard.EnablePreviewClose();
+        keyboard.SetInputGuard(() => true);
+        typeof(KeyboardWindow).GetField("keyInput", Fields).SetValue(keyboard, (Func<KeyDef, bool>)(_ => true));
+        typeof(KeyboardWindow).GetField("modifierInput", Fields).SetValue(keyboard, (Func<KeyDef, bool, bool>)((_, _) => true));
+        var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
+        var dots = keys.ToDictionary(pair => pair.Key, pair =>
+        {
+            pair.Value.ApplyTemplate();
+            return (Border)pair.Value.Template.FindName("KeyIndicator", pair.Value);
+        });
+        try
+        {
+            var caps = keys.Keys.Single(key => key.Label == "Cap");
+            var enter = keys.Keys.Single(key => key.Label == "Enter");
+            var shift = keys.Keys.First(key => key.Label == "Sft");
+            var ordinaryKeys = keys.Keys.Where(key => key != caps).ToArray();
+            foreach (var key in ordinaryKeys) Call(keyboard, "UpdateKeyVisual", key, true, false);
+            Check(ordinaryKeys.All(key => dots[key].Visibility == Visibility.Collapsed), "hover alone does not display a key indicator");
+            foreach (var key in ordinaryKeys) Call(keyboard, "UpdateKeyVisual", key, true, true);
+            Check(ordinaryKeys.All(key => dots[key].Visibility == Visibility.Visible && !dots[key].IsHitTestVisible),
+                "the shared Caps Lock dot appears on every pressed key without intercepting input");
+            Check(dots[enter].Background == Brushes.White && dots[shift].Background == SoftKeyKeyDesign.SlateAccent,
+                "a press dot is legible on both light key faces and the dark Enter key");
+            foreach (var key in ordinaryKeys) Call(keyboard, "UpdateKeyVisual", key, false, false);
+
+            Call(keyboard, "Press", shift);
+            Check(dots[shift].Visibility == Visibility.Visible && dots[shift].Background == SoftKeyKeyDesign.SlateAccent,
+                "a one-shot modifier keeps its slate indicator until the next key");
+            Call(keyboard, "Press", enter);
+            Check(dots[shift].Visibility == Visibility.Collapsed && dots[enter].Visibility == Visibility.Visible,
+                "keyboard activation flashes the pressed key and clears the consumed modifier");
+            Call(keyboard, "Press", shift);
+            Call(keyboard, "Press", shift);
+            Pump(250);
+            Check(dots[enter].Visibility == Visibility.Collapsed && dots[shift].Visibility == Visibility.Visible
+                && dots[shift].Background == SoftKeyKeyDesign.HeldIndicator, "the amber hold dot remains after the press feedback expires");
+            Call(keyboard, "Press", shift);
+            Check(dots[shift].Visibility == Visibility.Collapsed, "releasing a locked modifier immediately removes its indicator");
+        }
+        finally { keyboard.Close(); }
+    }
 
     static void DwellPause()
     {

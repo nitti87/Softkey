@@ -10,8 +10,8 @@ static class SoftKeyKeyDesign
 {
     public const double LegendTextScale = 1.14;
     public static readonly CornerRadius Radius = new(7);
-    public static readonly DependencyProperty IndicatorVisibleProperty = DependencyProperty.RegisterAttached(
-        "IndicatorVisible", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
+    public static readonly DependencyProperty IndicatorBrushProperty = DependencyProperty.RegisterAttached(
+        "IndicatorBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
     public static readonly Brush WindowSurface = new SolidColorBrush(Color.FromRgb(0xEC, 0xEA, 0xE4));
     public static readonly Brush TraySurface = new SolidColorBrush(Color.FromRgb(0xDC, 0xD8, 0xCE));
     public static readonly Brush LetterFace = new SolidColorBrush(Color.FromRgb(0xFD, 0xFC, 0xFA));
@@ -32,6 +32,7 @@ static class SoftKeyKeyDesign
     public static readonly Brush KeyHover = new SolidColorBrush(Color.FromRgb(0xDC, 0xE5, 0xED));
     public static readonly Brush KeyFlash = new SolidColorBrush(Color.FromRgb(0xC9, 0xD9, 0xE6));
     public static readonly Brush KeyHeld = new SolidColorBrush(Color.FromRgb(0xD6, 0xE3, 0xEE));
+    public static readonly Brush HeldIndicator = new SolidColorBrush(Color.FromRgb(0xF1, 0xC9, 0x8C));
     public static readonly Brush HeaderHover = new SolidColorBrush(Color.FromRgb(0xE2, 0xDF, 0xD8));
     public static readonly Brush MutedDivider = new SolidColorBrush(Color.FromRgb(0xCF, 0xCB, 0xC2));
 

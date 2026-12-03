@@ -76,7 +76,8 @@ partial class KeyboardWindow
         var pinWindow = verifyingPassword ? Native.WindowsHelloInputWindow() : IntPtr.Zero;
         if (verifyingPassword && (!EnteringWindowsHello || !IsPasswordPromptKey(k) || pinWindow == IntPtr.Zero)) return;
         if (SecureAttention.IsChord(k, held)) { RequestSecureAttention(); return; }
-        FlashKey(k);
+        // Modifier feedback follows its actual one-shot or locked state.
+        if (!k.Mod) FlashKey(k);
         // Håll både tangentbordet och en öppen meny ovanpå när en tangent trycks.
         KeepSoftKeyOnTop();
         if (mouseWin != null && mouseWin.TryType(k, RequestSecureAttention)) return;
