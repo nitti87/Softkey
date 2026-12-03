@@ -120,7 +120,8 @@ partial class KeyboardWindow : Window
         {
             RestoreKeyboardPosition();
             OpenDragKey();
-            if (secureMode) ApplySignInKeyboardArea(cfg.KeyboardArea);
+            if (adaptiveSignIn) ArrangeAdaptiveSignIn();
+            else if (secureMode) ApplySignInKeyboardArea(cfg.KeyboardArea);
             else if (cfg.HideKeyboardTitleBar && !TrySetDesktopHeader(true, cfg.MenuAboveDragKey)) ReportInputResult(false);
             positionTrackingReady = true;
             RememberDesktopKeyboardArea();
@@ -208,9 +209,10 @@ partial class KeyboardWindow : Window
     {
         if (secureMode)
         {
+            if (signInParked) { MinWidth = MinHeight = 0; return; }
             MinWidth = MinimumWindowWidth() + DockWidth(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale;
-            MinHeight = MinimumWindowHeight() + DockHeight(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale
-                - RemovedCompactBottomPadding;
+            MinHeight = MinimumWindowHeight() + (signInCompact ? CompactBottomInset
+                : DockHeight(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale - RemovedCompactBottomPadding);
             return;
         }
         // Reserve room for docking and for the key faces when the gaps grow.
@@ -236,7 +238,10 @@ partial class KeyboardWindow : Window
         const double minKeyFontSize = 9;
         int gap = KeyboardLayout.ScaledGap(cfg.VerticalKeyGap, cfg.KeyFontSizePercent);
         double keyRowHeight = minKeyFontSize / 0.40 + Math.Max(0, gap - Settings.DefaultKeyGap);
-        double headerHeight = secureMode ? SignInMoveGripHeight : cfg.MenuAboveDragKey ? DesktopMenuRowHeight : 25;
+        if (signInCompact)
+            return SignInCompactHeaderHeight + SignInCompactSpacing + SignInCompactStatusHeight + SignInCompactRows * keyRowHeight;
+        double headerHeight = secureMode ? (adaptiveSignIn ? SignInActionHeight : SignInMoveGripHeight)
+            : cfg.MenuAboveDragKey ? DesktopMenuRowHeight : 25;
         double clientHeight = headerHeight + 8 + KeyboardLayout.Rows.Length * keyRowHeight + StatusRowHeight;
         return secureMode ? clientHeight : (clientHeight + SystemParameters.CaptionHeight + 2 * SystemParameters.ResizeFrameHorizontalBorderHeight) * 1.10;
     }
@@ -389,6 +394,7 @@ partial class KeyboardWindow : Window
 
     IntPtr FilterMainWindowCommands(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (message is 0x007E or 0x001A or 0x02E0) QueueAdaptiveSignInLayout(); // Display, work area or DPI changed.
         if (WindowStyle == WindowStyle.None && WindowState != WindowState.Minimized)
         {
             if (message == Native.WmNcActivate)
@@ -521,8 +527,9 @@ partial class KeyboardWindow : Window
     // Textstorleken följer tangenternas storlek.
     void ScaleText(Grid g)
     {
-        double rowH = g.RowDefinitions.Take(KeyboardLayout.Rows.Length).Average(r => r.ActualHeight);
+        double rowH = g.RowDefinitions.Take(KeyboardLayout.Rows.Length).Where(r => r.Height.Value > 0).Average(r => r.ActualHeight);
         double unitW = g.ColumnDefinitions[0].ActualWidth / KeyboardLayout.KeyUnitsPerRow;
+        if (rowH <= 0 || unitW <= 0) return; // A parked sign-in view can briefly arrange the keys at zero size.
         double fs = Math.Min(rowH * 0.40, unitW * 0.38);
         double keyFontSize = KeyboardLayout.LegendFontSize(rowH, unitW);
         foreach (var b in allButtons)

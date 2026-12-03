@@ -41,6 +41,7 @@ static class LogonProgram
             var app = new Application();
             Native.RequireActiveDesktop = true;
             var window = new KeyboardWindow(null, true, settings);
+            window.EnableAdaptiveSignInLayout();
             SoftKeyResilience.Attach(app, "secure", window.RecoverFromTransientError);
             if (!preview)
             {

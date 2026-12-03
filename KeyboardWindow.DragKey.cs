@@ -153,6 +153,11 @@ partial class KeyboardWindow
         dragKeyWin?.Refresh(cfg.AutoClick, mouseActions.Selected,
             mouseActions.IsDragging, !mainWindowActionsLocked, draggedWindow?.Title, windowResizeEdges != WindowResizeEdges.None,
             keyboardHidden || WindowState == WindowState.Minimized, KeyboardHeaderHidden);
+        if (signInParkedAutoclick != null)
+        {
+            signInParkedAutoclick.Content = cfg.AutoClick ? "Autoklick på" : "Autoklick av";
+            System.Windows.Automation.AutomationProperties.SetItemStatus(signInParkedAutoclick, cfg.AutoClick ? "På" : "Av");
+        }
         if (dragKeyStatus != null)
         {
             string status = dragKeyWin?.StatusText;
@@ -342,6 +347,7 @@ partial class KeyboardWindow
         // The title bar follows the pointer. Keep one target category until the drop dwell ends.
         if (mouseActions.IsWindowDragging) return DwellTarget.DragDrop;
         bool ownWindow = Native.IsSoftKeyWindowAt(point);
+        if (ownWindow && signInParked && IsPointInside(signInParkedAutoclick, screen)) return DwellTarget.AutoClick;
         if (ownWindow && cfg.AutoClick && !mainWindowActionsLocked && IsSignInMoveAreaAt(screen))
             return DwellTarget.MoveKeyboard;
         if (onDragKey)
@@ -368,6 +374,7 @@ partial class KeyboardWindow
             if (hit == 2) return DwellTarget.MoveKeyboard;
         }
         return IsPointerOnMenu(point) || IsPointInside(mouseWin, new Point(point.X, point.Y))
+            || IsSignInActionAt(screen)
             || IsPointInside(passwordSuggestionAction, new Point(point.X, point.Y))
             || IsPointInside(phoneNumberKey, new Point(point.X, point.Y))
             || (ShowingEmailSuggestions && sugg[0].IsVisible && IsPointInside(suggestionViewport, screen))

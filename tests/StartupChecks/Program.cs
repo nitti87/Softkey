@@ -50,6 +50,7 @@ static class StartupChecks
                 DesktopRecoveryDialog();
                 DesktopHeightAfterRestart();
                 UndockPositionSaveOrder();
+                AdaptiveSignInLayout();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} desktop recovery checks passed.");
                 return 0;
@@ -161,6 +162,78 @@ static class StartupChecks
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
+    static void AdaptiveSignInLayout()
+    {
+        var settings = new Settings { AutoClick = false, KeyboardArea = new KeyboardAreaSize(566, 244),
+            DragKeyPlacement = DragKeyPlacement.Top, SmallDragKeyIcons = true };
+        var keyboard = new KeyboardWindow(null, true, settings);
+        keyboard.EnablePreviewClose();
+        keyboard.EnableAdaptiveSignInLayout();
+        keyboard.SetInputGuard(() => true);
+        keyboard.ShowActivated = false;
+        keyboard.Opacity = 0;
+        var typed = new List<string>();
+        typeof(KeyboardWindow).GetField("keyInput", Fields).SetValue(keyboard,
+            (Func<KeyDef, bool>)(key => { typed.Add(key.Label); return true; }));
+        try
+        {
+            keyboard.Show();
+            Pump();
+            // The test supplies synthetic displays. Avoid the host display's
+            // native drag clamp when checking those calculated coordinates.
+            typeof(KeyboardWindow).GetField("positionTrackingReady", Fields).SetValue(keyboard, false);
+            var handle = new WindowInteropHelper(keyboard).Handle;
+            var dpi = VisualTreeHelper.GetDpi(keyboard);
+            Native.RECT Area(double w, double h) => new() { Right = (int)(w * dpi.DpiScaleX), Bottom = (int)(h * dpi.DpiScaleY) };
+            bool LeavesMiddleClear(Native.RECT area)
+            {
+                if (!Native.GetWindowRect(handle, out var actual)) return false;
+                var screen = new Rect(area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top);
+                var bounds = new Rect(actual.Left, actual.Top, actual.Right - actual.Left, actual.Bottom - actual.Top);
+                var overlap = Rect.Intersect(bounds, SignInPlacement.ReservedArea(screen));
+                return screen.Contains(bounds) && (overlap.IsEmpty || overlap.Width == 0 || overlap.Height == 0);
+            }
+            void Click(string name) => Field<Button>(keyboard, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            var large = Area(1350, 900);
+            keyboard.ArrangeAdaptiveSignIn(workArea: large);
+            Check(!Field<bool>(keyboard, "signInCompact") && LeavesMiddleClear(large),
+                "the full sign-in keyboard fits outside the reserved area on a large display");
+            var small = Area(854, 480);
+            keyboard.ArrangeAdaptiveSignIn(workArea: small);
+            Check(Field<bool>(keyboard, "signInCompact") && !Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(small),
+                "the compact keyboard keeps the middle free at a logical 854 by 480");
+            var rows = Field<Grid[]>(keyboard, "signInKeyRows");
+            var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
+            var reachable = keys.Where(pair => pair.Value.IsVisible).Select(pair => pair.Key).ToHashSet();
+            var dock = Field<Border>(keyboard, "dragKeyDockHost");
+            Check(rows[2].IsVisible && !rows[1].IsVisible && dock.Parent == Field<Grid>(keyboard, "signInHeader"),
+                "the compact letter view keeps the Autoclick control in the same row as the page switch");
+            Click("signInBackspace"); Click("signInEnter"); Click("signInPage");
+            Check(rows[1].IsVisible && !rows[2].IsVisible && typed.SequenceEqual(new[] { "BkSp", "Enter" }),
+                "the number and function page keeps the existing key handlers and the fixed editing buttons");
+            Check(keys.All(pair => pair.Value.IsVisible || reachable.Contains(pair.Key)),
+                "the two compact pages preserve access to all sign-in keys");
+
+            var notebook = Area(683, 400);
+            keyboard.ArrangeAdaptiveSignIn(workArea: notebook);
+            Check(Field<bool>(keyboard, "signInCompact") && !Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(notebook),
+                "the compact view can stay open at a logical 683 by 400 with a small dock");
+
+            var tiny = Area(512, 300);
+            keyboard.ArrangeAdaptiveSignIn(workArea: tiny);
+            Check(Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(tiny)
+                && Field<Button>(keyboard, "signInShow").IsVisible, "a smaller screen starts with a reachable parked keyboard");
+            keyboard.ArrangeAdaptiveSignIn(reopen: true, workArea: tiny);
+            Check(!Field<bool>(keyboard, "signInParked") && Field<Button>(keyboard, "signInHide").IsVisible,
+                "the parked keyboard can reopen for typing even when no non-overlapping placement fits");
+            Click("signInHide");
+            Check(Field<bool>(keyboard, "signInParked") && Field<Button>(keyboard, "signInParkedAutoclick").IsVisible,
+                "the field can be uncovered again with Autoclick still available");
+        }
+        finally { keyboard.CloseForDesktopTransition(); }
+    }
+
     static void UndockPositionSaveOrder()
     {
         var folder = Directory.CreateTempSubdirectory("SoftKey-undock-");
@@ -317,12 +390,23 @@ static class StartupChecks
 
             SoftKeyUpdateRecovery.Begin(main, journal);
             foreach (var file in files) File.WriteAllText(Destination(file), next);
+            string oldRunner = Directory.CreateDirectory(Path.Combine(main, ".update-runner-" + Guid.NewGuid().ToString("N"))).FullName;
+            string currentRunner = Directory.CreateDirectory(Path.Combine(main, ".update-runner-" + Guid.NewGuid().ToString("N"))).FullName;
+            string customRunner = Directory.CreateDirectory(Path.Combine(main, ".update-runner-custom")).FullName;
+            SoftKeyUpdateInstaller.CleanupOldRunners(main, currentRunner);
+            Check(Directory.Exists(oldRunner) && Directory.Exists(currentRunner),
+                "runner cleanup waits while an update recovery journal is still pending");
+
             bool confirmedWhilePending = false;
             SoftKeyUpdateRecovery.Commit(main, stage, 42, 41,
                 confirmStartup: () => confirmedWhilePending = SoftKeyUpdateRecovery.IsPending(main));
             Check(!SoftKeyUpdateRecovery.IsPending(main) && File.ReadAllText(version) == "42"
                 && confirmedWhilePending && File.ReadAllText(Path.Combine(stage, "previous-build")) == "41",
                 "committing publishes the new version and retains its complete previous backup");
+
+            SoftKeyUpdateInstaller.CleanupOldRunners(main, currentRunner);
+            Check(!Directory.Exists(oldRunner) && Directory.Exists(currentRunner) && Directory.Exists(customRunner),
+                "cleanup removes previous update runners immediately once committed while keeping the active runner and unfamiliar folders");
 
             var task = System.Xml.Linq.XDocument.Parse(SoftKeyUpdateRecovery.CreateTaskXml(stage)).Root;
             var ns = task.Name.Namespace;

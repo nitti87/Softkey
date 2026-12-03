@@ -813,13 +813,15 @@ static class SoftKeyUpdateInstaller
         catch { }
     }
 
-    static void CleanupOldRunners(string main, string current)
+    internal static void CleanupOldRunners(string main, string current)
     {
         try
         {
+            if (SoftKeyUpdateRecovery.IsPending(main)) return;
+            string active = string.IsNullOrEmpty(current) ? null : Path.TrimEndingDirectorySeparator(current);
             foreach (string dir in Directory.EnumerateDirectories(main, RunnerPrefix + "*"))
-                if (!string.Equals(dir, current, StringComparison.OrdinalIgnoreCase)
-                    && IsRunnerDirectory(main, dir) && Directory.GetCreationTimeUtc(dir) < DateTime.UtcNow.AddDays(-1))
+                if (!string.Equals(Path.TrimEndingDirectorySeparator(dir), active, StringComparison.OrdinalIgnoreCase)
+                    && IsRunnerDirectory(main, dir))
                     TryDeleteDirectory(dir, main);
         }
         catch { }

@@ -36,6 +36,12 @@ De sparade tangentavstånden gäller vid 100 %. Vid en annan teckenstorlek skala
 
 Små tangentetiketter anpassas till skärmens pixlar. Vid trånga tangenter väljs en teckenstorlek som ryms före ritningen. DragKey väljer kompakt symbolgrafik efter det faktiska antalet skärmpixlar, även för AutoClick i inloggningsvyn och på låsskärmen.
 
+### Placering på mindre skärmar
+
+Vid start och när skärmens arbetsyta eller skalning ändras försöker inloggningsvyn placera tangentbordet runt en reserverad mittzon. Storleken utgår från den sparade tangentytan. När den fullständiga layouten inte ryms med sina minimimått används en kompakt vy. **123 · F1–F12** och **ABC** byter sida. Autoklick, Backsteg, Enter och **Visa fältet** går att nå från båda sidorna.
+
+**Visa fältet** parkerar tangentbordet i nedre högra hörnet, med **Visa tangentbordet** och Autoklick tillgängliga. På en mycket liten arbetsyta börjar SoftKey parkerat. Användaren kan välja inloggningsfältet och därefter öppna den kompakta vyn för att skriva. Mittzonen är en uppskattning av utrymmet Windows behöver. Kontroller på den riktiga Windows-inloggningen behövs för respektive skärmläge och inloggningsmetod.
+
 ### Autoklick vid Windows-inloggning
 
 **Mus → Autoklick… → Verkställ** sparar **Tid före klick**, **Rörelsetolerans** och **Rörelsefilter** för skrivbordet, låsskärmen och inloggningsvyn. Den rekommenderade och förinställda SofType-inställningen är **`800` ms**, **`25` px** rörelsetolerans och **Rörelsefilter = Av**; se [AUTOCLICK.md](AUTOCLICK.md). Frågetecknet vid respektive inställning förklarar delningen när pekaren vilar över ikonen. Vid ändrade inloggningsvärden använder den installerade appen den signerade hjälparen och verifierar posten `HKLM\SOFTWARE\SoftKey\AutoclickTiming`. Den gemensamma uppdateraren för över befintliga skrivbordsvärden när posten saknas. Låsskärmen och inloggningsvyn använder de skyddade värdena när de startar och när de åter blir aktiva. Poster på 3 byte utan separat filterbyte använder **Av (`Off`)**. Om posten saknas eller är ogiltig används `logon-settings.json` med befintliga gränsvärden. Inloggningsvyn startar med Autoklick aktivt och utan upprepade klick.

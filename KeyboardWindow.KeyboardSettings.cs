@@ -86,10 +86,23 @@ partial class KeyboardWindow
 
     internal void RefreshSignInSettings()
     {
-        ChangeKeyboardLayout(KeyboardLayoutSettings.ReadInstalled() ?? KeyboardLayoutSettings.Default);
+        var layout = KeyboardLayoutSettings.ReadInstalled() ?? KeyboardLayoutSettings.Default;
+        bool layoutChanged = layout != KeyboardLayoutSettings.From(cfg);
+        ChangeKeyboardLayout(layout);
         var area = KeyboardAreaSize.ReadInstalled();
-        ApplySignInDragKeySize(SignInDragKeySettings.ReadSmallSize(), area);
-        ApplySignInKeyboardArea(area);
+        bool small = SignInDragKeySettings.ReadSmallSize();
+        if (!adaptiveSignIn)
+        {
+            ApplySignInDragKeySize(small, area);
+            ApplySignInKeyboardArea(area);
+        }
+        else if (layoutChanged || area != cfg.KeyboardArea || small != cfg.SmallDragKeyIcons)
+        {
+            cfg.KeyboardArea = area;
+            cfg.SmallDragKeyIcons = small;
+            ApplyDragKeyButtons();
+            ArrangeAdaptiveSignIn();
+        }
         if (AutoclickTimingSettings.ReadInstalled() is { } timing && timing != AutoclickTimingSettings.From(cfg))
         {
             timing.ApplyTo(cfg);

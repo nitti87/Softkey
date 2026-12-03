@@ -65,7 +65,7 @@ partial class KeyboardWindow
 
     void RememberKeyboardSize()
     {
-        if (WindowState != WindowState.Normal || changingDragKeyDock || changingKeyboardHeader) return;
+        if (WindowState != WindowState.Normal || changingDragKeyDock || changingKeyboardHeader || signInParked) return;
         RefreshDragKeyScale();
         cfg.WindowWidth = ActualWidth - DockWidth(cfg.DragKeyPlacement);
         cfg.WindowHeight = NormalKeyboardHeight - DockHeight(cfg.DragKeyPlacement);

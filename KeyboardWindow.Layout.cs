@@ -198,6 +198,7 @@ partial class KeyboardWindow
         var topBar = secureMode ? BuildSignInMoveGrip() : BuildDesktopHeader(menu);
 
         var status = StatusRow();
+        if (secureMode) signInStatus = status;
         Grid.SetColumn(status, 0); Grid.SetColumnSpan(status, root.ColumnDefinitions.Count); Grid.SetRow(status, 3);
         root.Children.Add(status);
 
@@ -224,7 +225,7 @@ partial class KeyboardWindow
             UpdateKeyboardTextForSize();
             RememberDesktopKeyboardArea();
         };
-        return root;
+        return secureMode ? WrapSignInLayout(root, keys, navigation) : root;
     }
 
     KeyboardAreaSize? CurrentKeyboardArea() => KeyboardAreaSize.Measure(keyboardKeyGrid.ActualWidth, keyboardKeyGrid.ActualHeight);
