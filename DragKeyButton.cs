@@ -4,7 +4,11 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 
-enum DragKeySymbol { AutoClick, RightClick, DoubleClick, LeftDrag, MiddleDrag, Keyboard, WindowHeader, Undock, RightDrag, Power, KeyboardToTop, KeyboardToBottom, AutoClickPaused }
+enum DragKeySymbol
+{
+    AutoClick, RightClick, DoubleClick, LeftDrag, MiddleDrag, Keyboard, WindowHeader, Undock,
+    RightDrag, Power, KeyboardToTop, KeyboardToBottom, AutoClickPaused, WindowHeaderHidden
+}
 
 // Compact vector-only buttons; names and state remain available to assistive tools.
 sealed class DragKeyButton : Button

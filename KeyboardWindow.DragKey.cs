@@ -153,6 +153,7 @@ partial class KeyboardWindow
         dragKeyWin?.Refresh(cfg.AutoClick, mouseActions.Selected,
             mouseActions.IsDragging, !mainWindowActionsLocked, draggedWindow?.Title, windowResizeEdges != WindowResizeEdges.None,
             keyboardHidden || WindowState == WindowState.Minimized, KeyboardHeaderHidden);
+        dragKeyDockPreview?.SetHeaderHidden(KeyboardHeaderHidden);
         if (signInParkedAutoclick != null)
         {
             signInParkedAutoclick.Content = cfg.AutoClick ? "Autoklick på" : "Autoklick av";

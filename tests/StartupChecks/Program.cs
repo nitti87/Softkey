@@ -3171,6 +3171,16 @@ static class StartupChecks
         Point button = toggle.PointToScreen(new Point(toggle.ActualWidth / 2, toggle.ActualHeight / 2));
         Check(toolbar.TargetAt(button) == DwellTarget.ToggleKeyboardHeader && !toolbar.IsMoveAreaAt(button),
             placement + ": the header button supports dwell and is separate from the toolbar drag area");
+        void CheckHeaderArtwork(DragKeySymbol symbol)
+        {
+            var preview = Field<DragKeyDockPreview>(keyboard, "dragKeyDockPreview");
+            var previewButton = Field<Border>(preview, "windowHeader");
+            var expected = DragKeySymbols.Image(symbol);
+            Check(((Image)((Viewbox)toggle.Content).Child).Source == expected
+                && ((Image)((Viewbox)previewButton.Child).Child).Source == expected,
+                placement + ": the button and docking preview show " + symbol);
+        }
+        CheckHeaderArtwork(DragKeySymbol.WindowHeader);
         var mouseMenu = Field<Button[]>(keyboard, "menuHeaders").Single(header => Equals(header.Content, "Mus"));
         mouseMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var popup = Field<System.Windows.Controls.Primitives.Popup>(keyboard, "menuPopup");
@@ -3189,6 +3199,7 @@ static class StartupChecks
             placement + ": compact mode preserves key size, saved full dimensions, and docking");
         Check(System.Windows.Automation.AutomationProperties.GetName(toggle) == "Visa titelrad",
             placement + ": accessibility exposes the action to show the title bar");
+        CheckHeaderArtwork(DragKeySymbol.WindowHeaderHidden);
         mouseMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(popup.IsOpen && popup.PlacementTarget == menu && Native.GetWindowRect(handle, out var menuOpenBounds)
             && menuOpenBounds.Equals(compact), placement + ": the menu opens without shifting the titleless window");
@@ -3231,6 +3242,7 @@ static class StartupChecks
         Check(HasDesktopTitleBar(keyboard) && menu.IsVisible && after.Equals(before)
             && Math.Abs(keyboard.MinHeight - minimum) < 0.01 && Native.ForegroundWindow == foreground,
             placement + ": a dwell restores the exact frame, menu and title bar without taking focus");
+        CheckHeaderArtwork(DragKeySymbol.WindowHeader);
         if (placement != DragKeyPlacement.Right) return;
 
         keyboard.Height = keyboard.MinHeight; Pump();

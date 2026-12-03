@@ -259,6 +259,7 @@ sealed class DragKeyWindow : Window
             !keyboardToggle.IsEnabled ? "Pausad" : keyboardHidden ? "Tangentbordet dolt" : "Tangentbordet synligt");
         System.Windows.Automation.AutomationProperties.SetHelpText(keyboardToggle, $"{keyboardLabel}. {DisplayName} finns kvar.");
         string headerLabel = headerHidden ? "Visa titelrad" : "Dölj titelrad";
+        headerToggle.ChangeSymbol(headerHidden ? DragKeySymbol.WindowHeaderHidden : DragKeySymbol.WindowHeader);
         SetAction(headerToggle, headerLabel, headerHidden, enabled && actionsAvailable && !dragging && !keyboardHidden);
         SetAction(moveKeyboardEdge, KeyboardMoveLabel, false, enabled && actionsAvailable && !dragging && !keyboardHidden);
         headerToggle.ToolTip = headerLabel;

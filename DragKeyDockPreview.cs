@@ -8,10 +8,12 @@ sealed class DragKeyDockPreview : Border
     readonly UniformGrid symbols = new();
     readonly Border panelSurface;
     readonly Border rightDrag = PreviewButton(DragKeySymbol.RightDrag), middleDrag = PreviewButton(DragKeySymbol.MiddleDrag);
+    readonly Border windowHeader = PreviewButton(DragKeySymbol.WindowHeader);
     readonly Border moveKeyboardEdge = PreviewButton(DragKeySymbol.KeyboardToTop);
     readonly bool autoClickOnly;
     DragKeySize size = DragKeySize.Normal;
     bool keyboardMovesToTop = true;
+    bool headerHidden;
 
     public DragKeyDockPreview(bool autoClickOnly = false)
     {
@@ -24,7 +26,7 @@ sealed class DragKeyDockPreview : Border
         else
         {
             foreach (var icon in new[] { PreviewButton(DragKeySymbol.RightClick), PreviewButton(DragKeySymbol.DoubleClick),
-                PreviewButton(DragKeySymbol.LeftDrag), rightDrag, middleDrag, PreviewButton(DragKeySymbol.Keyboard), PreviewButton(DragKeySymbol.WindowHeader),
+                PreviewButton(DragKeySymbol.LeftDrag), rightDrag, middleDrag, PreviewButton(DragKeySymbol.Keyboard), windowHeader,
                 moveKeyboardEdge, PreviewButton(DragKeySymbol.Undock), PreviewButton(DragKeySymbol.Power) })
                 symbols.Children.Add(icon);
         }
@@ -65,9 +67,21 @@ sealed class DragKeyDockPreview : Border
     {
         if (keyboardMovesToTop == toTop) return;
         keyboardMovesToTop = toTop;
-        var artwork = DragKeyButton.CreateSymbol(toTop ? DragKeySymbol.KeyboardToTop : DragKeySymbol.KeyboardToBottom);
-        artwork.LayoutTransform = ((Viewbox)moveKeyboardEdge.Child).LayoutTransform;
-        moveKeyboardEdge.Child = artwork;
+        UpdateSymbol(moveKeyboardEdge, toTop ? DragKeySymbol.KeyboardToTop : DragKeySymbol.KeyboardToBottom);
+    }
+
+    public void SetHeaderHidden(bool hidden)
+    {
+        if (headerHidden == hidden) return;
+        headerHidden = hidden;
+        UpdateSymbol(windowHeader, hidden ? DragKeySymbol.WindowHeaderHidden : DragKeySymbol.WindowHeader);
+    }
+
+    static void UpdateSymbol(Border button, DragKeySymbol symbol)
+    {
+        var artwork = DragKeyButton.CreateSymbol(symbol);
+        artwork.LayoutTransform = ((Viewbox)button.Child).LayoutTransform;
+        button.Child = artwork;
     }
 
     public void SetPlacement(DragKeyPlacement placement)
