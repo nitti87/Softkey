@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 // Vad som händer när du klickar på en tangent, samt ordförslagen.
 partial class KeyboardWindow
@@ -13,6 +14,9 @@ partial class KeyboardWindow
     const string WordListFile = "words.json";
 
     Dictionary<string, int> words;   // ordlista: ord -> hur ofta det använts
+    readonly DispatcherTimer wordSaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(3) };
+    bool wordSaveTimerAttached;
+    bool wordsDirty;
     string currentWord = "";
     string[] suggestionCandidates = Array.Empty<string>();
     string statusMessage;
@@ -128,10 +132,17 @@ partial class KeyboardWindow
         }
         if (verifyingPassword && Native.ForegroundWindow != pinWindow) return;
         bool sent = ReportInputResult(keyInput(k));
+        if (sent && !secureMode && (ShowingEmailSuggestions || completedEmail.Address != null)
+            && (keyText != null || k.Label is "BkSp" or "Del"))
+            ScheduleDesktopTypingCheck(45);
         if (sent && !secureMode && completedPasswordField is { } filled && filled == focusedSuggestionField
             && Native.InputTarget() == (filled.Active, filled.Focus) && (keyText != null || k.Label is "BkSp" or "Del"))
             completedPasswordField = null;
-        if (sent && k.Label == "Cap" && (secureMode || desktopCapsHook == IntPtr.Zero)) capsLockOn = !capsLockOn;
+        if (sent && k.Label == "Cap")
+        {
+            capsLockOn = !capsLockOn;
+            lastSystemCapsLock = Native.CapsLockOn;
+        }
         bool released = ReleaseOneShotModifiers();
         if (secureMode || mainWindowActionsLocked || !sent || !released) { ClearWordBuffer(); return; }
         if (batch == null)
@@ -154,8 +165,10 @@ partial class KeyboardWindow
 
     async Task ReadPendingWordKeys(PendingWordKeys batch)
     {
-        var field = await Task.WhenAny(batch.Check, Task.Delay(DesktopWordFieldReader.WordCheckTimeoutMs)) == batch.Check
-            ? (await batch.Check).Field : null;
+        using var delayCancel = new System.Threading.CancellationTokenSource();
+        bool completedInTime = await Task.WhenAny(batch.Check, Task.Delay(DesktopWordFieldReader.WordCheckTimeoutMs, delayCancel.Token)) == batch.Check;
+        delayCancel.Cancel();
+        var field = completedInTime ? (await batch.Check).Field : null;
         ApplyPendingWordKeys(batch, field);
     }
 
@@ -225,6 +238,30 @@ partial class KeyboardWindow
         if (secureMode) return;
         int count = words.GetValueOrDefault(word);
         if (count < int.MaxValue) words[word] = count + 1;
+        ScheduleLearnedWordsSave();
+    }
+
+    void ScheduleLearnedWordsSave()
+    {
+        if (secureMode || storage == null || !IsLoaded) return;
+        wordsDirty = true;
+        if (!wordSaveTimerAttached)
+        {
+            wordSaveTimerAttached = true;
+            wordSaveTimer.Tick += (_, _) =>
+            {
+                wordSaveTimer.Stop();
+                if (secureMode || !wordsDirty || storage == null) return;
+                wordsDirty = false;
+                var snapshot = new Dictionary<string, int>(words);
+                _ = Task.Run(() =>
+                {
+                    lock (storageWriteLock) storage.Save(WordListFile, snapshot);
+                });
+            };
+        }
+        wordSaveTimer.Stop();
+        wordSaveTimer.Start();
     }
 
     void SaveWord(string word)
@@ -273,7 +310,12 @@ partial class KeyboardWindow
     bool UpdateWordList(Dictionary<string, int> updated)
     {
         if (secureMode) return false;
-        if (!storage.Save(WordListFile, updated)) return false;
+        wordSaveTimer.Stop();
+        lock (storageWriteLock)
+        {
+            if (!storage.Save(WordListFile, updated)) return false;
+            wordsDirty = false;
+        }
         words = updated;
         RefreshWordFeedback();
         return true;
@@ -319,6 +361,7 @@ partial class KeyboardWindow
         if (passwordSuggestionAction != null)
             passwordSuggestionAction.Visibility = showPasswordAction ? Visibility.Visible : Visibility.Collapsed;
         RefreshSuggestionButtons();
+        RefreshOutsideClickHook();
     }
 
     void RefreshSuggestionButtons()

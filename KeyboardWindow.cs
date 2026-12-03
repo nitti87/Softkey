@@ -30,6 +30,7 @@ partial class KeyboardWindow : Window
 
     readonly Settings cfg;
     readonly JsonFileStorage storage;
+    readonly object storageWriteLock = new();
     readonly bool secureMode;
     Func<bool> inputDesktopActive = () => DesktopContext.IsCurrentInputDesktop;
     readonly HashSet<KeyDef> held = new();            // modifiertangenter som är nedtryckta just nu
@@ -53,6 +54,7 @@ partial class KeyboardWindow : Window
     TabbedWordListWindow wordListWin;
     bool mainWindowActionsLocked;
     bool capsLockOn;
+    bool lastSystemCapsLock;
     IntPtr displayedKeyboardLayout;
     int displayedKeyboardLayer = -1;
     string displayedKeyboardAccent;
@@ -78,7 +80,7 @@ partial class KeyboardWindow : Window
             beginDesktopWordFieldRead = target => desktopWordFieldReader.BeginRead(target);
             savedTextStore = new SavedTextStore(storage);
         }
-        capsLockOn = Native.CapsLockOn;
+        capsLockOn = lastSystemCapsLock = Native.CapsLockOn;
         cfg = secureMode ? startupSettings ?? new Settings()
             : storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json") ?? storage.Load("settings.json", new Settings());
         cfg.Normalize();
@@ -126,6 +128,7 @@ partial class KeyboardWindow : Window
 
         SizeChanged += (_, _) =>
         {
+            InvalidateIdleDwellPoint();
             RememberKeyboardSize();
             RefreshKeyboardMoveDestination();
         };
@@ -168,11 +171,16 @@ partial class KeyboardWindow : Window
             }
             StopTopmostEnforcement();
             dwellTimer.Stop();
+            wordSaveTimer.Stop();
             CaptureWindowPositions();
             if (!secureMode)
             {
-                storage.Save("settings.json", cfg);
-                storage.Save(WordListFile, words);
+                lock (storageWriteLock)
+                {
+                    storage.Save("settings.json", cfg);
+                    storage.Save(WordListFile, words);
+                    wordsDirty = false;
+                }
             }
         };
 
@@ -191,7 +199,8 @@ partial class KeyboardWindow : Window
     {
         CaptureWindowPositions();
         if (secureMode) return false; // Sign-in settings are read-only; never open a user's data files.
-        bool saved = storage.Save("settings.json", cfg);
+        bool saved;
+        lock (storageWriteLock) saved = storage.Save("settings.json", cfg);
         ShowStatusMessage(saved ? null : "Kunde inte spara inställningarna");
         return saved;
     }
@@ -302,6 +311,14 @@ partial class KeyboardWindow : Window
         button.Foreground = foreground;
         button.BorderBrush = border;
         button.BorderThickness = new Thickness(1);
+    }
+
+    void SyncCapsLock()
+    {
+        bool systemCaps = Native.CapsLockOn;
+        if (systemCaps == lastSystemCapsLock) return;
+        lastSystemCapsLock = systemCaps;
+        capsLockOn = systemCaps;
     }
 
     void RefreshKeyboardLabels()
@@ -435,6 +452,7 @@ partial class KeyboardWindow : Window
     {
         positionTrackingReady = false;
         positionSaveTimer.Stop();
+        wordSaveTimer.Stop();
         CancelMouseAction();
         StopWindowDragTracking();
         dragKeyWin?.CloseWithApplication();
@@ -688,6 +706,7 @@ partial class KeyboardWindow : Window
     void SetMainWindowActionsAvailable(bool available)
     {
         mainWindowActionsLocked = !available;
+        InvalidateIdleDwellPoint();
         if (!available)
         {
             CancelMouseAction();

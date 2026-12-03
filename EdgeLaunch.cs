@@ -344,6 +344,10 @@ static class EdgeLaunch
         var gesture = new EdgeLaunchGesture();
         EdgeLaunchSettings settings = null;
         Native.RECT lastArea = default;
+        Native.RECT? positionedZone = null;
+        long lastInstallCheck = long.MinValue / 2;
+        var activeInterval = TimeSpan.FromMilliseconds(100);
+        var idleInterval = TimeSpan.FromMilliseconds(500);
         var panel = new Window
         {
             Title = "Starta SoftKey", Topmost = true, ShowActivated = false, ShowInTaskbar = false,
@@ -353,18 +357,33 @@ static class EdgeLaunch
         panel.SizeToContent = SizeToContent.Manual;
         panel.WindowStartupLocation = WindowStartupLocation.Manual;
         panel.SourceInitialized += (_, _) => Native.NoActivate(new WindowInteropHelper(panel).Handle);
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        var timer = new DispatcherTimer { Interval = activeInterval };
+        void HideFlyout()
+        {
+            if (!panel.IsVisible) return;
+            panel.Hide();
+            positionedZone = null;
+        }
         timer.Tick += (_, _) =>
         {
-            if (paused.WaitOne(0) || File.Exists(installLock) || !IsEnabled(root)) { app.Shutdown(); return; }
+            if (paused.WaitOne(0)) { app.Shutdown(); return; }
             long now = Environment.TickCount64;
-            if (DesktopStartupReady.IsSet(sid) || !StartupLauncher.IsUnlockedDesktop() || Native.LeftMouseButtonDown ||
+            if (now - lastInstallCheck >= 2000)
+            {
+                lastInstallCheck = now;
+                if (File.Exists(installLock) || !IsEnabled(root)) { app.Shutdown(); return; }
+            }
+            bool softKeyRunning = DesktopStartupReady.IsSet(sid);
+            bool unlocked = !softKeyRunning && StartupLauncher.IsUnlockedDesktop();
+            var desiredInterval = softKeyRunning || !unlocked ? idleInterval : activeInterval;
+            if (timer.Interval != desiredInterval) timer.Interval = desiredInterval;
+            if (softKeyRunning || !unlocked || Native.LeftMouseButtonDown ||
                 !Native.GetCursorPos(out var point) ||
                 !WindowPositioning.TryPrimaryWorkArea(out var area))
             {
                 settings = null;
                 gesture.Observe(false, now);
-                if (panel.IsVisible) panel.Hide();
+                HideFlyout();
                 return;
             }
             settings ??= ReadSettings();
@@ -372,22 +391,28 @@ static class EdgeLaunch
             {
                 lastArea = area;
                 gesture.Observe(false, now);
-                if (panel.IsVisible) panel.Hide();
+                HideFlyout();
             }
             var zone = settings.Target(area);
             double? value = gesture.Observe(EdgeLaunchSettings.Contains(zone, point), now);
-            if (value is null) { if (panel.IsVisible) panel.Hide(); return; }
+            if (value is null) { HideFlyout(); return; }
             progress.Value = value.Value;
             if (value == 1)
             {
-                panel.Hide();
+                HideFlyout();
+                if (File.Exists(installLock) || !IsEnabled(root)) { app.Shutdown(); return; }
                 try { StartupLauncher.LaunchFromCorner(installation, sid); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                 { LogonDiagnostics.Record("corner-launch-failed"); }
                 return;
             }
-            if (!panel.IsVisible) panel.Show();
-            PositionFlyoutToZone(panel, visuals, zone);
+            bool shownNow = !panel.IsVisible;
+            if (shownNow) panel.Show();
+            if (shownNow || positionedZone is not { } previousZone || !previousZone.Equals(zone))
+            {
+                PositionFlyoutToZone(panel, visuals, zone);
+                positionedZone = zone;
+            }
         };
         timer.Start();
         try { return app.Run(); }

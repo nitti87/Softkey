@@ -14,11 +14,20 @@ partial class KeyboardWindow
     Func<DesktopWordField> readDesktopWordField;
     Func<(IntPtr Active, IntPtr Focus), Task<(DesktopWordField Field, string EmailPrefix)>> beginDesktopWordFieldRead;
     Func<(IntPtr Active, IntPtr Focus)> readDesktopTypingTarget = Native.InputTarget;
+    const uint EventObjectFocus = 0x8005;
+    const uint EventObjectValueChange = 0x800E;
+    static readonly TimeSpan InitialTypingCheckDelay = TimeSpan.FromMilliseconds(120);
+    static readonly TimeSpan CoalescedTypingCheckDelay = TimeSpan.FromMilliseconds(35);
+    static readonly TimeSpan FallbackTypingPollInterval = TimeSpan.FromMilliseconds(250);
+
     readonly DesktopWordFieldReader displayedWordFieldReader = new();
     DispatcherTimer desktopTypingTimer;
-    IntPtr desktopCapsHook;
-    LowLevelMouseProc desktopCapsProc;
-    bool capsKeyDown, checkingDisplayedWord;
+    DispatcherTimer desktopLabelTimer;
+    IntPtr typingForegroundHook, typingFocusHook, typingValueHook;
+    WinEventProc typingEventProc;
+    bool typingTimerCompletedOneShot;
+    bool typingCheckQueuedWhileBusy;
+    bool checkingDisplayedWord;
     CancellationTokenSource emailInsertion;
     int focusVersion;
     DesktopWordField focusedSuggestionField;
@@ -27,46 +36,103 @@ partial class KeyboardWindow
     (DesktopWordField Field, string Address) completedEmail;
 
     bool ShowingEmailSuggestions => cfg.SpecificSuggestionsEnabled && focusedSuggestionField?.Kind == DesktopInputKind.Email;
+    bool TypingEventsSuppressed => desktopTypingTimer != null && !desktopTypingTimer.IsEnabled && !typingTimerCompletedOneShot;
 
     void StartDesktopTypingTracking()
     {
-        desktopCapsProc = TrackDesktopCapsLock;
-        using var process = System.Diagnostics.Process.GetCurrentProcess();
-        desktopCapsHook = SetWindowsHookEx(13, desktopCapsProc, GetModuleHandle(process.MainModule.ModuleName), 0);
+        typingEventProc ??= OnDesktopTypingWinEvent;
+        const uint hookFlags = WinEventOutOfContext | WinEventSkipOwnProcess;
+        if (typingForegroundHook == IntPtr.Zero)
+            typingForegroundHook = SetWinEventHook(EventSystemForeground, EventSystemForeground,
+                IntPtr.Zero, typingEventProc, 0, 0, hookFlags);
+        if (typingFocusHook == IntPtr.Zero)
+            typingFocusHook = SetWinEventHook(EventObjectFocus, EventObjectFocus,
+                IntPtr.Zero, typingEventProc, 0, 0, hookFlags);
+        if (typingValueHook == IntPtr.Zero)
+            typingValueHook = SetWinEventHook(EventObjectValueChange, EventObjectValueChange,
+                IntPtr.Zero, typingEventProc, 0, 0, hookFlags);
+
+        bool eventDriven = typingForegroundHook != IntPtr.Zero && typingFocusHook != IntPtr.Zero;
+        typingTimerCompletedOneShot = false;
+        typingCheckQueuedWhileBusy = false;
         desktopTypingTimer = new DispatcherTimer(DispatcherPriority.Background)
-            { Interval = TimeSpan.FromMilliseconds(200) };
+        {
+            Interval = eventDriven ? InitialTypingCheckDelay : FallbackTypingPollInterval
+        };
         desktopTypingTimer.Tick += PollDesktopTyping;
         desktopTypingTimer.Start();
+
+        desktopLabelTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(500)
+        };
+        desktopLabelTimer.Tick += (_, _) =>
+        {
+            if (inputRecoveryPending || desktopSessionSuspended || !IsVisible) return;
+            SyncCapsLock();
+            RefreshKeyboardLabels();
+        };
+        desktopLabelTimer.Start();
     }
 
     void StopDesktopTypingTracking()
     {
         desktopTypingTimer?.Stop();
+        desktopLabelTimer?.Stop();
         pendingWordKeys = null;
-        if (desktopCapsHook != IntPtr.Zero) UnhookWindowsHookEx(desktopCapsHook);
-        desktopCapsHook = IntPtr.Zero;
+        typingCheckQueuedWhileBusy = false;
+        if (typingForegroundHook != IntPtr.Zero) UnhookWinEvent(typingForegroundHook);
+        if (typingFocusHook != IntPtr.Zero) UnhookWinEvent(typingFocusHook);
+        if (typingValueHook != IntPtr.Zero) UnhookWinEvent(typingValueHook);
+        typingForegroundHook = typingFocusHook = typingValueHook = IntPtr.Zero;
     }
 
-    IntPtr TrackDesktopCapsLock(int code, IntPtr message, IntPtr data)
+    void OnDesktopTypingWinEvent(IntPtr hook, uint eventType, IntPtr window, int objectId,
+        int childId, uint eventThread, uint eventTime)
     {
-        // WH_KEYBOARD_LL provides the Windows virtual key as the first field.
-        if (code >= 0 && data != IntPtr.Zero && Marshal.ReadInt32(data) == 0x14)
+        try
         {
-            int kind = message.ToInt32();
-            if (kind is 0x0101 or 0x0105) capsKeyDown = false;
-            else if ((kind is 0x0100 or 0x0104) && !capsKeyDown)
+            if (desktopSessionSuspended || inputRecoveryPending || Dispatcher.HasShutdownStarted || !IsVisible) return;
+            if (eventType == EventObjectValueChange)
             {
-                capsKeyDown = true;
-                capsLockOn = !capsLockOn;
+                if ((!ShowingEmailSuggestions && completedEmail.Address == null)
+                    || focusedSuggestionField is not { } field
+                    || window == IntPtr.Zero
+                    || (window != field.Focus && window != field.Active))
+                    return;
             }
+            ScheduleDesktopTypingCheck();
         }
-        return CallNextHookEx(desktopCapsHook, code, message, data);
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"Typing event callback failed: {ex.GetType().Name}");
+        }
+    }
+
+    void ScheduleDesktopTypingCheck(int delayMs = 35)
+    {
+        if (desktopTypingTimer == null || TypingEventsSuppressed || desktopSessionSuspended || Dispatcher.HasShutdownStarted)
+            return;
+        if (checkingDisplayedWord)
+        {
+            typingCheckQueuedWhileBusy = true;
+            return;
+        }
+        desktopTypingTimer.Stop();
+        desktopTypingTimer.Interval = delayMs == 35 ? CoalescedTypingCheckDelay : TimeSpan.FromMilliseconds(delayMs);
+        desktopTypingTimer.Start();
     }
 
     async void PollDesktopTyping(object sender, EventArgs e)
     {
+        bool eventDriven = typingForegroundHook != IntPtr.Zero && typingFocusHook != IntPtr.Zero;
+        if (eventDriven && sender != null)
+        {
+            typingTimerCompletedOneShot = true;
+            desktopTypingTimer.Stop();
+        }
         if (inputRecoveryPending || desktopSessionSuspended || !IsVisible) return;
-        if (desktopCapsHook == IntPtr.Zero) capsLockOn = Native.CapsLockOn;
+        SyncCapsLock();
         RefreshKeyboardLabels();
         if (checkingDisplayedWord || mainWindowActionsLocked) return;
         var target = readDesktopTypingTarget();
@@ -81,7 +147,10 @@ partial class KeyboardWindow
         try
         {
             // A delayed provider has not reported a focus change.
-            if (await Task.WhenAny(check, Task.Delay(160)) != check) return;
+            using var delayCancel = new CancellationTokenSource();
+            bool completedInTime = await Task.WhenAny(check, Task.Delay(160, delayCancel.Token)) == check;
+            delayCancel.Cancel();
+            if (!completedInTime) return;
             var actual = await check;
             if (!Dispatcher.HasShutdownStarted && IsVisible && !desktopSessionSuspended && !mainWindowActionsLocked
                 && focusVersion == version && readDesktopTypingTarget() == target)
@@ -91,7 +160,16 @@ partial class KeyboardWindow
         {
             System.Diagnostics.Trace.TraceWarning("SoftKey desktop typing poll skipped ({0}).", ex.GetType().Name);
         }
-        finally { checkingDisplayedWord = false; }
+        finally
+        {
+            checkingDisplayedWord = false;
+            if (typingCheckQueuedWhileBusy && eventDriven && !TypingEventsSuppressed && !desktopSessionSuspended)
+            {
+                typingCheckQueuedWhileBusy = false;
+                ScheduleDesktopTypingCheck();
+            }
+            else typingCheckQueuedWhileBusy = false;
+        }
     }
 
     void ClearFocusedSuggestions()

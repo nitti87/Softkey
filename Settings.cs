@@ -74,6 +74,8 @@ class Settings
     }
 
     static double NormalizeDockPosition(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
+
+    internal Settings Clone() => (Settings)MemberwiseClone();
 }
 static class SoftKeyStorage
 {

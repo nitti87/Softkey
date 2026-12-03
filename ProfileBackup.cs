@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -120,44 +123,63 @@ sealed record StartupBackupSection(StartupChoices Choices, EdgeLaunchConfigurati
 
 sealed record PlainSavedTextItem(Guid Id, string Name, SavedTextKind Kind, byte[] Value);
 
-sealed record EncryptedSavedTextsPayload(int Iterations, int Count, string SaltBase64, string NonceBase64, string TagBase64, string CiphertextBase64)
+sealed record EncryptedSavedTextsPayload(int Iterations, int Count, string SaltBase64, string NonceBase64, string TagBase64, string CiphertextBase64, int Version = 0)
 {
-    const int DefaultIterations = 210_000;
+    public const int MinPasswordLength = 8;
+    const int CurrentVersion = 2;
+    const int DefaultIterations = 310_000;
     const int SaltBytes = 16;
     const int NonceBytes = 12;
     const int TagBytes = 16;
     const int KeyBytes = 32;
 
     public bool IsValidShape =>
-        Iterations is >= 100_000 and <= 1_000_000
+        Version is 0 or CurrentVersion
+        && Iterations is >= 100_000 and <= 1_000_000
         && Count is >= 0 and <= 10_000
         && !string.IsNullOrWhiteSpace(SaltBase64)
         && !string.IsNullOrWhiteSpace(NonceBase64)
         && !string.IsNullOrWhiteSpace(TagBase64)
         && CiphertextBase64 != null;
 
+    static byte[] AssociatedData(int version, int iterations, int count) =>
+        Encoding.ASCII.GetBytes(FormattableString.Invariant($"SoftKey.SavedTexts.v{version}:{iterations}:{count}"));
+
     public static EncryptedSavedTextsPayload Encrypt(IReadOnlyList<PlainSavedTextItem> items, string password)
     {
-        if (string.IsNullOrEmpty(password) || password.Length < 4)
-            throw new ArgumentException("Välj ett lösenord med minst 4 tecken.");
+        if (string.IsNullOrEmpty(password) || password.Length < MinPasswordLength)
+            throw new ArgumentException($"Välj ett lösenord med minst {MinPasswordLength} tecken.");
+        return EncryptWithKey(items, salt => DeriveKey(password, salt, DefaultIterations));
+    }
 
+    public static EncryptedSavedTextsPayload Encrypt(IReadOnlyList<PlainSavedTextItem> items, SecureString password)
+    {
+        if (password == null || password.Length < MinPasswordLength)
+            throw new ArgumentException($"Välj ett lösenord med minst {MinPasswordLength} tecken.");
+        return EncryptWithKey(items, salt => DeriveKey(password, salt, DefaultIterations));
+    }
+
+    static EncryptedSavedTextsPayload EncryptWithKey(IReadOnlyList<PlainSavedTextItem> items, Func<byte[], byte[]> deriveKey)
+    {
         byte[] salt = RandomNumberGenerator.GetBytes(SaltBytes);
         byte[] nonce = RandomNumberGenerator.GetBytes(NonceBytes);
         byte[] tag = new byte[TagBytes];
-        byte[] key = DeriveKey(password, salt, DefaultIterations);
+        byte[] key = deriveKey(salt);
         byte[] plainBytes = JsonSerializer.SerializeToUtf8Bytes(items);
         byte[] cipherBytes = new byte[plainBytes.Length];
+        byte[] aad = AssociatedData(CurrentVersion, DefaultIterations, items.Count);
         try
         {
             using var aes = new AesGcm(key, TagBytes);
-            aes.Encrypt(nonce, plainBytes, cipherBytes, tag);
+            aes.Encrypt(nonce, plainBytes, cipherBytes, tag, aad);
             return new EncryptedSavedTextsPayload(
                 DefaultIterations,
                 items.Count,
                 Convert.ToBase64String(salt),
                 Convert.ToBase64String(nonce),
                 Convert.ToBase64String(tag),
-                Convert.ToBase64String(cipherBytes));
+                Convert.ToBase64String(cipherBytes),
+                CurrentVersion);
         }
         finally
         {
@@ -170,6 +192,18 @@ sealed record EncryptedSavedTextsPayload(int Iterations, int Count, string SaltB
     {
         if (string.IsNullOrEmpty(password))
             throw new CryptographicException("Ange lösenordet för säkerhetskopian.");
+        return DecryptWithKey(salt => DeriveKey(password, salt, Iterations));
+    }
+
+    public PlainSavedTextItem[] Decrypt(SecureString password)
+    {
+        if (password == null || password.Length == 0)
+            throw new CryptographicException("Ange lösenordet för säkerhetskopian.");
+        return DecryptWithKey(salt => DeriveKey(password, salt, Iterations));
+    }
+
+    PlainSavedTextItem[] DecryptWithKey(Func<byte[], byte[]> deriveKey)
+    {
         if (!IsValidShape)
             throw new InvalidDataException();
 
@@ -183,14 +217,17 @@ sealed record EncryptedSavedTextsPayload(int Iterations, int Count, string SaltB
         if (cipherBytes.Length > 4 * 1024 * 1024)
             throw new InvalidDataException();
 
-        byte[] key = DeriveKey(password, salt, Iterations);
+        byte[] key = deriveKey(salt);
         byte[] plainBytes = new byte[cipherBytes.Length];
         try
         {
             using var aes = new AesGcm(key, TagBytes);
-            aes.Decrypt(nonce, cipherBytes, tag, plainBytes);
+            if (Version == CurrentVersion)
+                aes.Decrypt(nonce, cipherBytes, tag, plainBytes, AssociatedData(CurrentVersion, Iterations, Count));
+            else
+                aes.Decrypt(nonce, cipherBytes, tag, plainBytes);
             var items = JsonSerializer.Deserialize<PlainSavedTextItem[]>(plainBytes) ?? Array.Empty<PlainSavedTextItem>();
-            if (items.Length > 10_000 || items.Any(item =>
+            if (items.Length > 10_000 || (Version == CurrentVersion && items.Length != Count) || items.Any(item =>
                 item == null || item.Id == Guid.Empty || string.IsNullOrWhiteSpace(item.Name)
                 || item.Name.Length > 256 || !SavedTextStore.IsSpecificKind(item.Kind)
                 || item.Value == null || item.Value.Length is <= 0 or > 16384))
@@ -214,6 +251,26 @@ sealed record EncryptedSavedTextsPayload(int Iterations, int Count, string SaltB
         finally
         {
             CryptographicOperations.ZeroMemory(passwordBytes);
+        }
+    }
+
+    static byte[] DeriveKey(SecureString password, byte[] salt, int iterations)
+    {
+        IntPtr unmanaged = Marshal.SecureStringToGlobalAllocUnicode(password);
+        char[] chars = new char[password.Length];
+        byte[] passwordBytes = null;
+        try
+        {
+            Marshal.Copy(unmanaged, chars, 0, chars.Length);
+            passwordBytes = new byte[Encoding.UTF8.GetByteCount(chars)];
+            Encoding.UTF8.GetBytes(chars, 0, chars.Length, passwordBytes, 0);
+            return Rfc2898DeriveBytes.Pbkdf2(passwordBytes, salt, iterations, HashAlgorithmName.SHA256, KeyBytes);
+        }
+        finally
+        {
+            Marshal.ZeroFreeGlobalAllocUnicode(unmanaged);
+            CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(chars.AsSpan()));
+            if (passwordBytes != null) CryptographicOperations.ZeroMemory(passwordBytes);
         }
     }
 }
@@ -255,7 +312,29 @@ sealed class ProfileBackup
         EdgeLaunchConfiguration edgeLaunch,
         Dictionary<string, int> currentWords,
         IReadOnlyList<PlainSavedTextItem> savedTexts = null,
-        string encryptionPassword = null)
+        string encryptionPassword = null) =>
+        CreateCore(parts, currentSettings, startupChoices, edgeLaunch, currentWords, savedTexts,
+            items => EncryptedSavedTextsPayload.Encrypt(items, encryptionPassword));
+
+    public static ProfileBackup Create(
+        ProfileBackupParts parts,
+        Settings currentSettings,
+        StartupChoices startupChoices,
+        EdgeLaunchConfiguration edgeLaunch,
+        Dictionary<string, int> currentWords,
+        IReadOnlyList<PlainSavedTextItem> savedTexts,
+        SecureString encryptionPassword) =>
+        CreateCore(parts, currentSettings, startupChoices, edgeLaunch, currentWords, savedTexts,
+            items => EncryptedSavedTextsPayload.Encrypt(items, encryptionPassword));
+
+    static ProfileBackup CreateCore(
+        ProfileBackupParts parts,
+        Settings currentSettings,
+        StartupChoices startupChoices,
+        EdgeLaunchConfiguration edgeLaunch,
+        Dictionary<string, int> currentWords,
+        IReadOnlyList<PlainSavedTextItem> savedTexts,
+        Func<IReadOnlyList<PlainSavedTextItem>, EncryptedSavedTextsPayload> encryptSecrets)
     {
         var actualParts = ProfileBackupParts.None;
         AutoclickBackupSection autoclick = null;
@@ -286,7 +365,7 @@ sealed class ProfileBackup
         }
         if (parts.HasFlag(ProfileBackupParts.SavedTexts))
         {
-            encryptedSecrets = EncryptedSavedTextsPayload.Encrypt(savedTexts ?? Array.Empty<PlainSavedTextItem>(), encryptionPassword);
+            encryptedSecrets = encryptSecrets(savedTexts ?? Array.Empty<PlainSavedTextItem>());
             actualParts |= ProfileBackupParts.SavedTexts;
         }
 
@@ -376,9 +455,30 @@ sealed class ProfileBackup
 
     public void Write(string path)
     {
-        if (!path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)) throw new IOException();
-        var storage = new JsonFileStorage(Path.GetDirectoryName(path));
-        if (!storage.Save(Path.GetFileName(path), this)) throw new IOException();
+        if (string.IsNullOrWhiteSpace(path) || !path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
+            throw new IOException();
+        string fullPath = Path.GetFullPath(path);
+        string dir = Path.GetDirectoryName(fullPath) ?? throw new IOException();
+        string temporary = fullPath + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            Directory.CreateDirectory(dir);
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, this);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, fullPath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            throw new IOException("Säkerhetskopian kunde inte sparas.", ex);
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     public Dictionary<string, int> MergeWords(Dictionary<string, int> current)

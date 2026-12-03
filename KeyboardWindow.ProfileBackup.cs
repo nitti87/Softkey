@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
@@ -12,6 +14,7 @@ partial class KeyboardWindow
     const string ProfileBackupFilter = "SoftKey-säkerhetskopia (*.softkey-profile.json)|*.softkey-profile.json";
     ProfileBackupWindow profileBackupWindow;
     bool profileFilePickerOpen;
+    bool exportSecretsAuthorized;
 
     // Testbara anslutningar för Startup och Kantstart så att isolerade tester inte rör Windows-registret.
     internal ISoftKeyStartupService BackupStartupServiceOverride { get; set; }
@@ -52,7 +55,9 @@ partial class KeyboardWindow
                 return ChooseProfileFile(picker, owner) ? picker.FileName : null;
             },
             exportProfile: ExportProfileWithSelection,
-            applyRestoreAsync: ApplyProfileBackupLiveAsync)
+            applyRestoreAsync: ApplyProfileBackupLiveAsync,
+            authorizeExportAsync: AuthorizeSecretExportAsync,
+            revokeExportAuthorization: () => exportSecretsAuthorized = false)
         {
             Owner = this,
             Topmost = cfg.AlwaysOnTop
@@ -62,6 +67,7 @@ partial class KeyboardWindow
         window.InputAvailabilityChanged += RefreshDialogKeys;
         window.Closed += (_, _) =>
         {
+            exportSecretsAuthorized = false;
             window.InputAvailabilityChanged -= RefreshDialogKeys;
             profileBackupWindow = null;
             SetMainWindowActionsAvailable(true);
@@ -114,8 +120,26 @@ partial class KeyboardWindow
         return !useInstalledLayout || EdgeLaunch.ApplyConfiguration(desired);
     }
 
-    void ExportProfileWithSelection(string path, ProfileBackupParts parts, string password)
+    async Task<string> AuthorizeSecretExportAsync(Window owner, ProfileBackupParts parts)
     {
+        exportSecretsAuthorized = false;
+        if (!parts.HasFlag(ProfileBackupParts.SavedTexts)) return null;
+        if (secureMode || desktopSessionSuspended) return "Säkerhetskopian kan bara sparas på det vanliga skrivbordet.";
+        bool hasPasswords = savedTextStore?.Read().Any(entry => entry.Kind == SavedTextKind.Password) == true;
+        if (!hasPasswords) return null;
+        var result = await VerifySavedPasswords(owner);
+        if (desktopSessionSuspended || profileBackupWindow != owner || !owner.IsVisible)
+            return "Säkerhetskopieringen avbröts.";
+        if (result == WindowsHelloResult.Cancelled) return "Verifieringen avbröts.";
+        if (!result.AllowsPasswordUse()) return "Windows Hello kunde inte verifiera dig. Försök igen.";
+        exportSecretsAuthorized = true;
+        return null;
+    }
+
+    void ExportProfileWithSelection(string path, ProfileBackupParts parts, SecureString password)
+    {
+        bool authorized = exportSecretsAuthorized;
+        exportSecretsAuthorized = false;
         CaptureWindowPositions();
 
         StartupChoices startupChoices = new(false, false, false);
@@ -132,34 +156,53 @@ partial class KeyboardWindow
         }
 
         List<PlainSavedTextItem> plainSecrets = null;
-        if (parts.HasFlag(ProfileBackupParts.SavedTexts))
+        try
         {
-            plainSecrets = new List<PlainSavedTextItem>();
-            if (savedTextStore != null)
+            if (parts.HasFlag(ProfileBackupParts.SavedTexts))
             {
-                foreach (var entry in savedTextStore.Read())
+                plainSecrets = new List<PlainSavedTextItem>();
+                if (savedTextStore != null)
                 {
-                    byte[] decrypted = SavedTextStore.Open(entry);
-                    if (decrypted is { Length: > 0 })
-                        plainSecrets.Add(new PlainSavedTextItem(entry.Id, entry.Name, entry.Kind, decrypted));
+                    var entries = savedTextStore.Read();
+                    if (!authorized && entries.Any(entry => entry.Kind == SavedTextKind.Password))
+                        throw new UnauthorizedAccessException("Verifiera med Windows Hello innan sparade lösenord exporteras.");
+                    foreach (var entry in entries)
+                    {
+                        byte[] decrypted = SavedTextStore.Open(entry);
+                        if (decrypted is { Length: > 0 })
+                            plainSecrets.Add(new PlainSavedTextItem(entry.Id, entry.Name, entry.Kind, decrypted));
+                    }
                 }
             }
-        }
 
-        var backup = ProfileBackup.Create(parts, cfg, startupChoices, edgeConfig, words, plainSecrets, password);
-        backup.Write(path);
+            var backup = ProfileBackup.Create(parts, cfg, startupChoices, edgeConfig, words, plainSecrets, password);
+            backup.Write(path);
+        }
+        finally
+        {
+            if (plainSecrets != null)
+            {
+                foreach (var item in plainSecrets)
+                    if (item?.Value != null)
+                        CryptographicOperations.ZeroMemory(item.Value);
+            }
+        }
     }
 
     async Task<string> ApplyProfileBackupLiveAsync(
         ProfileBackup backup,
         ProfileBackupParts selectedParts,
-        string password,
+        SecureString password,
         ProfileRestoreProgressWindow cover)
     {
         // Validate the password and protect all entries before applying any changes.
         SavedTextEntry[] preparedSecrets = null;
         if (selectedParts.HasFlag(ProfileBackupParts.SavedTexts) && backup.EncryptedSavedTexts != null)
-            preparedSecrets = await Task.Run(() => SavedTextStore.PrepareRestore(backup.EncryptedSavedTexts, password));
+        {
+            using var passwordCopy = password?.Copy();
+            passwordCopy?.MakeReadOnly();
+            preparedSecrets = await Task.Run(() => SavedTextStore.PrepareRestore(backup.EncryptedSavedTexts, passwordCopy));
+        }
 
         var steps = new List<ProfileBackupParts>();
         if (selectedParts.HasFlag(ProfileBackupParts.Autoclick) && backup.Autoclick != null)

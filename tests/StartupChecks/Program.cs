@@ -4070,6 +4070,10 @@ static class StartupChecks
             var selectivePath = Path.Combine(directory.FullName, "selective" + ProfileBackup.Extension);
             var secretId = Guid.NewGuid();
             var secretBytes = Encoding.Unicode.GetBytes("mitt-lösenord-123");
+            bool shortPasswordRejected = false;
+            try { EncryptedSavedTextsPayload.Encrypt(new[] { new PlainSavedTextItem(secretId, "Konto", SavedTextKind.Password, secretBytes) }, "kort123"); }
+            catch (ArgumentException) { shortPasswordRejected = true; }
+            Check(shortPasswordRejected, "backup secret encryption rejects passwords shorter than 8 characters");
             ProfileBackup.Create(
                 ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts,
                 new Settings { DwellMs = 750, JitterPx = 22 },
@@ -4078,6 +4082,15 @@ static class StartupChecks
                 new Dictionary<string, int> { ["ej-vald"] = 1 },
                 new[] { new PlainSavedTextItem(secretId, "E-postkonto", SavedTextKind.Password, secretBytes) },
                 "stark-kod").Write(selectivePath);
+            ProfileBackup.Create(
+                ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts,
+                new Settings { DwellMs = 750, JitterPx = 22 },
+                new StartupChoices(true, true, false),
+                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9)),
+                new Dictionary<string, int> { ["ej-vald"] = 1 },
+                new[] { new PlainSavedTextItem(secretId, "E-postkonto", SavedTextKind.Password, secretBytes) },
+                "stark-kod").Write(selectivePath);
+            Check(!File.Exists(selectivePath + ".bak"), "overwriting a profile backup file leaves no .bak file behind");
             var selectiveRead = ProfileBackup.Read(selectivePath);
             Check(selectiveRead.AvailableParts == (ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts)
                 && selectiveRead.Words == null && selectiveRead.Keyboard == null
@@ -4086,10 +4099,13 @@ static class StartupChecks
             bool wrongPasswordRejected = false;
             try { selectiveRead.EncryptedSavedTexts.Decrypt("fel-kod"); }
             catch (System.Security.Cryptography.CryptographicException) { wrongPasswordRejected = true; }
+            bool tamperedMetadataRejected = false;
+            try { (selectiveRead.EncryptedSavedTexts with { Count = 2 }).Decrypt("stark-kod"); }
+            catch (System.Security.Cryptography.CryptographicException) { tamperedMetadataRejected = true; }
             var unlocked = selectiveRead.EncryptedSavedTexts.Decrypt("stark-kod");
-            Check(wrongPasswordRejected && unlocked.Length == 1 && unlocked[0].Id == secretId
+            Check(wrongPasswordRejected && tamperedMetadataRejected && unlocked.Length == 1 && unlocked[0].Id == secretId
                 && unlocked[0].Value.SequenceEqual(secretBytes),
-                "AES-GCM encrypted saved texts reject wrong passwords and round-trip exact secret bytes");
+                "AES-GCM encrypted saved texts reject wrong passwords and tampered metadata while round-tripping exact secret bytes");
 
             var savedTexts = new SavedTextStore(storage);
             var existingId = Guid.NewGuid();
@@ -4139,10 +4155,14 @@ static class StartupChecks
             keyboard.Width = keyboard.MinWidth;
             keyboard.Height = keyboard.MinHeight;
             ShowOffscreen(keyboard);
+            Check(Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
+                "the low-level mouse hook stays detached while idle without open menus, drags or active words");
             Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
             typeof(KeyboardWindow).GetField("currentWord", Fields).SetValue(keyboard, "prov");
             typeof(KeyboardWindow).GetField("wordTarget", Fields).SetValue(keyboard, ((IntPtr)1, (IntPtr)2));
             Call(keyboard, "RefreshWordFeedback");
+            Check(Field<IntPtr>(keyboard, "outsideClickHook") != IntPtr.Zero,
+                "an active word suggestion attaches the outside-click mouse hook on demand");
             keyboard.UpdateLayout();
 
             var viewport = Field<Canvas>(keyboard, "suggestionViewport");
@@ -4216,10 +4236,23 @@ static class StartupChecks
                 Check(status.Text == "prov" && Visible().SequenceEqual(compact),
                     "clicking between letters or on the blank status area preserves the word and suggestions");
                 MouseDown(new Native.POINT { X = -32000, Y = -32000 });
-                Check(status.Text == "Redo" && Visible().Length == 0,
-                    "the outside-click handler still clears the word and suggestions for an external click");
+                Check(status.Text == "Redo" && Visible().Length == 0
+                    && Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
+                    "the outside-click handler clears the word, suggestions and mouse hook after an external click");
             }
             finally { Marshal.FreeHGlobal(click); }
+
+            var typingTimer = Field<DispatcherTimer>(keyboard, "desktopTypingTimer");
+            if (Field<IntPtr>(keyboard, "typingForegroundHook") != IntPtr.Zero
+                && Field<IntPtr>(keyboard, "typingFocusHook") != IntPtr.Zero)
+            {
+                typeof(KeyboardWindow).GetField("typingTimerCompletedOneShot", Fields).SetValue(keyboard, true);
+                Check(!typingTimer.IsEnabled, "event-driven focus tracking stays idle between focus changes");
+                Call(keyboard, "OnDesktopTypingWinEvent", IntPtr.Zero, 0x8005u, IntPtr.Zero, 0, 0, 0u, 0u);
+                Check(typingTimer.IsEnabled, "an EVENT_OBJECT_FOCUS notification schedules a coalesced field check");
+                Pump(80);
+                Check(!typingTimer.IsEnabled, "the coalesced focus check stops again once completed");
+            }
         }
         finally
         {
@@ -4359,7 +4392,33 @@ static class StartupChecks
             backup.SetExportChecked(ProfileBackupParts.SavedTexts, true);
             Pump();
             Check(backup.CanType, "checking encrypted saved texts enables password typing in the backup dialog");
+            seededSecrets.Save(Guid.NewGuid(), "Bankinloggning", SavedTextKind.Password, Encoding.Unicode.GetBytes("hemlig-kod-99"));
             backup.SetExportPasswords("kopia-2026", "kopia-2026");
+            string guardedExportPath = Path.Combine(profile.FullName, "guarded" + ProfileBackup.Extension);
+            Check(!backup.ExportToPath(guardedExportPath) && !File.Exists(guardedExportPath),
+                "direct export of saved passwords without Windows Hello authorization is rejected");
+            IntPtr exportHelloOwner = IntPtr.Zero;
+            WindowsHelloResult nextExportHello = WindowsHelloResult.Cancelled;
+            keyboard.GetType().GetField("verifyPassword", Fields).SetValue(keyboard,
+                (Func<IntPtr, CancellationToken, Task<WindowsHelloResult>>)((owner, _) =>
+                {
+                    exportHelloOwner = owner;
+                    return Task.FromResult(nextExportHello);
+                }));
+            var cancelledExportTask = backup.ExportToPathAsync(guardedExportPath);
+            while (!cancelledExportTask.IsCompleted) Pump(15);
+            Check(!cancelledExportTask.GetAwaiter().GetResult()
+                && exportHelloOwner == new WindowInteropHelper(backup).Handle
+                && !File.Exists(guardedExportPath),
+                "cancelling Windows Hello aborts exporting saved passwords");
+            nextExportHello = WindowsHelloResult.Verified;
+            var verifiedExportTask = backup.ExportToPathAsync(guardedExportPath);
+            while (!verifiedExportTask.IsCompleted) Pump(15);
+            Check(verifiedExportTask.GetAwaiter().GetResult()
+                && File.Exists(guardedExportPath)
+                && ProfileBackup.Read(guardedExportPath).EncryptedSavedTexts.Decrypt("kopia-2026")
+                    .Any(item => item.Name == "Bankinloggning" && item.Kind == SavedTextKind.Password),
+                "Windows Hello verification authorizes exporting saved passwords and clears dialog fields afterwards");
             string fullExportPath = Path.Combine(profile.FullName, "full" + ProfileBackup.Extension);
             ProfileBackup.Create(
                 ProfileBackupParts.All,

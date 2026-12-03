@@ -39,6 +39,7 @@ partial class KeyboardWindow
     int openMenu = -1;
     IntPtr outsideClickHook;
     LowLevelMouseProc outsideClickProc;
+    bool inOutsideClickCallback;
 
     void ScaleMenuText(double keyboardFontSize)
     {
@@ -212,6 +213,8 @@ partial class KeyboardWindow
         menuPopup.PlacementRectangle = target;
         menuPanel.Visibility = Visibility.Visible;
         menuPopup.IsOpen = true;
+        InvalidateIdleDwellPoint();
+        RefreshOutsideClickHook();
         RefreshTopBar();
         if (index == 0) CheckUpdateOnMenuOpen();
     }
@@ -236,6 +239,8 @@ partial class KeyboardWindow
         updateMenuBadge = null;
         updateMenuAction = null;
         menuTextControls.Clear();
+        InvalidateIdleDwellPoint();
+        RefreshOutsideClickHook();
         RefreshTopBar();
     }
 
@@ -333,17 +338,36 @@ partial class KeyboardWindow
         button.Background = pressed ? MenuPressed : hovered ? MenuHover : MenuSurface;
     }
 
+    bool NeedsOutsideClickHook => !IsKeyboardActivitySuspended && IsSourceInitialized
+        && (mouseActions?.IsWindowDragging == true || openMenu >= 0 || currentWord.Length > 0 || ShowingEmailSuggestions);
+
+    bool IsSourceInitialized => PresentationSource.FromVisual(this) != null;
+
     void InitializeMenuDismissHook()
     {
-        outsideClickProc = OutsideClickHook;
-        outsideClickHook = SetWindowsHookEx(14, outsideClickProc, IntPtr.Zero, 0);
-        if (outsideClickHook == IntPtr.Zero)
+        outsideClickProc ??= OutsideClickHook;
+        RefreshOutsideClickHook();
+    }
+
+    void RefreshOutsideClickHook()
+    {
+        if (Dispatcher.HasShutdownStarted) return;
+        if (NeedsOutsideClickHook)
         {
-            using var process = Process.GetCurrentProcess();
-            outsideClickHook = SetWindowsHookEx(14, outsideClickProc, GetModuleHandle(process.MainModule.ModuleName), 0);
+            if (outsideClickHook != IntPtr.Zero) return;
+            outsideClickProc ??= OutsideClickHook;
+            outsideClickHook = SetWindowsHookEx(14, outsideClickProc, IntPtr.Zero, 0);
+            if (outsideClickHook == IntPtr.Zero)
+            {
+                using var process = Process.GetCurrentProcess();
+                outsideClickHook = SetWindowsHookEx(14, outsideClickProc, GetModuleHandle(process.MainModule.ModuleName), 0);
+            }
+            if (outsideClickHook == IntPtr.Zero)
+                Trace.WriteLine($"Unable to install outside-click hook. Win32 error: {Marshal.GetLastWin32Error()}");
+            return;
         }
-        if (outsideClickHook == IntPtr.Zero)
-            Trace.WriteLine($"Unable to install outside-click hook. Win32 error: {Marshal.GetLastWin32Error()}");
+        if (outsideClickHook != IntPtr.Zero && !inOutsideClickCallback)
+            DisposeMenuDismissHook();
     }
 
     void DisposeMenuDismissHook()
@@ -366,11 +390,13 @@ partial class KeyboardWindow
 
     IntPtr OutsideClickHook(int code, IntPtr message, IntPtr data)
     {
+        IntPtr currentHook = outsideClickHook;
         // Managed exceptions must not escape through a native Windows callback.
+        inOutsideClickCallback = true;
         try
         {
             if (code < 0 || data == IntPtr.Zero || Dispatcher.HasShutdownStarted)
-                return CallNextHookEx(outsideClickHook, code, message, data);
+                return CallNextHookEx(currentHook, code, message, data);
             const int WmMouseMove = 0x0200;
             if (message.ToInt32() == WmMouseMove && mouseActions.IsWindowDragging)
                 TrackWindowDragPointer(Marshal.PtrToStructure<MouseHookData>(data).Point);
@@ -399,7 +425,13 @@ partial class KeyboardWindow
             }
         }
         catch (Exception ex) { Trace.WriteLine($"Mouse callback failed: {ex.GetType().Name}"); }
-        return CallNextHookEx(outsideClickHook, code, message, data);
+        finally
+        {
+            inOutsideClickCallback = false;
+            if (outsideClickHook != IntPtr.Zero && !NeedsOutsideClickHook)
+                DisposeMenuDismissHook();
+        }
+        return CallNextHookEx(currentHook, code, message, data);
     }
 
     bool IsClickInsideSoftKey(Native.POINT point, Point screen)

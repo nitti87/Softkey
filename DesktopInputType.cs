@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 enum DesktopInputKind { Text, Email, Phone, Password }
 
-static class DesktopInputType
+static partial class DesktopInputType
 {
     // Chromium and Firefox expose HTML input metadata through IAccessible2.
     // MSAA identifies the focused child. Only its object attributes are read.
@@ -106,16 +106,24 @@ static class DesktopInputType
         return null;
     }
 
+    [GeneratedRegex("(?<=[a-z])(?=[A-Z])", RegexOptions.CultureInvariant)]
+    private static partial Regex CamelCaseBoundaryRegex();
+
+    [GeneratedRegex(@"(?<!\p{L})(?:e[\s-]?mail(?:\s*address)?|e[\s-]?post(?:\s*adress)?|mejladress|mailadress)(?!\p{L})",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EmailLabelRegex();
+
+    [GeneratedRegex(@"(?<!\p{L})(?:telefon(?:nummer)?|mobilnummer|phone(?:\s*number)?|tel)(?!\p{L})",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PhoneLabelRegex();
+
     internal static DesktopInputKind FromLabel(string label)
     {
         if (string.IsNullOrWhiteSpace(label)) return DesktopInputKind.Text;
-        const string email = @"(?<!\p{L})(?:e[\s-]?mail(?:\s*address)?|e[\s-]?post(?:\s*adress)?|mejladress|mailadress)(?!\p{L})";
-        const string phone = @"(?<!\p{L})(?:telefon(?:nummer)?|mobilnummer|phone(?:\s*number)?|tel)(?!\p{L})";
-        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         // Automation IDs commonly use camel case or underscores where a visible label would use spaces.
-        label = Regex.Replace(label, "(?<=[a-z])(?=[A-Z])", " ").Replace('_', ' ');
+        label = CamelCaseBoundaryRegex().Replace(label, " ").Replace('_', ' ');
         // Sign-in fields often accept an email address or a phone number in the same box.
-        if (Regex.IsMatch(label, email, options)) return DesktopInputKind.Email;
-        return Regex.IsMatch(label, phone, options) ? DesktopInputKind.Phone : DesktopInputKind.Text;
+        if (EmailLabelRegex().IsMatch(label)) return DesktopInputKind.Email;
+        return PhoneLabelRegex().IsMatch(label) ? DesktopInputKind.Phone : DesktopInputKind.Text;
     }
 }

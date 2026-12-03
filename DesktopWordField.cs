@@ -120,6 +120,8 @@ sealed class DesktopWordFieldReader
             request.Add(AutomationElement.ControlTypeProperty);
             request.Add(AutomationElement.IsEnabledProperty);
             request.Add(AutomationElement.IsTextPatternAvailableProperty);
+            request.Add(AutomationElement.NameProperty);
+            request.Add(AutomationElement.AutomationIdProperty);
             request.Add(ValuePattern.IsReadOnlyProperty);
             using (request.Activate())
             {
@@ -168,8 +170,8 @@ sealed class DesktopWordFieldReader
 
     static DesktopInputKind ClassifyEditLabel(AutomationElement element)
     {
-        var kind = DesktopInputType.FromLabel(element.Current.Name);
-        return kind != DesktopInputKind.Text ? kind : DesktopInputType.FromLabel(element.Current.AutomationId);
+        var kind = DesktopInputType.FromLabel(element.Cached.Name);
+        return kind != DesktopInputKind.Text ? kind : DesktopInputType.FromLabel(element.Cached.AutomationId);
     }
 
     static bool IsProviderFailure(Exception ex) => ex is ElementNotAvailableException or ElementNotEnabledException

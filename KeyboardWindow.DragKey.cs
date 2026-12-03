@@ -41,7 +41,7 @@ partial class KeyboardWindow
         dragKeyWin.MoveTitle = MoveDragKeyWithMouse;
         dragKeyWin.FloatFromBackground = FloatDragKeyFromBackground;
         dragKeyWin.MovingBounds = bounds => { if (manualDragKeyMove) PreviewDragKeyBounds(bounds); };
-        dragKeyWin.LocationChanged += (_, _) => RememberWindowPosition(dragKeyWin);
+        dragKeyWin.LocationChanged += (_, _) => { InvalidateIdleDwellPoint(); RememberWindowPosition(dragKeyWin); };
         ApplyDragKeyButtons();
         RefreshDragKey();
         UpdateDragKeyPresentation();
@@ -148,6 +148,7 @@ partial class KeyboardWindow
 
     void RefreshDragKey()
     {
+        InvalidateIdleDwellPoint();
         RefreshKeyboardMoveDestination();
         dragKeyWin?.Refresh(cfg.AutoClick, mouseActions.Selected,
             mouseActions.IsDragging, !mainWindowActionsLocked, draggedWindow?.Title, windowResizeEdges != WindowResizeEdges.None,
@@ -242,6 +243,7 @@ partial class KeyboardWindow
             windowDragFallbackTimer.Tick += PollWindowDragPointer;
         }
         windowDragFallbackTimer.Start();
+        RefreshOutsideClickHook();
         RefreshDragKey();
         dwellTracker.Suppress(point.X, point.Y);
         if (window == dragKeyWin) UpdateDragKeyDockPreview(new Point(point.X, point.Y));
@@ -288,6 +290,7 @@ partial class KeyboardWindow
         windowDragHandle = System.IntPtr.Zero;
         if (windowDragMove?.Status == DispatcherOperationStatus.Pending) windowDragMove.Abort();
         windowDragMove = null;
+        RefreshOutsideClickHook();
     }
 
     bool UpdateWindowDrag(Native.POINT point)

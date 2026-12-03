@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Principal;
 using System.Windows;
 using Microsoft.Win32;
@@ -26,7 +27,12 @@ static class LogonProgram
         if (!preview) StartupPriority.Apply();
         try
         {
-            using var instance = new SingleInstance(@"Local\SoftKey.Logon.v1." + identity.User.Value + "." + DesktopContext.CurrentName);
+            using var currentProcess = Process.GetCurrentProcess();
+            string desktopName = DesktopContext.CurrentName;
+            string mutexName = preview
+                ? @"Local\SoftKey.Logon.Preview.v1." + identity.User.Value + "." + desktopName
+                : FormattableString.Invariant($@"Global\SoftKey.Logon.v1.Session{currentProcess.SessionId}.{desktopName}");
+            using var instance = preview ? new SingleInstance(mutexName) : SingleInstance.SystemOnly(mutexName);
             if (!instance.IsOwner) return 0;
             if (!preview) LogonDiagnostics.Record("secure-keyboard-starting");
             var settings = LogonSettings.Load(AppContext.BaseDirectory);

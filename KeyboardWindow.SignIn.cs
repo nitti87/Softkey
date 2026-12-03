@@ -122,14 +122,16 @@ partial class KeyboardWindow
             dwellTracker.Reset();
             dwellTimer.Stop();
             StopTopmostEnforcement();
+            DisposeMenuDismissHook();
             return;
         }
         RefreshSignInSettings();
-        capsLockOn = Native.CapsLockOn;
+        capsLockOn = lastSystemCapsLock = Native.CapsLockOn;
         RefreshKeyboardLabels();
         dwellTracker.Reset();
         SuppressCurrentDwell();
         if (IsLoaded && cfg.AlwaysOnTop) StartTopmostEnforcement();
         UpdateDwellTimer();
+        RefreshOutsideClickHook();
     }
 }

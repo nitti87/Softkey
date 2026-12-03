@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Threading;
 
@@ -20,6 +21,24 @@ sealed class SingleInstance : IDisposable
         mutex = new Mutex(false, name);
         try { IsOwner = mutex.WaitOne(waitMilliseconds); }
         catch (AbandonedMutexException) { IsOwner = true; }
+    }
+
+    SingleInstance(Mutex mutex, int waitMilliseconds)
+    {
+        this.mutex = mutex;
+        try { IsOwner = mutex.WaitOne(waitMilliseconds); }
+        catch (AbandonedMutexException) { IsOwner = true; }
+    }
+
+    public static SingleInstance SystemOnly(string name, int waitMilliseconds = 0)
+    {
+        var security = new MutexSecurity();
+        security.AddAccessRule(new MutexAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            MutexRights.FullControl, AccessControlType.Allow));
+        var created = MutexAcl.Create(false, name, out _, security);
+        try { return new SingleInstance(created, waitMilliseconds); }
+        catch { created.Dispose(); throw; }
     }
 
     public static void NotifyExisting()

@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -13,6 +14,7 @@ partial class KeyboardWindow
     {
         LocationChanged += (_, _) =>
         {
+            InvalidateIdleDwellPoint();
             RememberWindowPosition(this);
             RefreshKeyboardMoveDestination();
         };
@@ -21,7 +23,13 @@ partial class KeyboardWindow
             // Save after the move, never flush files while the pointer is moving a window.
             if (mouseActions.IsWindowDragging || manualDragKeyMove || nativeWindowMove) return;
             positionSaveTimer.Stop();
-            SaveSettings();
+            CaptureWindowPositions();
+            if (secureMode || storage == null) return;
+            var snapshot = cfg.Clone();
+            _ = Task.Run(() =>
+            {
+                lock (storageWriteLock) storage.Save("settings.json", snapshot);
+            });
         };
     }
 

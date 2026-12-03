@@ -70,6 +70,9 @@ partial class KeyboardWindow
         dwellTracker.Reset();
         RefreshDragKey();
         UpdateDwellTimer();
+        RefreshOutsideClickHook();
+        desktopLabelTimer?.Start();
+        ScheduleDesktopTypingCheck();
         ResumeUpdateChecks();
         SuppressCurrentDwell();
         desktopStartupDisplay?.Observe(true);
@@ -97,7 +100,9 @@ partial class KeyboardWindow
             CloseMenu(); ClearFocusedSuggestions(); ClearWordBuffer();
             mouseWin?.ResetDwellPreview();
             dwellTimer.Stop(); StopTopmostEnforcement();
+            desktopTypingTimer?.Stop(); desktopLabelTimer?.Stop();
             StopWindowDragTracking(); CancelMouseActionCore(false);
+            DisposeMenuDismissHook();
         }
         // Also hide any dialog completed/opened by an already-running asynchronous operation.
         desktopWindowVisibility.Suspend(DesktopWindows());

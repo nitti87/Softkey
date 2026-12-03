@@ -22,6 +22,10 @@ partial class KeyboardWindow
     IntPtr foregroundEventHook, minimizeEndEventHook, windowShowEventHook;
     WinEventProc topmostEventProc;
     bool topmostReassertQueued;
+    (int X, int Y)? idleNoTargetPoint;
+    bool idleNoTargetAutoClick;
+
+    void InvalidateIdleDwellPoint() => idleNoTargetPoint = null;
 
     bool IsKeyboardActivitySuspended => desktopSessionSuspended || (secureMode && secureDesktopInactive);
 
@@ -36,7 +40,6 @@ partial class KeyboardWindow
     void StartTopmostEnforcement()
     {
         if (IsKeyboardActivitySuspended || !cfg.AlwaysOnTop) return;
-        topmostTimer.Start();
         if (!IsKeyboardLayoutSaving) Native.KeepOnTop(new WindowInteropHelper(this).Handle);
 
         topmostEventProc ??= OnTopmostWindowEvent;
@@ -50,6 +53,12 @@ partial class KeyboardWindow
         if (windowShowEventHook == IntPtr.Zero)
             windowShowEventHook = SetWinEventHook(EventObjectShow, EventObjectShow,
                 IntPtr.Zero, topmostEventProc, 0, 0, hookFlags);
+
+        bool allHooksActive = foregroundEventHook != IntPtr.Zero
+            && minimizeEndEventHook != IntPtr.Zero
+            && windowShowEventHook != IntPtr.Zero;
+        topmostTimer.Interval = TimeSpan.FromMilliseconds(allHooksActive ? 1500 : 250);
+        topmostTimer.Start();
     }
 
     void StopTopmostEnforcement()
@@ -134,7 +143,11 @@ partial class KeyboardWindow
             }
             return;
         }
-        if (secureMode) RefreshKeyboardLabels();
+        if (secureMode)
+        {
+            SyncCapsLock();
+            RefreshKeyboardLabels();
+        }
         if (!cfg.AutoClick && mouseActions.HeldDragButton.HasValue && CancelMouseActionCore(false))
             UpdateDwellTimer();
         if (!TryReadDwellPointer(out var p))
@@ -152,7 +165,19 @@ partial class KeyboardWindow
             return;
         }
         if (!canStartDwell) return;
-        TrackDwell(p, GetDwellTarget(p), now);
+        if (!mouseActions.IsDragging && !mainWindowActionsLocked
+            && idleNoTargetPoint == (p.X, p.Y) && idleNoTargetAutoClick == cfg.AutoClick)
+            return;
+        var target = GetDwellTarget(p);
+        if (target == DwellTarget.None && (!cfg.AutoClick || Native.IsSoftKeyWindowAt(p)))
+        {
+            idleNoTargetPoint = (p.X, p.Y);
+            idleNoTargetAutoClick = cfg.AutoClick;
+            dwellTracker.Reset();
+            return;
+        }
+        idleNoTargetPoint = null;
+        TrackDwell(p, target, now);
     }
 
     bool DwellDesktopActive() => !IsKeyboardActivitySuspended && (!secureMode || inputDesktopActive());
@@ -185,6 +210,8 @@ partial class KeyboardWindow
         if (control is ValueTuple<IntPtr, int> background && background.Item2 == Native.HtClient
             && background.Item1 == new WindowInteropHelper(this).Handle)
         {
+            idleNoTargetPoint = (point.X, point.Y);
+            idleNoTargetAutoClick = cfg.AutoClick;
             dwellTracker.Reset();
             return;
         }

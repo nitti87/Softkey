@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -57,8 +59,10 @@ sealed class ProfileBackupWindow : Window
     readonly Func<ProfileLiveSummary> readSummary;
     readonly Func<Window, string> chooseExportPath;
     readonly Func<Window, string> chooseImportPath;
-    readonly Action<string, ProfileBackupParts, string> exportProfile;
-    readonly Func<ProfileBackup, ProfileBackupParts, string, ProfileRestoreProgressWindow, Task<string>> applyRestoreAsync;
+    readonly Action<string, ProfileBackupParts, SecureString> exportProfile;
+    readonly Func<ProfileBackup, ProfileBackupParts, SecureString, ProfileRestoreProgressWindow, Task<string>> applyRestoreAsync;
+    readonly Func<Window, ProfileBackupParts, Task<string>> authorizeExportAsync;
+    readonly Action revokeExportAuthorization;
 
     readonly TabControl tabs = SoftKeyTabDesign.Headers("Spara kopia", "Återställ kopia");
     readonly Dictionary<ProfileBackupParts, CategoryRow> exportRows = new();
@@ -124,14 +128,18 @@ sealed class ProfileBackupWindow : Window
         Func<ProfileLiveSummary> readSummary,
         Func<Window, string> chooseExportPath,
         Func<Window, string> chooseImportPath,
-        Action<string, ProfileBackupParts, string> exportProfile,
-        Func<ProfileBackup, ProfileBackupParts, string, ProfileRestoreProgressWindow, Task<string>> applyRestoreAsync)
+        Action<string, ProfileBackupParts, SecureString> exportProfile,
+        Func<ProfileBackup, ProfileBackupParts, SecureString, ProfileRestoreProgressWindow, Task<string>> applyRestoreAsync,
+        Func<Window, ProfileBackupParts, Task<string>> authorizeExportAsync = null,
+        Action revokeExportAuthorization = null)
     {
         this.readSummary = readSummary;
         this.chooseExportPath = chooseExportPath;
         this.chooseImportPath = chooseImportPath;
         this.exportProfile = exportProfile;
         this.applyRestoreAsync = applyRestoreAsync;
+        this.authorizeExportAsync = authorizeExportAsync;
+        this.revokeExportAuthorization = revokeExportAuthorization;
 
         Title = "Säkerhetskopia";
         ShowInTaskbar = false;
@@ -228,6 +236,7 @@ sealed class ProfileBackupWindow : Window
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
 
         Closing += (_, e) => { if (busy) e.Cancel = true; };
+        Closed += (_, _) => ClearPasswords();
 
         tabs.SelectionChanged += (_, e) =>
         {
@@ -250,16 +259,42 @@ sealed class ProfileBackupWindow : Window
             string path = this.chooseImportPath?.Invoke(this);
             if (!string.IsNullOrEmpty(path)) LoadFromPath(path);
         };
-        exportActionButton.Click += (_, _) =>
+        exportActionButton.Click += async (_, _) =>
         {
             if (busy) return;
+            var parts = SelectedExportParts;
+            if (parts == ProfileBackupParts.None)
+            {
+                ShowFailure("Markera minst en del att säkerhetskopiera.");
+                return;
+            }
             if (!ValidateExportPassword(out string passwordError))
             {
                 ShowFailure(passwordError);
                 return;
             }
-            string path = this.chooseExportPath?.Invoke(this);
-            if (!string.IsNullOrEmpty(path)) ExportToPath(path, SelectedExportParts, exportPasswordBox.Password);
+            try
+            {
+                if (authorizeExportAsync != null && parts.HasFlag(ProfileBackupParts.SavedTexts))
+                {
+                    SetBusy(true);
+                    ClearError();
+                    string authError;
+                    try { authError = await authorizeExportAsync(this, parts); }
+                    finally { SetBusy(false); }
+                    if (authError != null)
+                    {
+                        ShowFailure(authError);
+                        return;
+                    }
+                }
+                string path = this.chooseExportPath?.Invoke(this);
+                if (!string.IsNullOrEmpty(path)) ExportToPath(path, parts);
+            }
+            finally
+            {
+                revokeExportAuthorization?.Invoke();
+            }
         };
         restoreActionButton.Click += async (_, _) => await RestoreSelectedAsync();
 
@@ -311,32 +346,82 @@ sealed class ProfileBackupWindow : Window
 
     internal void SwitchToTab(int index) => tabs.SelectedIndex = index;
 
-    internal void ExportToPath(string path, ProfileBackupParts? partsOverride = null, string passwordOverride = null)
+    internal async Task<bool> ExportToPathAsync(string path, ProfileBackupParts? partsOverride = null)
+    {
+        if (busy) return false;
+        var parts = partsOverride ?? SelectedExportParts;
+        if (parts == ProfileBackupParts.None)
+        {
+            ShowFailure("Markera minst en del att säkerhetskopiera.");
+            return false;
+        }
+        if (parts.HasFlag(ProfileBackupParts.SavedTexts) && !ValidateExportPassword(out string err))
+        {
+            ShowFailure(err);
+            return false;
+        }
+        try
+        {
+            if (authorizeExportAsync != null && parts.HasFlag(ProfileBackupParts.SavedTexts))
+            {
+                SetBusy(true);
+                ClearError();
+                string authError;
+                try { authError = await authorizeExportAsync(this, parts); }
+                finally { SetBusy(false); }
+                if (authError != null)
+                {
+                    ShowFailure(authError);
+                    return false;
+                }
+            }
+            return ExportToPath(path, parts);
+        }
+        finally
+        {
+            revokeExportAuthorization?.Invoke();
+        }
+    }
+
+    internal bool ExportToPath(string path, ProfileBackupParts? partsOverride = null, string passwordOverride = null)
     {
         var parts = partsOverride ?? SelectedExportParts;
         if (parts == ProfileBackupParts.None)
         {
             ShowFailure("Markera minst en del att säkerhetskopiera.");
-            return;
+            return false;
         }
-        string password = passwordOverride ?? exportPasswordBox.Password;
         if (parts.HasFlag(ProfileBackupParts.SavedTexts) && passwordOverride == null && !ValidateExportPassword(out string err))
         {
             ShowFailure(err);
-            return;
+            return false;
         }
+        using var secret = passwordOverride != null ? ToSecureString(passwordOverride) : exportPasswordBox.SecurePassword;
         try
         {
-            exportProfile(path, parts, password);
+            exportProfile(path, parts, secret);
+            if (passwordOverride == null)
+            {
+                exportPasswordBox.Clear();
+                exportConfirmBox.Clear();
+            }
             ShowSuccess("Säkerhetskopian har sparats.");
+            return true;
         }
         catch (ArgumentException ex)
         {
             ShowFailure(ex.Message);
+            return false;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (UnauthorizedAccessException ex)
+        {
+            ShowFailure(string.IsNullOrWhiteSpace(ex.Message) ? "Säkerhetskopian kunde inte sparas." : ex.Message);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
             ShowFailure("Säkerhetskopian kunde inte sparas.");
+            return false;
         }
     }
 
@@ -383,12 +468,16 @@ sealed class ProfileBackupWindow : Window
             ShowFailure("Markera minst en del att läsa in.");
             return false;
         }
-        if (parts.HasFlag(ProfileBackupParts.SavedTexts) && string.IsNullOrEmpty(restorePasswordBox.Password))
+        if (parts.HasFlag(ProfileBackupParts.SavedTexts))
         {
-            ShowFailure("Ange kopians lösenord för att läsa in lösenord, e-post och telefonnummer.");
-            SetActivePasswordField(restorePasswordBox);
-            FocusPasswordInput();
-            return false;
+            using var currentSecret = restorePasswordBox.SecurePassword;
+            if (currentSecret.Length == 0)
+            {
+                ShowFailure("Ange kopians lösenord för att läsa in lösenord, e-post och telefonnummer.");
+                SetActivePasswordField(restorePasswordBox);
+                FocusPasswordInput();
+                return false;
+            }
         }
 
         SetBusy(true);
@@ -397,11 +486,12 @@ sealed class ProfileBackupWindow : Window
         activeCover = cover;
         bool succeeded = false;
         string summaryMessage = null;
+        using var restoreSecret = parts.HasFlag(ProfileBackupParts.SavedTexts) ? restorePasswordBox.SecurePassword : null;
         try
         {
             cover.Show();
             await Dispatcher.Yield(DispatcherPriority.Background);
-            summaryMessage = await applyRestoreAsync(selected, parts, restorePasswordBox.Password, cover);
+            summaryMessage = await applyRestoreAsync(selected, parts, restoreSecret, cover);
             succeeded = true;
         }
         catch (CryptographicException)
@@ -421,6 +511,7 @@ sealed class ProfileBackupWindow : Window
 
         if (succeeded)
         {
+            restorePasswordBox.Clear();
             RefreshCurrentSummaries();
             ShowSuccess(string.IsNullOrWhiteSpace(summaryMessage) ? "Valda delar har återställts." : summaryMessage);
         }
@@ -511,7 +602,7 @@ sealed class ProfileBackupWindow : Window
         {
             Children =
             {
-                new TextBlock { Text = "Lösenord (minst 4 tecken)", FontSize = 11.5, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 3) },
+                new TextBlock { Text = $"Lösenord (minst {EncryptedSavedTextsPayload.MinPasswordLength} tecken)", FontSize = 11.5, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 3) },
                 exportPasswordBox
             }
         };
@@ -697,14 +788,16 @@ sealed class ProfileBackupWindow : Window
     {
         message = null;
         if (!SelectedExportParts.HasFlag(ProfileBackupParts.SavedTexts)) return true;
-        if (string.IsNullOrEmpty(exportPasswordBox.Password) || exportPasswordBox.Password.Length < 4)
+        using var first = exportPasswordBox.SecurePassword;
+        if (first.Length < EncryptedSavedTextsPayload.MinPasswordLength)
         {
-            message = "Ange ett lösenord med minst 4 tecken för att kryptera sparade uppgifter.";
+            message = $"Ange ett lösenord med minst {EncryptedSavedTextsPayload.MinPasswordLength} tecken för att kryptera sparade uppgifter.";
             SetActivePasswordField(exportPasswordBox);
             FocusPasswordInput();
             return false;
         }
-        if (!string.Equals(exportPasswordBox.Password, exportConfirmBox.Password, StringComparison.Ordinal))
+        using var second = exportConfirmBox.SecurePassword;
+        if (!SecurePasswordsEqual(first, second))
         {
             message = "Lösenorden stämmer inte överens.";
             SetActivePasswordField(exportConfirmBox);
@@ -712,6 +805,45 @@ sealed class ProfileBackupWindow : Window
             return false;
         }
         return true;
+    }
+
+    void ClearPasswords()
+    {
+        exportPasswordBox.Clear();
+        exportConfirmBox.Clear();
+        restorePasswordBox.Clear();
+    }
+
+    static SecureString ToSecureString(string text)
+    {
+        var secret = new SecureString();
+        foreach (char c in text) secret.AppendChar(c);
+        secret.MakeReadOnly();
+        return secret;
+    }
+
+    static bool SecurePasswordsEqual(SecureString left, SecureString right)
+    {
+        if (left == null || right == null || left.Length != right.Length) return false;
+        if (left.Length == 0) return true;
+        IntPtr leftPtr = Marshal.SecureStringToGlobalAllocUnicode(left);
+        IntPtr rightPtr = Marshal.SecureStringToGlobalAllocUnicode(right);
+        int byteCount = left.Length * 2;
+        byte[] leftBytes = new byte[byteCount];
+        byte[] rightBytes = new byte[byteCount];
+        try
+        {
+            Marshal.Copy(leftPtr, leftBytes, 0, byteCount);
+            Marshal.Copy(rightPtr, rightBytes, 0, byteCount);
+            return CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes);
+        }
+        finally
+        {
+            Marshal.ZeroFreeGlobalAllocUnicode(leftPtr);
+            Marshal.ZeroFreeGlobalAllocUnicode(rightPtr);
+            CryptographicOperations.ZeroMemory(leftBytes);
+            CryptographicOperations.ZeroMemory(rightBytes);
+        }
     }
 
     void SetActivePasswordField(PasswordBox field)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 
@@ -61,9 +62,14 @@ sealed class SavedTextStore(JsonFileStorage storage)
             return storage.Save(FileName, ReadAll().Where(entry => entry.Id != id).ToArray(), keepBackup: false);
     }
 
-    public static SavedTextEntry[] PrepareRestore(EncryptedSavedTextsPayload backup, string password)
+    public static SavedTextEntry[] PrepareRestore(EncryptedSavedTextsPayload backup, string password) =>
+        PrepareRestoreCore(backup.Decrypt(password));
+
+    public static SavedTextEntry[] PrepareRestore(EncryptedSavedTextsPayload backup, SecureString password) =>
+        PrepareRestoreCore(backup.Decrypt(password));
+
+    static SavedTextEntry[] PrepareRestoreCore(PlainSavedTextItem[] items)
     {
-        var items = backup.Decrypt(password);
         try { return items.Select(item => Protect(item.Id, item.Name, item.Kind, item.Value)).ToArray(); }
         catch (CryptographicException ex)
         {
