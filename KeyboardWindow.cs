@@ -97,7 +97,7 @@ partial class KeyboardWindow : Window
         var workArea = SystemParameters.WorkArea;
         Width = Math.Clamp(cfg.WindowWidth + DockWidth(cfg.DragKeyPlacement), MinWidth, Math.Max(MinWidth, workArea.Width));
         Height = Math.Clamp(cfg.WindowHeight + DockHeight(cfg.DragKeyPlacement), MinHeight, Math.Max(MinHeight, workArea.Height));
-        dragKeyReferenceSize = new Size(Width, Height);
+        RestoreDragKeyResizeReference();
         Background = WindowSurface;
         Foreground = SoftKeyPopupDesign.PrimaryText;
         FontFamily = new FontFamily("Segoe UI");

@@ -56,7 +56,9 @@ static class DesktopContext
 
     static bool TryReadName(IntPtr desktop, Span<char> buffer, out ReadOnlySpan<char> value)
     {
-        if (GetUserObjectInformation(desktop, 2, ref MemoryMarshal.GetReference(buffer), buffer.Length * sizeof(char), out _))
+        // Pass the actual UTF-16 buffer to Windows without marshalling a single char.
+        ref ushort start = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(buffer));
+        if (GetUserObjectInformation(desktop, 2, ref start, buffer.Length * sizeof(char), out _))
         {
             int end = buffer.IndexOf('\0');
             value = end >= 0 ? buffer[..end] : buffer;
@@ -68,20 +70,16 @@ static class DesktopContext
 
     static string NameSlow(IntPtr desktop)
     {
-        GetUserObjectInformation(desktop, 2, ref UnsafeNullRef(), 0, out int bytesNeeded);
+        GetUserObjectInformation(desktop, 2, ref System.Runtime.CompilerServices.Unsafe.NullRef<ushort>(), 0, out int bytesNeeded);
         if (bytesNeeded <= 0 || bytesNeeded > 4096) return "";
         char[] heap = new char[(bytesNeeded / sizeof(char)) + 2];
-        if (!GetUserObjectInformation(desktop, 2, ref heap[0], heap.Length * sizeof(char), out _)) return "";
-        int end = Array.IndexOf(heap, '\0');
-        return new string(heap, 0, end >= 0 ? end : heap.Length);
+        return TryReadName(desktop, heap, out var value) ? new string(value) : "";
     }
-
-    static ref char UnsafeNullRef() => ref System.Runtime.CompilerServices.Unsafe.NullRef<char>();
 
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
     [DllImport("user32.dll", EntryPoint = "GetUserObjectInformationW", ExactSpelling = true, SetLastError = true)]
-    static extern bool GetUserObjectInformation(IntPtr obj, int index, ref char value, int length, out int needed);
+    static extern bool GetUserObjectInformation(IntPtr obj, int index, ref ushort value, int length, out int needed);
 }

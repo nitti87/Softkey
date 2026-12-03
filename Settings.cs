@@ -53,6 +53,7 @@ class Settings
     public double DragKeyRightPosition { get; set; }
     public double WindowWidth { get; set; } = 860;
     public double WindowHeight { get; set; } = 330;
+    public DragKeyResizeReference? DragKeyResizeReference { get; set; }
 
     public void Normalize()
     {
@@ -71,6 +72,7 @@ class Settings
         DragKeyRightPosition = NormalizeDockPosition(DragKeyRightPosition);
         if (!double.IsFinite(WindowWidth) || WindowWidth <= 0) WindowWidth = 860;
         if (!double.IsFinite(WindowHeight) || WindowHeight <= 0) WindowHeight = 330;
+        if (DragKeyResizeReference is { IsValid: false }) DragKeyResizeReference = null;
     }
 
     static double NormalizeDockPosition(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;

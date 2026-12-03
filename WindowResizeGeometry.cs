@@ -4,6 +4,11 @@ using System.Windows;
 [Flags]
 enum WindowResizeEdges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
 
+readonly record struct DragKeyResizeReference(double Width, double Height)
+{
+    internal bool IsValid => double.IsFinite(Width) && Width > 0 && double.IsFinite(Height) && Height > 0;
+}
+
 static class WindowResizeGeometry
 {
     public const double MinPanelScale = 0.9, MaxPanelScale = 1.1;

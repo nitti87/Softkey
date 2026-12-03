@@ -362,8 +362,9 @@ partial class KeyboardWindow
             var workArea = SystemParameters.WorkArea;
             Width = Math.Clamp(cfg.WindowWidth + DockWidth(cfg.DragKeyPlacement), MinWidth, Math.Max(MinWidth, workArea.Width));
             Height = Math.Clamp(cfg.WindowHeight + DockHeight(cfg.DragKeyPlacement) - hiddenHeaderHeight, MinHeight, Math.Max(MinHeight, workArea.Height));
-            dragKeyReferenceSize = new Size(Width, Height);
+            RestoreDragKeyResizeReference();
             UpdateLayout();
+            RefreshDragKeyScale();
             if (keyboardKeyGrid?.ActualHeight > 0 && keyboardKeyGrid.ActualWidth > 0)
                 ScaleText(keyboardKeyGrid);
 

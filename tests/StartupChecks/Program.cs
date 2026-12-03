@@ -41,12 +41,14 @@ static class StartupChecks
             }
             if (args.Length == 1 && args[0] == "--desktop-recovery")
             {
+                DesktopContextName();
                 DesktopRecovery();
                 InterruptedUpdateRecovery();
                 CornerLaunchGesture();
                 EdgeLaunchGeometry();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 DesktopRecoveryDialog();
+                DesktopHeightAfterRestart();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} desktop recovery checks passed.");
                 return 0;
@@ -157,6 +159,68 @@ static class StartupChecks
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
+    static void DesktopHeightAfterRestart()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "SoftKey-height-" + Guid.NewGuid().ToString("N"));
+        var storage = new JsonFileStorage(folder);
+        try
+        {
+            foreach (var (hiddenTitle, menuAbove) in new[] { (false, false), (true, false), (true, true) })
+            {
+                storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false,
+                    HasPersonalKeyboardLayout = true, SmallDragKeyIcons = true,
+                    DragKeyPlacement = DragKeyPlacement.Top, HideKeyboardTitleBar = hiddenTitle, MenuAboveDragKey = menuAbove });
+                KeyboardWindow Open()
+                {
+                    var window = new KeyboardWindow(storage, false, null, useInstalledLayout: true);
+                    window.EnablePreviewClose();
+                    ShowOffscreen(window);
+                    return window;
+                }
+
+                double frame, keys;
+                var previous = Open();
+                try
+                {
+                    previous.Width += 180;
+                    previous.Height += 160;
+                    Pump();
+                    frame = previous.ActualHeight;
+                    keys = Field<Grid>(previous, "keyboardKeyGrid").ActualHeight;
+                    Check((bool)Call(previous, "SaveSettings"), "the updater saves the resized keyboard before exit");
+                }
+                finally { previous.CloseForDesktopTransition(); }
+
+                var restored = Open();
+                try
+                {
+                    double restoredKeys = Field<Grid>(restored, "keyboardKeyGrid").ActualHeight;
+                    Check(Math.Abs(restored.ActualHeight - frame) <= 1,
+                        $"the resized frame survives update restart (compact {hiddenTitle}, menu above {menuAbove}, {frame} to {restored.ActualHeight})");
+                    Check(Math.Abs(restoredKeys - keys) <= 1,
+                        $"the key area keeps its height after update restart with a top dock (compact {hiddenTitle}, menu above {menuAbove}, {keys} to {restoredKeys})");
+                }
+                finally { restored.CloseForDesktopTransition(); }
+            }
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    static void DesktopContextName()
+    {
+        var expected = new StringBuilder(256);
+        Check(ReadDesktopName(GetThreadDesktop(GetCurrentThreadId()), 2, expected, expected.Capacity * sizeof(char), out _)
+            && expected.Length > 0, "Windows reports the current thread's desktop name");
+        Check(DesktopContext.CurrentName == expected.ToString(),
+            "the optimized desktop lookup preserves the full name that the lock-screen broker checks");
+    }
+
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+    [DllImport("user32.dll", EntryPoint = "GetUserObjectInformationW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool ReadDesktopName(IntPtr desktop, int index, StringBuilder value, int bytes, out int needed);
+
     static void InterruptedUpdateRecovery()
     {
         var directory = Directory.CreateTempSubdirectory("SoftKey-interrupted-update-");
@@ -4048,7 +4112,8 @@ static class StartupChecks
             var current = new Settings { DwellMs = 810, JitterPx = 25, ShareKeyboardLayoutAtSignIn = true };
             Check(storage.Save("settings.json", current), "the profile test starts with an existing configuration");
             var path = Path.Combine(directory.FullName, "test" + ProfileBackup.Extension);
-            new ProfileBackup(1, new Settings { DwellMs = 920, JitterPx = 28 },
+            var resizeReference = new DragKeyResizeReference(860, 372);
+            new ProfileBackup(1, new Settings { DwellMs = 920, JitterPx = 28, DragKeyResizeReference = resizeReference },
                 new Dictionary<string, int> { ["fönster"] = 5, ["huvud"] = 4 }).Write(path);
             var restored = ProfileBackup.Read(path);
             var words = restored.MergeWords(new Dictionary<string, int> { ["fönster"] = 12, ["bord"] = 2 });
@@ -4058,6 +4123,7 @@ static class StartupChecks
                 "import stages settings without applying them to the running keyboard");
             var applied = storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json");
             Check(applied is { DwellMs: 920, JitterPx: 28, ShareKeyboardLayoutAtSignIn: true }
+                && applied.DragKeyResizeReference == resizeReference
                 && storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json") == null
                 && storage.Load("settings.json.bak", new Settings()).DwellMs == 810,
                 "first startup applies the staged configuration once and retains the preceding profile");

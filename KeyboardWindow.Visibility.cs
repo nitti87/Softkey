@@ -71,6 +71,9 @@ partial class KeyboardWindow
         if (secureMode || changingKeyboardHeader || !IsVisible || WindowState != WindowState.Normal
             || PresentationSource.FromVisual(this) is not HwndSource source) return false;
         var handle = source.Handle;
+        // The dock can have just been attached during startup. Measure both header
+        // states after layout so attaching it isn't counted as a change in height.
+        UpdateLayout();
         if (!TryGetFrameHeight(handle, out var before, out int frameHeight)) return false;
 
         CloseMenu();

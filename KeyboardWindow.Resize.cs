@@ -11,6 +11,18 @@ partial class KeyboardWindow
     double dragKeyScale = 1;
     bool keyboardTextResizePending;
 
+    void RestoreDragKeyResizeReference()
+    {
+        dragKeyReferenceSize = new Size(Width, Height + hiddenHeaderHeight);
+        if (secureMode) return;
+        // A restart must use the same reference as the previous resize, or the dock
+        // returns to 100% and the space left for the keys changes.
+        if (cfg.DragKeyResizeReference is { } saved)
+            dragKeyReferenceSize = new Size(saved.Width, saved.Height);
+        else
+            cfg.DragKeyResizeReference = new DragKeyResizeReference(dragKeyReferenceSize.Width, dragKeyReferenceSize.Height);
+    }
+
     void UpdateKeyboardTextForSize()
     {
         // Key legends still fit to the available space. Reapply their shared base
