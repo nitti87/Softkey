@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
@@ -15,6 +16,9 @@ static class DragKeySymbols
     public static DrawingImage Image(DragKeySymbol symbol, bool paused = false, bool compact = false)
         => (compact ? paused ? CompactPaused : Compact : paused ? Paused : Active)[(int)symbol];
 
+    static string PointerPath(double x, double y, double s = 1.0) => string.Create(CultureInfo.InvariantCulture,
+        $"M {x:0.##},{y:0.##} L {x:0.##},{y + 13.6 * s:0.##} L {x + 3.5 * s:0.##},{y + 10.3 * s:0.##} L {x + 6.1 * s:0.##},{y + 15.4 * s:0.##} L {x + 8.3 * s:0.##},{y + 14.3 * s:0.##} L {x + 5.7 * s:0.##},{y + 9.2 * s:0.##} L {x + 10.4 * s:0.##},{y + 9.2 * s:0.##} Z");
+
     static DrawingImage Draw(DragKeySymbol symbol, bool paused, bool compact = false)
     {
         Brush Paint(Color color)
@@ -27,16 +31,28 @@ static class DragKeySymbols
                 (byte)(0.52 * luma + 0.48 * 200)));
         }
 
-        var ink = Paint(Color.FromRgb(0x2D, 0x2A, 0x26));
-        var accent = Paint(Color.FromRgb(0x35, 0x67, 0x91));
-        var softKeyFill = Paint(Color.FromRgb(0x52, 0x4E, 0x48));
-        var softSurface = Paint(Color.FromRgb(0xE8, 0xE5, 0xDE));
-        var cardSurface = Paint(Color.FromRgb(0xFC, 0xFB, 0xF9));
+        var ink = Paint(Color.FromRgb(0x23, 0x21, 0x1E));
+        var accent = Paint(Color.FromRgb(0x2B, 0x57, 0x7C));
+        var accentSoft = Paint(Color.FromRgb(0xD6, 0xE3, 0xEE));
+        var accentMid = Paint(Color.FromRgb(0x5B, 0x84, 0xA6));
+        var keyInk = Paint(Color.FromRgb(0x3D, 0x3A, 0x35));
+        var cardSurface = Paint(Color.FromRgb(0xFD, 0xFC, 0xFA));
         Pen Line(Brush color, double width) => new(color, width)
         {
             StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
         };
-        var outline = Line(ink, 1.85);
+        var outline = Line(ink, compact ? 1.9 : 1.65);
+
+        // Clip a background layer around a foreground geometry with a real transparent gap.
+        static Geometry CutoutAround(Geometry foreground, double gap)
+        {
+            var outer = new RectangleGeometry(new Rect(-8, -8, Width + 16, Height + 16));
+            var mask = Geometry.Combine(foreground, foreground.GetWidenedPathGeometry(new Pen(Brushes.Black, gap * 2)
+            {
+                LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            }), GeometryCombineMode.Union, null);
+            return Geometry.Combine(outer, mask, GeometryCombineMode.Exclude, null);
+        }
 
         var artwork = new DrawingGroup();
         using (var drawing = artwork.Open())
@@ -47,100 +63,143 @@ static class DragKeySymbols
             switch (symbol)
             {
                 case DragKeySymbol.AutoClick:
-                    Path("M 5,15 C 2.7,12.8 2.4,9.6 3.8,7 C 5.3,4.1 8.3,2.9 11.1,3.6 Q 14.2,4.2 15.7,6.8",
-                        stroke: Line(accent, compact ? 2.2 : 1.85));
-                    Path("M 10.35,8.1 Q 10.3,7.45 10.9,7.72 L 24.4,14.6 Q 25,14.9 24.4,15.1 "
-                        + "L 18.5,16.9 L 21.75,22.25 Q 22,22.7 21.56,23 L 19.5,24.2 Q 19.05,24.45 18.76,23.98 "
-                        + "L 15.58,18.7 L 11.93,22 Q 11.43,22.43 11.38,21.74 Z",
-                        cardSurface, Line(ink, compact ? 2.0 : 1.65));
+                {
+                    var pointer = Geometry.Parse(PointerPath(10.2, 9.2, 0.96));
+                    drawing.PushClip(CutoutAround(pointer, compact ? 1.25 : 1.1));
+                    drawing.DrawEllipse(cardSurface, Line(accent, compact ? 2.05 : 1.75), new Point(10.2, 9.2), 5.6, 5.6);
+                    drawing.DrawEllipse(accent, null, new Point(10.2, 9.2), 1.6, 1.6);
+                    drawing.Pop();
+                    drawing.DrawGeometry(cardSurface, Line(ink, compact ? 1.85 : 1.6), pointer);
                     break;
+                }
 
                 case DragKeySymbol.AutoClickPaused:
-                    drawing.DrawEllipse(null, Line(ink, compact ? 2.2 : 1.8), new Point(14, 14), 10.5, 10.5);
-                    Path("M 11,9 V 19 M 17,9 V 19", stroke: Line(accent, compact ? 3.2 : 2.7));
+                    drawing.DrawEllipse(accentSoft, Line(ink, compact ? 2.0 : 1.7), new Point(14, 14), 9.8, 9.8);
+                    Path("M 11.3,9.8 V 18.2 M 16.7,9.8 V 18.2", stroke: Line(accent, compact ? 3.0 : 2.6));
                     break;
 
+                case DragKeySymbol.RightClick:
+                {
+                    const string body = "M 6.8,11.2 C 6.8,6.0 9.5,3.2 14,3.2 C 18.5,3.2 21.2,6.0 21.2,11.2 V 16.8 "
+                        + "C 21.2,22.0 18.5,24.8 14,24.8 C 9.5,24.8 6.8,22.0 6.8,16.8 Z";
+                    Path(body, cardSurface);
+                    Path("M 14,3.2 C 18.5,3.2 21.2,6.0 21.2,11.2 V 12.6 H 14 Z", accent);
+                    Path("M 6.8,12.6 H 21.2 M 14,3.2 V 12.6", stroke: Line(ink, compact ? 1.85 : 1.5));
+                    Path(body, stroke: outline);
+                    break;
+                }
+
+                case DragKeySymbol.DoubleClick:
+                {
+                    var back = Geometry.Parse(PointerPath(12.6, 4.2, 0.94));
+                    var front = Geometry.Parse(PointerPath(7.2, 8.2, 0.96));
+                    drawing.PushClip(CutoutAround(front, compact ? 1.5 : 1.35));
+                    drawing.DrawGeometry(accentSoft, Line(accent, compact ? 1.85 : 1.6), back);
+                    drawing.Pop();
+                    drawing.DrawGeometry(cardSurface, Line(ink, compact ? 1.85 : 1.65), front);
+                    break;
+                }
+
+                case DragKeySymbol.LeftDrag:
+                {
+                    const string hand =
+                        "M 8.2,13.6 V 9.5 C 8.2,8.4 9.0,7.6 10.0,7.6 C 11.0,7.6 11.8,8.4 11.8,9.5 "
+                        + "V 8.2 C 11.8,7.1 12.6,6.3 13.6,6.3 C 14.6,6.3 15.4,7.1 15.4,8.2 "
+                        + "V 8.6 C 15.4,7.5 16.2,6.7 17.2,6.7 C 18.2,6.7 19.0,7.5 19.0,8.6 "
+                        + "V 9.8 C 19.0,8.8 19.8,8.0 20.7,8.0 C 21.6,8.0 22.4,8.8 22.4,9.9 "
+                        + "V 16.2 C 22.4,20.5 19.3,23.6 14.8,23.6 C 11.0,23.6 8.4,21.5 7.1,18.2 "
+                        + "L 5.7,14.8 C 5.3,13.7 5.8,12.5 6.9,12.2 C 7.6,12.0 8.0,12.5 8.2,13.6 Z";
+                    Path(hand, cardSurface);
+                    Path("M 7.6,17.2 Q 14.8,19.2 22.1,16.6 C 21.8,20.6 18.9,23.4 14.8,23.4 C 11.2,23.4 8.7,21.4 7.6,17.2 Z", accentSoft);
+                    Path(hand, stroke: Line(ink, compact ? 1.85 : 1.6));
+                    Path("M 11.8,9.2 V 12.8 M 15.4,8.8 V 12.8 M 19.0,9.6 V 13.0", stroke: Line(ink, compact ? 1.5 : 1.35));
+                    break;
+                }
+
+                case DragKeySymbol.RightDrag:
+                case DragKeySymbol.MiddleDrag:
+                {
+                    var ghost = Geometry.Parse("M 4.2,12.0 C 4.2,7.5 6.5,5.0 10.4,5.0 C 14.3,5.0 16.6,7.5 16.6,12.0 V 16.8 "
+                        + "C 16.6,21.3 14.3,23.8 10.4,23.8 C 6.5,23.8 4.2,21.3 4.2,16.8 Z");
+                    var active = Geometry.Parse("M 10.2,10.8 C 10.2,6.1 12.6,3.5 16.7,3.5 C 20.8,3.5 23.2,6.1 23.2,10.8 V 15.8 "
+                        + "C 23.2,20.5 20.8,23.1 16.7,23.1 C 12.6,23.1 10.2,20.5 10.2,15.8 Z");
+                    drawing.PushClip(CutoutAround(active, compact ? 1.45 : 1.3));
+                    drawing.DrawGeometry(accentSoft, Line(accentMid, compact ? 1.55 : 1.35), ghost);
+                    drawing.Pop();
+                    drawing.DrawGeometry(cardSurface, null, active);
+                    if (symbol == DragKeySymbol.RightDrag)
+                    {
+                        Path("M 16.7,3.5 C 20.8,3.5 23.2,6.1 23.2,10.8 V 12.1 H 16.7 Z", accent);
+                        Path("M 10.2,12.1 H 23.2 M 16.7,3.5 V 12.1", stroke: Line(ink, compact ? 1.75 : 1.45));
+                    }
+                    else
+                    {
+                        Path("M 10.2,12.1 H 23.2 M 16.7,3.5 V 12.1", stroke: Line(ink, compact ? 1.65 : 1.4));
+                        drawing.DrawRoundedRectangle(accent, Line(ink, compact ? 1.35 : 1.15),
+                            compact ? new Rect(14.5, 5.0, 4.4, 5.8) : new Rect(14.8, 5.2, 3.8, 5.4), 1.9, 1.9);
+                    }
+                    drawing.DrawGeometry(null, Line(ink, compact ? 1.85 : 1.6), active);
+                    break;
+                }
+
                 case DragKeySymbol.Keyboard:
-                    drawing.DrawRoundedRectangle(softSurface, outline, new Rect(2.5, 6.1, 23, 15.8), 3, 3);
-                    int columns = compact ? 4 : 5;
+                    drawing.DrawRoundedRectangle(cardSurface, outline, new Rect(2.8, 6.4, 22.4, 15.2), 3.2, 3.2);
+                    int columns = compact ? 3 : 4;
                     for (int row = 0; row < 2; row++)
                     for (int column = 0; column < columns; column++)
-                        drawing.DrawRoundedRectangle(softKeyFill, null,
-                            new Rect(5.2 + column * (compact ? 4.8 : 3.7), 9.3 + row * 3.4,
-                                compact ? 3.2 : 2.7, compact ? 2.5 : 2.15), 0.5, 0.5);
-                    drawing.DrawRoundedRectangle(accent, null, new Rect(8.6, 16.3, 10.8, 2.2), 0.55, 0.55);
+                        drawing.DrawRoundedRectangle(keyInk, null,
+                            new Rect(compact ? 6.2 + column * 6.0 : 5.6 + column * 4.55,
+                                9.2 + row * 3.5, compact ? 3.8 : 3.1, compact ? 2.4 : 2.2), 0.7, 0.7);
+                    drawing.DrawRoundedRectangle(accent, null, new Rect(8.4, 16.6, 11.2, 2.4), 0.9, 0.9);
                     break;
 
                 case DragKeySymbol.WindowHeader:
-                    var header = new Rect(4, 4.9, 20, 18.2);
-                    drawing.DrawRoundedRectangle(cardSurface, null, header, 3, 3);
-                    Path("M 4,11.3 V 7.9 Q 4,4.9 7,4.9 H 21 Q 24,4.9 24,7.9 V 11.3 Z", accent);
-                    Path("M 4,11.3 H 24", stroke: Line(ink, compact ? 2 : 1.4));
-                    drawing.DrawRoundedRectangle(null, outline, header, 3, 3);
+                    drawing.DrawRoundedRectangle(accent, Line(ink, compact ? 1.8 : 1.55), new Rect(3.8, 4.8, 20.4, 5.8), 2.4, 2.4);
+                    drawing.DrawEllipse(cardSurface, null, new Point(21.0, 7.7), 1.05, 1.05);
+                    drawing.DrawRoundedRectangle(cardSurface, outline, new Rect(3.8, 12.6, 20.4, 10.4), 2.6, 2.6);
                     break;
 
                 case DragKeySymbol.KeyboardToTop:
                 case DragKeySymbol.KeyboardToBottom:
-                    drawing.DrawRoundedRectangle(cardSurface, outline, new Rect(2.8, 3.5, 22.4, 17.8), 2.6, 2.6);
-                    Path("M 14,21.4 V 24.8 M 9.5,25 H 18.5", stroke: Line(ink, 1.8));
-                    double keyY = symbol == DragKeySymbol.KeyboardToTop ? 5.4 : 13.3;
-                    drawing.DrawRoundedRectangle(accent, Line(ink, 1.1), new Rect(5.4, keyY, 17.2, 6.3), 1.35, 1.35);
-                    for (int col = 0; col < (compact ? 3 : 4); col++)
+                {
+                    drawing.DrawRoundedRectangle(cardSurface, outline, new Rect(2.8, 4.0, 22.4, 16.2), 2.8, 2.8);
+                    Path("M 14.0,20.4 V 23.8 M 9.8,24.0 H 18.2", stroke: Line(ink, compact ? 1.9 : 1.65));
+                    double barY = symbol == DragKeySymbol.KeyboardToTop ? 6.1 : 13.5;
+                    drawing.DrawRoundedRectangle(accent, null, new Rect(5.1, barY, 17.8, 4.6), 1.4, 1.4);
+                    int keys = compact ? 2 : 3;
+                    for (int col = 0; col < keys; col++)
                         drawing.DrawRoundedRectangle(cardSurface, null,
-                            new Rect(7.6 + col * (compact ? 4.65 : 3.45), keyY + (compact ? 2 : 1.4),
-                                compact ? 3.3 : 2.35, compact ? 2.25 : 1.35), 0.35, 0.35);
-                    if (!compact)
-                        drawing.DrawRoundedRectangle(cardSurface, null, new Rect(9.5, keyY + 3.8, 9, 1.1), 0.35, 0.35);
+                            new Rect(compact ? 8.2 + col * 6.8 : 7.4 + col * 4.9, barY + 1.65,
+                                compact ? 4.8 : 3.4, compact ? 1.35 : 1.25), 0.45, 0.45);
                     break;
+                }
 
                 case DragKeySymbol.Undock:
-                    drawing.DrawRoundedRectangle(softSurface, outline, new Rect(4.1, 7.7, 8.3, 15.3), 2.1, 2.1);
-                    drawing.DrawRoundedRectangle(cardSurface, outline, new Rect(15.7, 4.9, 8.3, 15.3), 2.1, 2.1);
-                    Path("M 7.3,12.1 H 9.2 M 7.3,15.3 H 9.2", stroke: Line(accent, 1.5));
+                {
+                    var miniPanel = new RectangleGeometry(new Rect(11.4, 4.8, 13.4, 6.4), 2.1, 2.1);
+                    drawing.PushClip(CutoutAround(miniPanel, compact ? 1.7 : 1.5));
+                    drawing.DrawRoundedRectangle(cardSurface, Line(ink, compact ? 1.8 : 1.55), new Rect(3.4, 9.2, 16.8, 14.0), 2.8, 2.8);
+                    drawing.Pop();
+                    drawing.DrawGeometry(accent, Line(ink, compact ? 1.75 : 1.5), miniPanel);
+                    drawing.DrawEllipse(cardSurface, null, new Point(14.4, 8.0), 0.95, 0.95);
+                    drawing.DrawEllipse(accentSoft, null, new Point(18.1, 8.0), 0.95, 0.95);
+                    drawing.DrawEllipse(accentSoft, null, new Point(21.8, 8.0), 0.95, 0.95);
                     break;
+                }
 
                 case DragKeySymbol.Power:
-                    Path("M 8.7,7.8 C 5.9,9.6 4.6,12.3 4.6,15.4 C 4.6,20.6 8.8,24.8 14,24.8 "
-                        + "C 19.2,24.8 23.4,20.6 23.4,15.4 C 23.4,12.3 22.1,9.6 19.3,7.8", stroke: Line(ink, 2.3));
-                    Path("M 14,3.9 V 14.5", stroke: Line(accent, 2.55));
+                    Path("M 8.9,8.0 C 6.2,9.7 4.8,12.4 4.8,15.4 C 4.8,20.5 8.9,24.6 14.0,24.6 "
+                        + "C 19.1,24.6 23.2,20.5 23.2,15.4 C 23.2,12.4 21.8,9.7 19.1,8.0", stroke: Line(ink, compact ? 2.2 : 1.95));
+                    Path("M 14.0,4.0 V 14.2", stroke: Line(accent, compact ? 2.45 : 2.2));
                     break;
-
-                default:
-                    DrawMouse();
-                    break;
-            }
-
-            void DrawMouse()
-            {
-                var roleAccent = Paint(symbol switch
-                {
-                    DragKeySymbol.RightClick => Color.FromRgb(0x5A, 0x8A, 0x78),
-                    DragKeySymbol.DoubleClick => Color.FromRgb(0xC9, 0x9A, 0x3B),
-                    _ => Color.FromRgb(0xB8, 0x5A, 0x4B)
-                });
-                bool middle = symbol == DragKeySymbol.MiddleDrag;
-                bool right = symbol is DragKeySymbol.RightClick or DragKeySymbol.RightDrag;
-                const string body = "M 5.8,11.4 C 5.8,6 8.6,2.6 14,2.6 C 19.4,2.6 22.2,6 22.2,11.4 V 16.6 "
-                    + "C 22.2,22 19.4,25.4 14,25.4 C 8.6,25.4 5.8,22 5.8,16.6 Z";
-                Path(body, cardSurface);
-                if (!middle)
-                    Path(right ? "M 14,2.6 C 19.4,2.6 22.2,6 22.2,11.4 V 12.7 H 14 Z"
-                        : "M 5.8,11.4 C 5.8,6 8.6,2.6 14,2.6 V 12.7 H 5.8 Z", roleAccent);
-                Path("M 5.8,12.7 H 22.2 M 14,2.6 V 12.7", stroke: Line(ink, compact ? 2 : 1.48));
-                Path(body, stroke: outline);
-                if (middle)
-                    drawing.DrawRoundedRectangle(roleAccent, Line(ink, compact ? 1.5 : 1.15),
-                        compact ? new Rect(11.1, 4.6, 5.8, 7.15) : new Rect(11.45, 4.9, 5.1, 6.5), 2.5, 2.5);
             }
         }
         if (compact)
         {
             artwork.GuidelineSet = symbol switch
             {
-                DragKeySymbol.RightClick or DragKeySymbol.DoubleClick or DragKeySymbol.LeftDrag
-                    or DragKeySymbol.RightDrag or DragKeySymbol.MiddleDrag
-                    => new GuidelineSet(new[] { 13.0, 15.0 }, new[] { 11.7, 13.7 }),
-                DragKeySymbol.WindowHeader => new GuidelineSet(Array.Empty<double>(), new[] { 10.3, 12.3 }),
+                DragKeySymbol.RightClick => new GuidelineSet(new[] { 13.0, 15.0 }, new[] { 11.6, 13.6 }),
+                DragKeySymbol.WindowHeader => new GuidelineSet(Array.Empty<double>(), new[] { 10.6, 12.6 }),
                 _ => null
             };
         }
@@ -190,4 +249,3 @@ sealed class DragKeyIconImage(DragKeySymbol symbol) : System.Windows.Controls.Im
         InvalidateVisual();
     }
 }
-
