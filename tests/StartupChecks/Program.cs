@@ -5220,6 +5220,8 @@ static class StartupChecks
                     "the existing Arkiv row gains the Ny badge and background polling continues");
                 Call(keyboard, "CloseMenu");
 
+                var baselineHeaders = headers.Select(h => (X: h.TranslatePoint(default, menu).X, Width: h.ActualWidth)).ToArray();
+                double baselineMenuWidth = menu.ActualWidth;
                 var renderedMenuNames = new[] { "menu-arkiv.png", "menu-tangentbord.png", "menu-visa.png", "menu-mus.png" };
                 for (int menuIndex = 0; menuIndex < renderedMenuNames.Length; menuIndex++)
                 {
@@ -5229,9 +5231,16 @@ static class StartupChecks
                     var openPanel = Field<Border>(keyboard, "menuPanel");
                     var activeHeader = headers[menuIndex];
                     Check(openPopup.IsOpen && openPanel.IsVisible
-                        && activeHeader.FontWeight == FontWeights.SemiBold
-                        && activeHeader.Background == SoftKeyKeyDesign.KeyHeld,
-                        renderedMenuNames[menuIndex] + ": opening a top menu opens the rounded dropdown and highlights its header pill");
+                        && activeHeader.FontWeight == FontWeights.Normal
+                        && activeHeader.Background == SoftKeyKeyDesign.KeyHeld
+                        && activeHeader.BorderBrush == SoftKeyKeyDesign.SlateOutline
+                        && activeHeader.Foreground == SoftKeyKeyDesign.SlateAccentText,
+                        renderedMenuNames[menuIndex] + ": opening a top menu opens the rounded dropdown and highlights its header pill without changing font weight");
+                    Check(Math.Abs(menu.ActualWidth - baselineMenuWidth) <= 0.1
+                        && Enumerable.Range(0, headers.Length).All(j =>
+                            Math.Abs(headers[j].TranslatePoint(default, menu).X - baselineHeaders[j].X) <= 0.1
+                            && Math.Abs(headers[j].ActualWidth - baselineHeaders[j].Width) <= 0.1),
+                        renderedMenuNames[menuIndex] + ": opening a top menu does not shift menu header widths or positions");
                     foreach (var actionButton in Descendants<Button>(openPanel))
                         Check(actionButton.GetValue(KeyboardWindow.MenuIconDataProperty) is Geometry,
                             renderedMenuNames[menuIndex] + ": menu item '" + actionButton.Content + "' has a vector icon");
@@ -5247,6 +5256,21 @@ static class StartupChecks
                     Render(openPanel, Path.Combine(output, renderedMenuNames[menuIndex]));
                     Call(keyboard, "CloseMenu");
                 }
+
+                var openMenuByIndex = typeof(KeyboardWindow).GetMethod("OpenMenu", Fields, null, new[] { typeof(int) }, null);
+                openMenuByIndex.Invoke(keyboard, new object[] { 0 });
+                Pump(30);
+                openMenuByIndex.Invoke(keyboard, new object[] { 2 });
+                Pump(30);
+                Check(Field<System.Windows.Controls.Primitives.Popup>(keyboard, "menuPopup").IsOpen
+                    && Field<Border>(keyboard, "menuPanel").IsVisible
+                    && headers[2].Background == SoftKeyKeyDesign.KeyHeld
+                    && headers[0].Background == SoftKeyKeyDesign.WindowSurface
+                    && Enumerable.Range(0, headers.Length).All(j =>
+                        Math.Abs(headers[j].TranslatePoint(default, menu).X - baselineHeaders[j].X) <= 0.1
+                        && Math.Abs(headers[j].ActualWidth - baselineHeaders[j].Width) <= 0.1),
+                    "switching directly from one open menu to another updates the popup cleanly with zero header shift");
+                Call(keyboard, "CloseMenu");
 
                 feed.Json = JsonForBuild(41);
                 RunScheduledCheck();

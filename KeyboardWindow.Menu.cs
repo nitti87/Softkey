@@ -268,7 +268,6 @@ partial class KeyboardWindow
             menuHeaders[i].Foreground = !menuLayer.IsEnabled ? SystemColors.GrayTextBrush
                 : active ? ActiveMenuText : SoftKeyKeyDesign.PrimaryText;
             SoftKeyHoverTransition.Apply(menuHeaders[i], BorderBrushProperty, active ? ActiveMenuBorder : Brushes.Transparent, animate: false);
-            menuHeaders[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
         RefreshUpdateIndicator();
     }
@@ -332,6 +331,7 @@ partial class KeyboardWindow
     {
         if (desktopSessionSuspended || secureMode) return;
         openMenu = index;
+        if (menuPopup.IsOpen) menuPopup.IsOpen = false;
         menuTextControls.Clear();
         menuPanel.Child = BuildMenuPanel(index);
         menuPopup.PlacementTarget = index == WordMenuIndex ? wordMenuAnchor : menuLayer;
