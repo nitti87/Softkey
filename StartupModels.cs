@@ -1,9 +1,13 @@
 using System;
 using System.Threading.Tasks;
 
-sealed record StartupChoices(bool Login, bool Automatic, bool AfterUnlock = false)
+sealed record StartupChoices(bool Login, bool Automatic, bool AfterUnlock = false, SignInStartView? StartView = null)
 {
     [System.Text.Json.Serialization.JsonIgnore] public bool StartsOnDesktop => Automatic || AfterUnlock;
+
+    // Older backups and requests omit the view and leave the installed preference in place.
+    public bool Matches(StartupChoices actual) => actual != null
+        && this == (StartView.HasValue ? actual : actual with { StartView = null });
 }
 sealed record StartupProgress(int Percent, string Message, bool Complete = false, bool Success = false, StartupChoices State = null);
 sealed class StartupRequest
@@ -11,6 +15,7 @@ sealed class StartupRequest
     public bool Login { get; set; }
     public bool Automatic { get; set; }
     public bool AfterUnlock { get; set; }
+    public SignInStartView? StartView { get; set; }
     public int DwellMs { get; set; } = Settings.DefaultDwellMs;
     public int JitterPx { get; set; } = Settings.DefaultJitterPx;
     public double WindowWidth { get; set; } = 860;
@@ -19,7 +24,7 @@ sealed class StartupRequest
     public KeyboardAreaSize? KeyboardArea { get; set; }
     public AutoclickTimingSettings? AutoclickTiming { get; set; }
     public bool? SmallDragKeyIcons { get; set; }
-    [System.Text.Json.Serialization.JsonIgnore] public StartupChoices Choices => new(Login, Automatic, AfterUnlock);
+    [System.Text.Json.Serialization.JsonIgnore] public StartupChoices Choices => new(Login, Automatic, AfterUnlock, StartView);
 }
 
 interface ISoftKeyStartupService

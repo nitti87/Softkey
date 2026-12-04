@@ -28,13 +28,15 @@ sealed class StartupClient : ISoftKeyStartupService
         using (var store = new WindowsStartupStore(identity.User.Value))
         {
             var current = new StartupConfiguration(store, StartupInstallation.Current(store), new WindowsStartupTasks(identity.User.Value), new WindowsStartupTasks(identity.User.Value, true));
-            if (current.Read() == choices && !current.NeedsUpgrade) return choices;
+            var currentChoices = current.Read();
+            if (choices.Matches(currentChoices) && !current.NeedsUpgrade) return currentChoices;
         }
         var request = new StartupRequest { Login = choices.Login, Automatic = choices.Automatic, AfterUnlock = choices.AfterUnlock,
+            StartView = choices.StartView,
             DwellMs = settings.DwellMs, JitterPx = settings.JitterPx, WindowWidth = settings.WindowWidth, WindowHeight = settings.WindowHeight };
         var final = await RequestAsync(request, progress);
         var actual = Read();
-        if (actual != choices || final.State != actual) throw new InvalidOperationException("Windows kunde inte bekräfta de valda inställningarna.");
+        if (!choices.Matches(actual) || final.State != actual) throw new InvalidOperationException("Windows kunde inte bekräfta de valda inställningarna.");
         return actual;
     }
 

@@ -123,7 +123,7 @@ partial class KeyboardWindow : Window
         {
             RestoreKeyboardPosition();
             OpenDragKey();
-            if (adaptiveSignIn) ArrangeAdaptiveSignIn();
+            if (adaptiveSignIn) ArrangeAdaptiveSignIn(starting: true);
             else if (secureMode) ApplySignInKeyboardArea(cfg.KeyboardArea);
             else if (cfg.HideKeyboardTitleBar && !TrySetDesktopHeader(true, cfg.MenuAboveDragKey)) ReportInputResult(false);
             positionTrackingReady = true;

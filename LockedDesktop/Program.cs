@@ -28,7 +28,7 @@ static class LockedProgram
             Native.AdditionalInputGuard = () => LockSession.IsLocked == true;
             var app = new Application();
             var window = new KeyboardWindow(null, true, LogonSettings.Load(AppContext.BaseDirectory));
-            window.EnableAdaptiveSignInLayout();
+            window.EnableAdaptiveSignInLayout(SignInStartViewSettings.ReadInstalled());
             SoftKeyResilience.Attach(app, "locked", window.RecoverFromTransientError);
             window.Title = "SoftKey – Låsskärm";
             window.SetInputGuard(InputAllowed);

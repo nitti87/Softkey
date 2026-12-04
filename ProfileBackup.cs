@@ -425,6 +425,7 @@ sealed class ProfileBackup
         }
 
         if (raw.Schema != 2) throw new InvalidDataException();
+        if (raw.Startup?.Choices?.StartView is { } view && !Enum.IsDefined(view)) throw new InvalidDataException();
         if (raw.Words != null && !AreWordsValid(raw.Words)) throw new InvalidDataException();
         if (raw.EncryptedSavedTexts != null && !raw.EncryptedSavedTexts.IsValidShape) throw new InvalidDataException();
         if (raw.AvailableParts == ProfileBackupParts.None) throw new InvalidDataException();

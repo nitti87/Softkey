@@ -274,7 +274,7 @@ partial class KeyboardWindow
 
                 case ProfileBackupParts.StartupAndEdge:
                     var startupService = ResolveBackupStartupService();
-                    bool choicesNeedApply = startupService != null && startupService.Read() != backup.Startup.Choices;
+                    bool choicesNeedApply = startupService != null && !backup.Startup.Choices.Matches(startupService.Read());
                     cover?.ReportStep(currentStep, steps.Count, part, completed,
                         "Verkställer Windows-startval och kantstart…",
                         showWindowsHint: choicesNeedApply && BackupStartupServiceOverride == null);
@@ -289,7 +289,7 @@ partial class KeyboardWindow
                                 cover?.ReportStep(currentStep, steps.Count, part, completed, p.Message, showWindowsHint: BackupStartupServiceOverride == null);
                         });
                         var actual = await startupService.ApplyAsync(backup.Startup.Choices, progress);
-                        if (actual != backup.Startup.Choices)
+                        if (!backup.Startup.Choices.Matches(actual))
                             throw new InvalidOperationException("Windows kunde inte bekräfta startinställningarna.");
                     }
                     break;

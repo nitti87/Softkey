@@ -100,7 +100,8 @@ static class StartupProgram
                         throw new InvalidOperationException("Tangentbordets mått kräver en tangentbordslayout.");
                     int preferences = (request.KeyboardLayout.HasValue ? 1 : 0)
                         + (request.AutoclickTiming.HasValue ? 1 : 0) + (request.SmallDragKeyIcons.HasValue ? 1 : 0);
-                    if (preferences > 1) throw new InvalidOperationException("Spara en inställning i taget.");
+                    if (preferences > 1 || (preferences != 0 && request.StartView.HasValue))
+                        throw new InvalidOperationException("Spara en inställning i taget.");
                     if (preferences == 1)
                     {
                         installation.Validate(login: false, automatic: true);

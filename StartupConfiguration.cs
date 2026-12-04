@@ -106,7 +106,8 @@ sealed class StartupConfiguration
             && Contains(store.Read(StartupHive.User, Accessibility, "Configuration"));
         var triggers = StartupTask.ReadDesktop(tasks.Read(), installation, tasks.UserSid);
         bool automatic = triggers?.Automatic == true || (includeLegacyRun && LegacyAutomatic);
-        return new(login, automatic, triggers?.AfterUnlock == true);
+        var storedView = store.Read(StartupHive.Machine, SignInStartViewSettings.RegistryPath, SignInStartViewSettings.RegistryValue);
+        return new(login, automatic, triggers?.AfterUnlock == true, SignInStartViewSettings.Decode(storedView?.Value));
     }
     void Set(StartupHive hive, string path, string name, StartupValue value)
     {
@@ -135,12 +136,17 @@ sealed class StartupConfiguration
     {
         undo.Clear();
         var desired = request.Choices;
+        if (desired.StartView is { } startView && !Enum.IsDefined(startView))
+            throw new InvalidOperationException("Välj en giltig startvy för Windows-inloggningen.");
         var original = Read(); // Validate both lists before any change.
         _ = RegisteredBeforeSignIn;
         try
         {
             progress(new(5, "Kontrollerar installationen…"));
             installation.Validate(desired.Login, desired.StartsOnDesktop);
+            if (desired.StartView is { } view && original.StartView != view)
+                Set(StartupHive.Machine, SignInStartViewSettings.RegistryPath, SignInStartViewSettings.RegistryValue,
+                    new((int)view, RegistryValueKind.DWord));
             if (original.Login != desired.Login || (!desired.Login && (store.ReadKey(StartupHive.Machine, AtPath) != null
                 || Contains(store.Read(StartupHive.Machine, Accessibility, "Configuration")) || Contains(store.Read(StartupHive.User, Accessibility, "Configuration")))))
             {
@@ -197,7 +203,7 @@ sealed class StartupConfiguration
             }
             progress(new(90, "Kontrollerar inställningarna…"));
             var actual = Read(includeLegacyRun: false);
-            if (actual != desired || RegisteredBeforeSignIn != desired.Login
+            if (!desired.Matches(actual) || RegisteredBeforeSignIn != desired.Login
                 || (desired.Login && !StartupTask.MatchesBroker(brokerTasks.Read(), installation, brokerTasks.UserSid)))
             {
                 var error = new InvalidOperationException("Windows kunde inte bekräfta startinställningarna.");

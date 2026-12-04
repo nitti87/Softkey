@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -17,6 +18,12 @@ class StartupSettingsWindow : Window
     readonly SoftKeyCheckBox login = SoftKeySettingsDesign.CheckOption("Visa SoftKey före inloggning",
         "Använd tangentbordet på lås- och inloggningsskärmen, även för PIN-kod och lösenord.",
         SoftKeySettingsDesign.Icon(SoftKeySettingsDesign.LockGlyph));
+    readonly RadioButton alphabeticStart = SoftKeySettingsDesign.RadioOption("SignInStartView", "Alfabetisk vy",
+        "Bokstäver och symboler", SoftKeySettingsDesign.Icon(
+            "M 3,5 H 17 Q 18.5,5 18.5,6.5 V 13.5 Q 18.5,15 17,15 H 3 Q 1.5,15 1.5,13.5 V 6.5 Q 1.5,5 3,5 Z M 5,8.5 H 6 M 9.5,8.5 H 10.5 M 14,8.5 H 15 M 6.5,11.8 H 13.5"));
+    readonly RadioButton pinStart = SoftKeySettingsDesign.RadioOption("SignInStartView", "PIN-kodsvy",
+        "Stora siffertangenter", SoftKeySettingsDesign.Icon(
+            "M 4.5,2 H 15.5 Q 17,2 17,3.5 V 16.5 Q 17,18 15.5,18 H 4.5 Q 3,18 3,16.5 V 3.5 Q 3,2 4.5,2 Z M 6.5,6 H 7 M 10,6 H 10.5 M 13.5,6 H 14 M 6.5,10 H 7 M 10,10 H 10.5 M 13.5,10 H 14 M 6.5,14 H 7 M 10,14 H 10.5 M 13.5,14 H 14"));
     readonly SoftKeyCheckBox automatic = SoftKeySettingsDesign.CheckOption("Starta SoftKey när du loggar in",
         "Öppna skrivbordstangentbordet automatiskt när du loggar in i Windows.",
         SoftKeySettingsDesign.Icon("M 13,6 A 3,3 0 1 1 7,6 A 3,3 0 1 1 13,6 Z M 3.5,17 C 3.5,10.8 16.5,10.8 16.5,17"));
@@ -44,6 +51,7 @@ class StartupSettingsWindow : Window
     readonly Border activeCountBadge;
     readonly Border infoStrip;
     readonly Border feedbackCard;
+    readonly Border startViewOptions;
     readonly TextBlock feedbackTitle = new()
     {
         FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
@@ -64,7 +72,7 @@ class StartupSettingsWindow : Window
         ShowInTaskbar = false; ShowActivated = false;
         SourceInitialized += (_, _) => Native.NoActivate(new WindowInteropHelper(this).Handle);
         login.Focusable = automatic.Focusable = afterUnlock.Focusable = cornerLaunch.Focusable
-            = ok.Focusable = apply.Focusable = cancel.Focusable = false;
+            = alphabeticStart.Focusable = pinStart.Focusable = ok.Focusable = apply.Focusable = cancel.Focusable = false;
         AutomationProperties.SetName(progress, "Ändrar startinställningarna");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
 
@@ -84,6 +92,7 @@ class StartupSettingsWindow : Window
         login.Margin = automatic.Margin = new Thickness(0, 0, 0, 9);
         afterUnlock.Margin = new Thickness(0, 0, 0, 14);
 
+        startViewOptions = BuildStartViewOptions();
         infoStrip = BuildInfoStrip();
         feedbackCard = new Border
         {
@@ -99,7 +108,7 @@ class StartupSettingsWindow : Window
 
         var options = new StackPanel
         {
-            Children = { overviewCard, heading, login, automatic, afterUnlock, recoveryHeading, cornerLaunch, infoStrip }
+            Children = { overviewCard, heading, login, startViewOptions, automatic, afterUnlock, recoveryHeading, cornerLaunch, infoStrip }
         };
         tabs.SelectedIndex = 0;
         tabs.Margin = new Thickness(0, 0, 0, 12);
@@ -147,8 +156,32 @@ class StartupSettingsWindow : Window
             option.Checked += (_, _) => RefreshState();
             option.Unchecked += (_, _) => RefreshState();
         }
+        alphabeticStart.Checked += (_, _) => RefreshApplyButton();
+        pinStart.Checked += (_, _) => RefreshApplyButton();
         edgeSettings.Changed += RefreshApplyButton;
         RefreshState();
+    }
+
+    Border BuildStartViewOptions()
+    {
+        var choices = new UniformGrid { Columns = 2, Children = { alphabeticStart, pinStart } };
+        void SetColumns(bool stack)
+        {
+            choices.Columns = stack ? 1 : 2;
+            alphabeticStart.Margin = stack ? new Thickness(0, 0, 0, 4) : new Thickness(0, 0, 4, 0);
+            pinStart.Margin = stack ? new Thickness(0, 4, 0, 0) : new Thickness(4, 0, 0, 0);
+        }
+        SetColumns(false);
+        choices.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) SetColumns(e.NewSize.Width < 388);
+        };
+        var heading = SoftKeySettingsDesign.Heading("Startvy vid inloggning");
+        AutomationProperties.SetLabeledBy(choices, heading);
+        var card = SoftKeySettingsDesign.Card(new StackPanel { Children = { heading, choices } });
+        card.Background = SoftKeyPopupDesign.DialogFooter;
+        card.Margin = new Thickness(12, 0, 0, 9);
+        return card;
     }
 
     static Border BuildOverviewCard(Border countBadge)
@@ -250,13 +283,23 @@ class StartupSettingsWindow : Window
         };
     }
 
-    StartupChoices ReadChoices() => new(login.IsChecked == true, automatic.IsChecked == true, afterUnlock.IsChecked == true);
+    StartupChoices ReadChoices()
+    {
+        bool loginEnabled = login.IsChecked == true;
+        var preference = savedChoices?.StartView;
+        var selected = pinStart.IsChecked == true ? SignInStartView.Pin : SignInStartView.Alphabetic;
+        if (loginEnabled && selected != (preference ?? SignInStartView.Alphabetic)) preference = selected;
+        return new(loginEnabled, automatic.IsChecked == true, afterUnlock.IsChecked == true, preference);
+    }
     EdgeLaunchConfiguration ReadCornerLaunch() => new(cornerLaunch.IsChecked == true, edgeSettings.Settings);
     bool HasChanges => savedChoices != null
         && (ReadChoices() != savedChoices || ReadCornerLaunch() != savedCornerLaunch);
 
     void RefreshState()
     {
+        bool showStartView = savedChoices != null && login.IsChecked == true;
+        startViewOptions.Visibility = showStartView ? Visibility.Visible : Visibility.Collapsed;
+        startViewOptions.IsEnabled = showStartView && login.IsEnabled && !busy;
         bool edgeAvailable = cornerLaunch.IsChecked == true;
         if (!edgeAvailable && tabs.SelectedIndex != 0) tabs.SelectedIndex = 0;
         if (tabs.Items.Count > 1 && tabs.Items[1] is TabItem edgeTab)
@@ -337,7 +380,7 @@ class StartupSettingsWindow : Window
                     status.Text = p.Message;
                 });
                 var actual = await service.ApplyAsync(desired, updates);
-                if (actual != desired)
+                if (!desired.Matches(actual))
                 {
                     if (actual != null) savedChoices = actual;
                     throw new InvalidOperationException("Windows kunde inte bekräfta de valda inställningarna.");
@@ -367,6 +410,8 @@ class StartupSettingsWindow : Window
     void ShowChoices(StartupChoices choices)
     {
         savedChoices = choices;
+        if (choices.StartView == SignInStartView.Pin) pinStart.IsChecked = true;
+        else alphabeticStart.IsChecked = true;
         login.IsChecked = choices.Login;
         automatic.IsChecked = choices.Automatic;
         afterUnlock.IsChecked = choices.AfterUnlock;
@@ -388,7 +433,7 @@ class StartupSettingsWindow : Window
             login.IsEnabled = automatic.IsEnabled = afterUnlock.IsEnabled = cornerLaunch.IsEnabled
                 = tabs.IsEnabled = edgeSettings.IsEnabled = ok.IsEnabled = cancel.IsEnabled = !value;
         ok.Opacity = cancel.Opacity = value ? 0.5 : 1;
-        RefreshApplyButton();
+        RefreshState();
         if (value)
         {
             hasError = false;

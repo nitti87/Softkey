@@ -39,6 +39,20 @@ static class StartupChecks
                 using var release = EventWaitHandle.OpenExisting(args[1]);
                 return release.WaitOne(10_000) ? int.Parse(args[2]) : 99;
             }
+            if (args.Length == 2 && args[0] == "--sign-in-start-view")
+            {
+                string output = Path.GetFullPath(args[1]);
+                Directory.CreateDirectory(output);
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                Configuration();
+                SignInStartViewConfiguration();
+                SignInStartViewDialog(output);
+                ConfiguredSignInStartView();
+                app.Shutdown();
+                Console.WriteLine($"All {checks} sign-in start view checks passed.");
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--desktop-recovery")
             {
                 DesktopContextName();
@@ -51,6 +65,10 @@ static class StartupChecks
                 DesktopHeightAfterRestart();
                 UndockPositionSaveOrder();
                 AdaptiveSignInLayout();
+                SignInStartViewConfiguration();
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                SignInStartViewDialog();
+                ConfiguredSignInStartView();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} desktop recovery checks passed.");
                 return 0;
@@ -1027,6 +1045,44 @@ static class StartupChecks
         public void Delete() => Xml = null;
         public void Run() { BeforeRun?.Invoke(); Runs++; }
     }
+    static void SignInStartViewConfiguration()
+    {
+        var store = new Store();
+        var tasks = new Tasks();
+        var broker = new Tasks();
+        var config = new StartupConfiguration(store, new Installation(), tasks, broker);
+        StartupChoices Apply(StartupRequest request) => config.Apply(request, _ => { });
+        Check(config.Read().StartView == null && SignInStartViewSettings.Decode("1") == null
+            && SignInStartViewSettings.Decode(2) == null, "older or invalid start view values use the alphabetic default");
+        var pin = Apply(new StartupRequest { Login = true, StartView = SignInStartView.Pin });
+        Check(pin.Login && pin.StartView == SignInStartView.Pin
+            && store.Read(StartupHive.Machine, SignInStartViewSettings.RegistryPath,
+                SignInStartViewSettings.RegistryValue) == new StartupValue((int)SignInStartView.Pin, RegistryValueKind.DWord),
+            "enabling sign-in stores the chosen PIN view in the startup transaction");
+        var savedBackup = JsonSerializer.Deserialize<StartupChoices>(JsonSerializer.Serialize(pin));
+        var oldBackup = JsonSerializer.Deserialize<StartupChoices>("""{"Login":true,"Automatic":false}""");
+        Check(savedBackup == pin && oldBackup.Matches(pin) && oldBackup.StartView == null
+            && Apply(new StartupRequest { Login = true }).StartView == SignInStartView.Pin,
+            "the view round-trips and older backup or startup requests preserve a saved PIN view");
+        Check(Apply(new StartupRequest { Login = false }).StartView == SignInStartView.Pin
+            && Apply(new StartupRequest { Login = true }).StartView == SignInStartView.Pin,
+            "disabling and re-enabling sign-in retains the last preferred view");
+
+        broker.BeforeRun = () => throw new IOException("simulated failure after saving the start view");
+        bool failed = false;
+        try { Apply(new StartupRequest { Login = true, StartView = SignInStartView.Alphabetic }); }
+        catch (IOException) { failed = true; }
+        Check(failed && config.Read() == pin, "a failed apply restores the previous start view");
+        broker.BeforeRun = null;
+        Check(Apply(new StartupRequest { Login = true, StartView = SignInStartView.Alphabetic }).StartView == SignInStartView.Alphabetic,
+            "an explicit alphabetic selection replaces the PIN preference");
+        bool rejected = false;
+        try { Apply(new StartupRequest { Login = false, StartView = (SignInStartView)99 }); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected && config.Read() == new StartupChoices(true, false, false, SignInStartView.Alphabetic),
+            "an invalid view is rejected before changing the current startup settings");
+    }
+
     static void Configuration()
     {
         var store = new Store(); var installation = new Installation(); var tasks = new Tasks(); var brokerTasks = new Tasks(); var config = new StartupConfiguration(store, installation, tasks, brokerTasks);
@@ -1287,6 +1343,106 @@ static class StartupChecks
         bitmap.Render(element); var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(path); encoder.Save(stream);
     }
+
+    static void SignInStartViewDialog(string output = null)
+    {
+        var service = new Service { State = new(false, false) };
+        var window = new StartupSettingsWindow(service);
+        try
+        {
+            ShowOffscreen(window);
+            var login = Field<SoftKeyCheckBox>(window, "login");
+            var automatic = Field<SoftKeyCheckBox>(window, "automatic");
+            var card = Field<Border>(window, "startViewOptions");
+            var alphabetic = Field<RadioButton>(window, "alphabeticStart");
+            var pin = Field<RadioButton>(window, "pinStart");
+            var apply = Field<Button>(window, "apply");
+            automatic.IsChecked = true;
+            Check(!card.IsVisible && !card.IsEnabled,
+                "desktop autostart by itself does not reveal the sign-in view setting");
+            automatic.IsChecked = false;
+            if (output != null) Render(window, Path.Combine(output, "startup-view-off.png"));
+            login.IsChecked = true;
+            Pump();
+            Check(card.IsVisible && card.IsEnabled && alphabetic.IsChecked == true && pin.IsChecked == false
+                && alphabetic.ActualHeight >= 68 && pin.ActualHeight >= 68
+                && AutomationProperties.GetName(pin) == "PIN-kodsvy",
+                "enabling sign-in reveals two large, named options with alphabetic selected by default");
+            pin.IsChecked = true;
+            Check(alphabetic.IsChecked == false && apply.IsEnabled, "the two view choices are mutually exclusive");
+            var sideBySide = pin.TranslatePoint(default, alphabetic);
+            Check(sideBySide.X >= alphabetic.ActualWidth + 6 && Math.Abs(sideBySide.Y) <= 1,
+                "at normal width the choices are aligned side by side with separate click targets");
+            if (output != null) Render(window, Path.Combine(output, "startup-view-pin.png"));
+            card.Width = 320;
+            Pump();
+            var stacked = pin.TranslatePoint(default, alphabetic);
+            Check(stacked.Y >= alphabetic.ActualHeight + 6 && Math.Abs(stacked.X) <= 1
+                && Math.Abs(pin.ActualWidth - alphabetic.ActualWidth) <= 1,
+                "the choices stack at narrow widths without shrinking the click targets");
+            card.ClearValue(FrameworkElement.WidthProperty);
+            Pump();
+            var save = window.ApplyAsync(closeWhenFinished: false);
+            Check(service.Requested == new StartupChoices(true, false, false, SignInStartView.Pin) && !card.IsEnabled,
+                "Apply sends the view with the sign-in choice and disables duplicate edits");
+            service.Pending.SetResult(service.State = service.Requested);
+            Pump();
+            save.GetAwaiter().GetResult();
+            Check(window.IsVisible && card.IsEnabled && pin.IsChecked == true && !apply.IsEnabled,
+                "Apply keeps the saved selection visible and clears the pending draft");
+            alphabetic.IsChecked = true;
+            Check(apply.IsEnabled, "changing only the view is a pending change");
+            login.IsChecked = false;
+            save = window.ApplyAsync(closeWhenFinished: false);
+            Check(service.Requested == new StartupChoices(false, false, false, SignInStartView.Pin),
+                "disabling sign-in discards a pending view change and preserves the saved choice");
+            service.Pending.SetResult(service.State = service.Requested);
+            Pump();
+            save.GetAwaiter().GetResult();
+            login.IsChecked = true;
+            Check(pin.IsChecked == true && card.IsEnabled, "enabling sign-in again restores the saved radio choice");
+        }
+        finally { window.Close(); }
+    }
+
+    static void ConfiguredSignInStartView()
+    {
+        var keyboard = new KeyboardWindow(null, true, new Settings { AutoClick = false });
+        keyboard.EnablePreviewClose();
+        keyboard.EnableAdaptiveSignInLayout(SignInStartView.Pin);
+        keyboard.SetInputGuard(() => true);
+        keyboard.ShowActivated = false;
+        keyboard.Opacity = 0;
+        try
+        {
+            Check(Field<bool>(keyboard, "signInPinMode"), "the configured PIN view is selected before the first layout");
+            keyboard.Show();
+            Pump();
+            typeof(KeyboardWindow).GetField("positionTrackingReady", Fields).SetValue(keyboard, false);
+            var pinPanel = Field<Border>(keyboard, "signInPinPanel");
+            var dpi = VisualTreeHelper.GetDpi(keyboard);
+            Native.RECT Area(int width, int height) => new()
+            {
+                Right = (int)Math.Round(width * dpi.DpiScaleX), Bottom = (int)Math.Round(height * dpi.DpiScaleY)
+            };
+            var large = Area(1350, 900);
+            keyboard.ArrangeAdaptiveSignIn(reopen: true, workArea: large, starting: true);
+            Check(pinPanel.IsVisible && Native.GetWindowRect(new WindowInteropHelper(keyboard).Handle, out var bounds)
+                && bounds.Top >= SignInPlacement.ReservedArea(new Rect(0, 0, large.Right, large.Bottom)).Bottom,
+                "PIN startup shows the keypad below the sign-in field area when it fits");
+            var small = Area(512, 300);
+            keyboard.ArrangeAdaptiveSignIn(workArea: small, starting: true);
+            Check(!pinPanel.IsVisible && Field<bool>(keyboard, "signInParked") && Field<bool>(keyboard, "signInPinMode"),
+                "PIN startup preserves the preference in the parked strip on small screens");
+            keyboard.ArrangeAdaptiveSignIn(reopen: true, workArea: large);
+            Check(pinPanel.IsVisible, "the parked startup opens the configured PIN keypad");
+            Field<Button>(keyboard, "signInPinButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!pinPanel.IsVisible && !Field<bool>(keyboard, "signInPinMode") && !Field<bool>(keyboard, "signInParked"),
+                "reopening the preferred PIN view still allows switching to ABC");
+        }
+        finally { keyboard.CloseForDesktopTransition(); }
+    }
+
     static void Interface(string output, bool desktopOnly = false)
     {
         Directory.CreateDirectory(output);

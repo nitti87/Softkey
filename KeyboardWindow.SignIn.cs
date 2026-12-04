@@ -60,7 +60,11 @@ partial class KeyboardWindow
     double SignInHeaderHeight => Math.Max(signInCompact ? SignInCompactHeaderHeight : SignInFullHeaderHeight, DockedSignInAutoClickHeight);
     double SignInHeaderTotalHeight => SignInHeaderHeight + SignInHeaderDividerHeight;
 
-    internal void EnableAdaptiveSignInLayout() => adaptiveSignIn = secureMode;
+    internal void EnableAdaptiveSignInLayout(SignInStartView startView = SignInStartView.Alphabetic)
+    {
+        adaptiveSignIn = secureMode;
+        signInPinMode = adaptiveSignIn && startView == SignInStartView.Pin;
+    }
 
     UIElement BuildSignInMoveGrip()
     {
@@ -922,7 +926,7 @@ partial class KeyboardWindow
         }));
     }
 
-    internal void ArrangeAdaptiveSignIn(bool reopen = false, bool park = false, Native.RECT? workArea = null)
+    internal void ArrangeAdaptiveSignIn(bool reopen = false, bool park = false, Native.RECT? workArea = null, bool starting = false)
     {
         if (!adaptiveSignIn || !IsVisible) return;
         var handle = new WindowInteropHelper(this).Handle;
@@ -933,6 +937,7 @@ partial class KeyboardWindow
         signInLastWorkArea = workArea;
 
         var screen = new Rect(area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top);
+        var reserved = SignInPlacement.ReservedArea(screen);
         var dpi = VisualTreeHelper.GetDpi(this);
         UpdateLayout();
         originalSignInKeyArea ??= CurrentKeyboardArea();
@@ -941,33 +946,40 @@ partial class KeyboardWindow
         {
             if (signInPinMode)
             {
-                bool wasParked = signInParked;
-                SetAdaptiveSignInView(compact: false, parked: false);
-                var anchor = wasParked
-                    ? new Native.RECT { Left = area.Left, Right = area.Right, Top = area.Bottom - 1, Bottom = area.Bottom }
-                    : current;
-                ApplySignInPinBounds(handle, anchor, area);
-                return;
+                bool fitsBelowField = screen.Width >= Math.Ceiling(SignInPinMinWidth * dpi.DpiScaleX)
+                    && screen.Bottom - reserved.Bottom >= Math.Ceiling(SignInPinMinHeight * dpi.DpiScaleY);
+                if (!starting || fitsBelowField)
+                {
+                    bool positionAtBottom = signInParked || starting;
+                    SetAdaptiveSignInView(compact: false, parked: false);
+                    var anchor = positionAtBottom
+                        ? new Native.RECT { Left = area.Left, Right = area.Right, Top = area.Bottom - 1, Bottom = area.Bottom }
+                        : current;
+                    ApplySignInPinBounds(handle, anchor, area);
+                    return;
+                }
             }
-            SetAdaptiveSignInView(compact: false, parked: false);
-            if (TryPlace(preferred.Height, reserveMiddle: true)) return;
-            SetAdaptiveSignInView(compact: true, parked: false);
-            double compactHeight = preferred.Height * SignInCompactRows / (double)KeyboardLayout.Rows.Length;
-            if (TryPlace(compactHeight, reserveMiddle: true)) return;
-            if (reopen)
+            else
             {
-                // In the smallest modes, reopening must still let the user type
-                // after selecting the Windows field with SoftKey parked.
-                MinWidth = Math.Min(MinWidth, Math.Floor(screen.Width / dpi.DpiScaleX));
-                MinHeight = Math.Min(MinHeight, Math.Floor(screen.Height / dpi.DpiScaleY));
-                if (TryPlace(compactHeight, reserveMiddle: false)) return;
+                SetAdaptiveSignInView(compact: false, parked: false);
+                if (TryPlace(preferred.Height, reserveMiddle: true)) return;
+                SetAdaptiveSignInView(compact: true, parked: false);
+                double compactHeight = preferred.Height * SignInCompactRows / (double)KeyboardLayout.Rows.Length;
+                if (TryPlace(compactHeight, reserveMiddle: true)) return;
+                if (reopen)
+                {
+                    // In the smallest modes, reopening must still let the user type
+                    // after selecting the Windows field with SoftKey parked.
+                    MinWidth = Math.Min(MinWidth, Math.Floor(screen.Width / dpi.DpiScaleX));
+                    MinHeight = Math.Min(MinHeight, Math.Floor(screen.Height / dpi.DpiScaleY));
+                    if (TryPlace(compactHeight, reserveMiddle: false)) return;
+                }
             }
         }
 
         SetAdaptiveSignInView(compact: true, parked: true);
         int width = (int)Math.Min(screen.Width, Math.Round(SignInParkedWidth * dpi.DpiScaleX));
         int height = (int)Math.Min(screen.Height, Math.Round(SignInParkedHeight * dpi.DpiScaleY));
-        var reserved = SignInPlacement.ReservedArea(screen);
         double rightMargin = Math.Round(SignInParkedRightMargin * dpi.DpiScaleX);
         double bottomMargin = Math.Round(SignInParkedBottomMargin * dpi.DpiScaleY);
         double minSafeTop = reserved.Bottom + Math.Round(4 * dpi.DpiScaleY);

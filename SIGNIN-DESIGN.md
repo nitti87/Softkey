@@ -38,6 +38,8 @@ Små tangentetiketter anpassas till skärmens pixlar. Vid trånga tangenter väl
 
 ### Placering på mindre skärmar
 
+I **Startup → Startval** visas **Startvy vid inloggning** när **Visa SoftKey före inloggning** är aktiverat. **Alfabetisk vy** är standard. **PIN-kodsvy** öppnar siffertangentbordet på inloggnings- och låsskärmen. Det sparade valet gäller när vyn startar. På en arbetsyta där PIN-vyn skulle skymma inloggningsfältet börjar SoftKey hopfällt och öppnar PIN-vyn när användaren väljer **Visa**.
+
 Vid start och när skärmens arbetsyta eller skalning ändras försöker inloggningsvyn placera tangentbordet runt en reserverad mittzon. Storleken utgår från den sparade tangentytan. När den fullständiga layouten inte ryms med sina minimimått används en kompakt vy där samma topp-list rymmer **PIN**-växlare, en segmenterad **ABC | 123 · F1–F12**-växlare, Backsteg-knapp, skifferblå Enter-knapp (enbart på `123 · F1–F12`-sidan där tangentbordets Enter inte syns), kantflytt **Topp ↔ Botten** och fäll-ihop-symbol så att allt går att nå från båda sidorna.
 
 Symbolen uppe till höger fäller ihop tangentbordet till en avrundad svävande kapsel i nedre högra hörnet med marginal ovanför Windows egna hörnikoner. Kapseln har ett eget draghandtag som fungerar med både musdragning och viloklick, en skifferblå **Visa**-knapp och en separat **Autoklick**-knapp som växlar tydligt mellan skifferblått på-läge (med toppmarkering) och neutralt pausläge. På en mycket liten arbetsyta börjar SoftKey hopfällt. Användaren kan välja inloggningsfältet och därefter öppna den kompakta vyn för att skriva. Mittzonen är en uppskattning av utrymmet Windows behöver. Kontroller på den riktiga Windows-inloggningen behövs för respektive skärmläge och inloggningsmetod.
