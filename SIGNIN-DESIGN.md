@@ -9,9 +9,9 @@ Användaren bekräftade att inloggningen fungerade och bad om en enklare vy utan
 - Skrivbordet har titelrad, samtliga menyer, ordlista, ordförslag och fullständig DragKey. I **Tangentbord → Inställningar → Övriga inställningar** väljs om menyn ligger bredvid toppdockad DragKey eller på en egen rad ovanför. Menyn på den egna raden döljs och återställs tillsammans med titelraden via DragKey. Menyn bredvid DragKey ligger kvar när titelraden döljs. Windows-inloggningen använder sin egen avskalade vy.
 - Inloggning och låsskärm använder `WindowStyle.None`, visas inte i aktivitetsfältet och har ingen meny, inklusive den tidigare Mus-menyn. Musinställningsdialogen kan inte öppnas i detta läge.
 - Med dold titelrad ritar SoftKey hela fönsterytan och behåller tangentytans inre avstånd. Windows kan aktivera fönstret utan att måla över ytan med sin titelrad. Kanterna går att använda för att ändra storlek. Samma fönsterhantering gäller på skrivbordet, låsskärmen och PIN-skärmen.
-- DragKey i inloggningen har fortsatt endast AutoClick. Autoklick startar på, utan upprepning. Pausknappen finns alltid kvar.
-- En 20 DIP hög diskret flyttyta ersätter menyn. Vila där, flytta pekaren och vila igen för att släppa. Även vanlig musdragning stöds. Flytt återanvänder befintlig skärmbegränsning och flyttar bara SoftKeys eget fönster, utan att hålla eller skicka en Windows-musknapp. Viloklicksflytt kräver aktivt inmatningsskrivbord och AutoClick på.
-- Fönstret kan storleksändras och har minimimått anpassade till den avskalade vyn. Statusraden finns kvar för återkoppling och fel. Tangentnamn och inloggningstext visas eller sparas inte där.
+- DragKey i inloggningen har fortsatt endast AutoClick. Autoklick startar på, utan upprepning. Pausknappen finns alltid kvar och integreras i den enhetliga topp-listen.
+- En enhetlig, 38 DIP hög **Varm Sten & Skiffer**-topplist (med centrerad 40×4 px flyttyta, rundad skifferram och mjuk bottenskugga) ersätter menyn. Vila på flyttytan, flytta pekaren och vila igen för att släppa. Även vanlig musdragning stöds. Flytt återanvänder befintlig skärmbegränsning och flyttar bara SoftKeys eget fönster, utan att hålla eller skicka en Windows-musknapp. Viloklicksflytt kräver aktivt inmatningsskrivbord och AutoClick på.
+- Fönstret kan storleksändras och har minimimått anpassade till den avskalade vyn. Statusraden längst ned behåller en lugn grön prick och `Redo` för återkoppling och fel. Tangentnamn och inloggningstext visas eller sparas aldrig där.
 - Ctrl → Alt → Delete använder samma befintliga tangenter och SendSAS-väg. Inga nya knappar har lagts till.
 
 ### Var den gemensamma koden finns
@@ -38,9 +38,9 @@ Små tangentetiketter anpassas till skärmens pixlar. Vid trånga tangenter väl
 
 ### Placering på mindre skärmar
 
-Vid start och när skärmens arbetsyta eller skalning ändras försöker inloggningsvyn placera tangentbordet runt en reserverad mittzon. Storleken utgår från den sparade tangentytan. När den fullständiga layouten inte ryms med sina minimimått används en kompakt vy. **123 · F1–F12** och **ABC** byter sida. Autoklick, Backsteg, Enter och symbolen för att fälla ihop tangentbordet går att nå från båda sidorna.
+Vid start och när skärmens arbetsyta eller skalning ändras försöker inloggningsvyn placera tangentbordet runt en reserverad mittzon. Storleken utgår från den sparade tangentytan. När den fullständiga layouten inte ryms med sina minimimått används en kompakt vy där samma topp-list rymmer en segmenterad **ABC | 123 · F1–F12**-växlare, Backsteg-knapp, skifferblå Enter-knapp och fäll-ihop-symbol så att allt går att nå från båda sidorna.
 
-Symbolen uppe till höger fäller ihop tangentbordet till en remsa i nedre högra hörnet. Den blå **Visa**-knappen öppnar tangentbordet och den separata Autoklick-ikonen visar en blå prick när Autoklick är på. På en mycket liten arbetsyta börjar SoftKey hopfällt. Användaren kan välja inloggningsfältet och därefter öppna den kompakta vyn för att skriva. Mittzonen är en uppskattning av utrymmet Windows behöver. Kontroller på den riktiga Windows-inloggningen behövs för respektive skärmläge och inloggningsmetod.
+Symbolen uppe till höger fäller ihop tangentbordet till en avrundad svävande kapsel i nedre högra hörnet. Den skifferblå **Visa**-knappen öppnar tangentbordet och den separata **Autoklick**-knappen växlar tydligt mellan skifferblått på-läge (med toppmarkering) och neutralt pausläge. På en mycket liten arbetsyta börjar SoftKey hopfällt. Användaren kan välja inloggningsfältet och därefter öppna den kompakta vyn för att skriva. Mittzonen är en uppskattning av utrymmet Windows behöver. Kontroller på den riktiga Windows-inloggningen behövs för respektive skärmläge och inloggningsmetod.
 
 ### Autoklick vid Windows-inloggning
 

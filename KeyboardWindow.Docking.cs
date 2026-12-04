@@ -80,7 +80,7 @@ partial class KeyboardWindow
     void PlaceDragKeyHost(FrameworkElement host, DragKeyPlacement placement, double position)
     {
         bool top = placement == DragKeyPlacement.Top;
-        if (adaptiveSignIn && top && host == dragKeyDockHost)
+        if (secureMode && top && host == dragKeyDockHost)
         {
             PlaceSignInHeaderDock(host);
             return;

@@ -130,11 +130,17 @@ partial class KeyboardWindow
         // The status row needs less visual padding than the native resize target below it.
         compactBottomInsetPixels = Math.Min(compactFrame.Bottom,
             (int)Math.Round(CompactBottomInset * scale, MidpointRounding.AwayFromZero));
-        FrameworkElement surface = secureMode ? Content as FrameworkElement : desktopBodyRoot;
-        if (surface != null)
+        double leftInset = KeyboardInset - compactFrame.Left / scale;
+        double rightInset = KeyboardInset + compactFrame.Right / scale;
+        double bottomInset = compactBottomInsetPixels / scale;
+        if (secureMode)
         {
-            surface.Margin = new Thickness(KeyboardInset - compactFrame.Left / scale, 0,
-                KeyboardInset + compactFrame.Right / scale, compactBottomInsetPixels / scale);
+            if (signInRoot != null) signInRoot.Margin = new Thickness(0, 0, 0, bottomInset);
+            if (dragKeyLayout != null) dragKeyLayout.Margin = new Thickness(leftInset, 0, rightInset, 0);
+        }
+        else if (desktopBodyRoot != null)
+        {
+            desktopBodyRoot.Margin = new Thickness(leftInset, 0, rightInset, bottomInset);
         }
         return true;
     }

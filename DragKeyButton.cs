@@ -14,7 +14,9 @@ enum DragKeySymbol
 sealed class DragKeyButton : Button
 {
     public static readonly CornerRadius FaceCornerRadius = new(5);
-    static readonly ControlTemplate ButtonTemplate = CreateTemplate();
+    static readonly CornerRadius SignInFaceCornerRadius = new(8);
+    static readonly ControlTemplate ButtonTemplate = CreateTemplate(FaceCornerRadius);
+    static readonly ControlTemplate SignInButtonTemplate = CreateTemplate(SignInFaceCornerRadius);
     static readonly ScaleTransform SmallIconScale = new(0.85, 0.85);
     static readonly DependencyProperty FaceInsetProperty = DependencyProperty.Register(
         nameof(FaceInset), typeof(Thickness), typeof(DragKeyButton), new PropertyMetadata(new Thickness()));
@@ -33,7 +35,7 @@ sealed class DragKeyButton : Button
         Focusable = false;
         Cursor = System.Windows.Input.Cursors.Arrow;
         UseLayoutRounding = SnapsToDevicePixels = true;
-        Template = ButtonTemplate;
+        Template = signIn ? SignInButtonTemplate : ButtonTemplate;
         RestingFace = FaceFor(symbol);
 
         var artwork = CreateSymbol(symbol, followsButtonState: true, signIn: signIn);
@@ -109,11 +111,11 @@ sealed class DragKeyButton : Button
         _ => SoftKeyKeyDesign.FunctionFace
     };
 
-    static ControlTemplate CreateTemplate()
+    static ControlTemplate CreateTemplate(CornerRadius cornerRadius)
     {
         var template = new ControlTemplate(typeof(DragKeyButton));
         var border = new FrameworkElementFactory(typeof(Border), "Frame");
-        border.SetValue(Border.CornerRadiusProperty, FaceCornerRadius);
+        border.SetValue(Border.CornerRadiusProperty, cornerRadius);
         foreach (var pair in new[]
         {
             (Border.BackgroundProperty, "Background"), (Border.BorderBrushProperty, "BorderBrush"),
@@ -125,7 +127,7 @@ sealed class DragKeyButton : Button
             });
         var face = new FrameworkElementFactory(typeof(Grid));
         var highlight = new FrameworkElementFactory(typeof(Border), "PointerHighlight");
-        highlight.SetValue(Border.CornerRadiusProperty, FaceCornerRadius);
+        highlight.SetValue(Border.CornerRadiusProperty, cornerRadius);
         highlight.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.SlateAccent);
         highlight.SetValue(IsHitTestVisibleProperty, false);
         highlight.SetValue(OpacityProperty, 0d);
@@ -145,7 +147,7 @@ sealed class DragKeyButton : Button
         indicator.SetValue(System.Windows.Shapes.Shape.FillProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
         face.AppendChild(indicator);
         border.AppendChild(face);
-        var faceWithShadow = SoftKeyKeyDesign.Raised(border, shadowRadius: FaceCornerRadius);
+        var faceWithShadow = SoftKeyKeyDesign.Raised(border, shadowRadius: cornerRadius);
         faceWithShadow.SetBinding(FrameworkElement.MarginProperty, new Binding(nameof(FaceInset))
         {
             RelativeSource = RelativeSource.TemplatedParent

@@ -6,7 +6,7 @@ using System.Windows.Media;
 // Bygger WPF-gränssnittet från tangentbeskrivningarna i KeyboardLayout.
 partial class KeyboardWindow
 {
-    const double DesktopHeaderGap = 4, SignInHeaderGap = 8, KeyboardInset = 8;
+    const double DesktopHeaderGap = 4, SignInHeaderGap = 6, KeyboardInset = 8;
     const double FunctionGroupGap = 0.24, NavigationGroupGap = 4;
     static readonly Brush KeyboardTray = SoftKeyKeyDesign.TraySurface;
     Grid keyboardKeyGrid;

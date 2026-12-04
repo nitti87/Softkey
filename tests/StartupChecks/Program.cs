@@ -162,7 +162,7 @@ static class StartupChecks
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
-    static void AdaptiveSignInLayout()
+    static void AdaptiveSignInLayout(string output = null)
     {
         var settings = new Settings { AutoClick = false, KeyboardArea = new KeyboardAreaSize(566, 244),
             DragKeyPlacement = DragKeyPlacement.Top, SmallDragKeyIcons = true };
@@ -194,6 +194,14 @@ static class StartupChecks
                 return screen.Contains(bounds) && (overlap.IsEmpty || overlap.Width == 0 || overlap.Height == 0);
             }
             void Click(string name) => Field<Button>(keyboard, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void RenderAdaptive(string fileName)
+            {
+                if (output == null) return;
+                keyboard.Opacity = 1;
+                Pump();
+                Render(keyboard, Path.Combine(output, fileName));
+                keyboard.Opacity = 0;
+            }
 
             var large = Area(1350, 900);
             keyboard.ArrangeAdaptiveSignIn(workArea: large);
@@ -206,10 +214,12 @@ static class StartupChecks
                 && fold.Content is System.Windows.Shapes.Path && !fold.Focusable
                 && AutomationProperties.GetName(fold) == "Fäll ihop tangentbordet",
                 "the full header pairs the Autoclick dock with a reachable, named fold symbol");
+            RenderAdaptive("signin-adaptive-full.png");
             var small = Area(854, 480);
             keyboard.ArrangeAdaptiveSignIn(workArea: small);
             Check(Field<bool>(keyboard, "signInCompact") && !Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(small),
                 "the compact keyboard keeps the middle free at a logical 854 by 480");
+            RenderAdaptive("signin-adaptive-compact.png");
             var rows = Field<Grid[]>(keyboard, "signInKeyRows");
             var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
             var reachable = keys.Where(pair => pair.Value.IsVisible).Select(pair => pair.Key).ToHashSet();
@@ -246,8 +256,10 @@ static class StartupChecks
                     "the parked Autoclick icon, dot, and accessible status reflect the current setting");
             }
             CheckParkedAutoclick(false);
+            RenderAdaptive("signin-adaptive-parked-off.png");
             Click("signInParkedAutoclick");
             CheckParkedAutoclick(true);
+            RenderAdaptive("signin-adaptive-parked-on.png");
             Click("signInParkedAutoclick");
             CheckParkedAutoclick(false);
             keyboard.ArrangeAdaptiveSignIn(reopen: true, workArea: tiny);
@@ -1299,6 +1311,7 @@ static class StartupChecks
         if (!desktopOnly)
         {
             SessionWindows();
+            AdaptiveSignInLayout(output);
             SignInToolbar(output);
             SignInShell(output);
             SignInKeyboardMatch(output);

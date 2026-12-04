@@ -3,6 +3,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -12,11 +13,18 @@ using System.Windows.Threading;
 partial class KeyboardWindow
 {
     const double SignInMoveGripHeight = 20;
-    const double SignInActionHeight = 32, SignInCompactSpacing = 3, SignInCompactStatusHeight = 16;
-    const double SignInParkedWidth = 168, SignInParkedHeight = 48;
+    const double SignInFullHeaderHeight = 38, SignInCompactHeaderHeight = 32, SignInHeaderDividerHeight = 1;
+    const double SignInActionHeight = 28, SignInCompactSpacing = 3, SignInCompactStatusHeight = 16;
+    const double SignInParkedWidth = 176, SignInParkedHeight = 50;
     const int SignInCompactRows = 4;
-    static readonly Geometry SignInFoldGlyph = FrozenGeometry("M 3,4 L 8,9 L 13,4 M 2,12.5 H 14");
-    Border signInMoveGrip;
+    static readonly Geometry SignInFoldGlyph = FrozenGeometry("M 3.5,4.2 L 8,8.7 L 12.5,4.2 M 2.5,12.2 H 13.5");
+    static readonly Geometry SignInBackspaceGlyph = FrozenGeometry(
+        "M 6.2,4.5 H 14.5 Q 15.5,4.5 15.5,5.5 V 11.5 Q 15.5,12.5 14.5,12.5 H 6.2 L 2.5,8.5 Z M 8.6,6.8 L 12.0,10.2 M 12.0,6.8 L 8.6,10.2");
+    static readonly Geometry SignInEnterGlyph = FrozenGeometry(
+        "M 13.5,3.5 V 8.2 Q 13.5,9.5 12.2,9.5 H 3.5 M 3.5,9.5 L 6.3,6.7 M 3.5,9.5 L 6.3,12.3");
+    static readonly Brush SignInSegmentTrackBrush = FrozenBrush(0xDF, 0xDC, 0xD4);
+    Border signInMoveGrip, signInHeaderBand, signInLettersSegment, signInSymbolsSegment;
+    TextBlock signInLettersText, signInSymbolsText;
     UIElement signInStatus;
     Grid signInHeader, signInRoot, signInNavigation;
     Border signInParkedBar;
@@ -26,7 +34,9 @@ partial class KeyboardWindow
     KeyboardAreaSize? originalSignInKeyArea;
     KeyboardAreaSize? appliedSignInKeyboardArea;
 
-    double AdaptiveSignInHeaderHeight => Math.Max(SignInActionHeight, DockHeight(cfg.DragKeyPlacement));
+    double DockedSignInAutoClickHeight => cfg.DragKeyPlacement == DragKeyPlacement.Top ? ToolbarSize.TopHeight * SignInToolbarScale : 0;
+    double SignInHeaderHeight => Math.Max(signInCompact ? SignInCompactHeaderHeight : SignInFullHeaderHeight, DockedSignInAutoClickHeight);
+    double SignInHeaderTotalHeight => SignInHeaderHeight + SignInHeaderDividerHeight;
 
     internal void EnableAdaptiveSignInLayout() => adaptiveSignIn = secureMode;
 
@@ -34,11 +44,12 @@ partial class KeyboardWindow
     {
         signInMoveGrip = new Border
         {
-            Height = SignInMoveGripHeight, Background = WindowSurface, Cursor = Cursors.SizeAll,
+            MinHeight = SignInMoveGripHeight, Background = Brushes.Transparent, Cursor = Cursors.SizeAll,
+            VerticalAlignment = VerticalAlignment.Stretch,
             Child = new Border
             {
-                Width = 32, Height = 3, CornerRadius = new CornerRadius(1.5),
-                Background = SoftKeyKeyDesign.Shadow,
+                Width = 40, Height = 4, CornerRadius = new CornerRadius(2),
+                Background = TitleBarDragGripBrush,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                 IsHitTestVisible = false
             }
@@ -61,16 +72,14 @@ partial class KeyboardWindow
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(signInMoveGrip, 1);
-        signInMoveGrip.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(signInMoveGrip);
-        signInPage = SignInAction("123 · F1–F12", ToggleSignInSymbols);
+
+        signInPage = BuildSignInPageToggle();
         var backspace = btn.Keys.Single(key => key.Label == "BkSp");
         var enter = btn.Keys.Single(key => key.Label == "Enter");
-        signInBackspace = SignInAction("Backsteg", () => Press(backspace));
-        signInEnter = SignInAction("Enter", () => Press(enter));
-        signInHide = SignInIconAction("Fäll ihop tangentbordet", ToggleSignInParked);
-        signInHide.Content = SignInGlyph(SignInFoldGlyph, signInHide.Foreground);
-        AutomationProperties.SetHelpText(signInHide, "Frilägger inloggningsfältet.");
+        signInBackspace = BuildSignInCompactAction(SignInBackspaceGlyph, "Backsteg", primary: false, () => Press(backspace), 38);
+        signInEnter = BuildSignInCompactAction(SignInEnterGlyph, "Enter", primary: true, () => Press(enter), 64, "Enter");
+        signInHide = BuildSignInFoldButton();
         Grid.SetColumn(signInPage, 2);
         Grid.SetColumn(signInBackspace, 3);
         Grid.SetColumn(signInEnter, 4);
@@ -80,7 +89,115 @@ partial class KeyboardWindow
         header.Children.Add(signInBackspace);
         header.Children.Add(signInEnter);
         header.Children.Add(signInHide);
-        return header;
+
+        signInHeaderBand = new Border
+        {
+            Height = SignInHeaderTotalHeight,
+            Background = SoftKeyPopupDesign.TitleBarSurface,
+            BorderBrush = SoftKeyKeyDesign.MutedDivider,
+            BorderThickness = new Thickness(0, 0, 0, SignInHeaderDividerHeight),
+            Padding = new Thickness(8, 0, 8, 0),
+            SnapsToDevicePixels = true,
+            Child = header
+        };
+        return signInHeaderBand;
+    }
+
+    Button BuildSignInPageToggle()
+    {
+        var segments = new Grid();
+        segments.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        segments.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        (signInLettersSegment, signInLettersText) = CreatePageSegment("ABC");
+        (signInSymbolsSegment, signInSymbolsText) = CreatePageSegment("123 · F1–F12");
+        Grid.SetColumn(signInSymbolsSegment, 1);
+        segments.Children.Add(signInLettersSegment);
+        segments.Children.Add(signInSymbolsSegment);
+
+        var button = new Button
+        {
+            Height = SignInActionHeight, Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(2),
+            Background = SignInSegmentTrackBrush, BorderBrush = SoftKeyKeyDesign.MutedDivider,
+            BorderThickness = new Thickness(1), Focusable = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Template = CreateSignInPillTemplate(new CornerRadius(7), SoftKeyKeyDesign.SlateOutline),
+            Content = segments
+        };
+        button.Click += (_, _) => ToggleSignInSymbols();
+        return button;
+
+        static (Border Card, TextBlock Label) CreatePageSegment(string text)
+        {
+            var label = new TextBlock
+            {
+                Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold,
+                Foreground = SoftKeyKeyDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+            };
+            TextOptions.SetTextFormattingMode(label, TextFormattingMode.Display);
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(5), Padding = new Thickness(7, 0, 7, 0),
+                BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent,
+                VerticalAlignment = VerticalAlignment.Stretch, Child = label
+            };
+            return (card, label);
+        }
+    }
+
+    Button BuildSignInCompactAction(Geometry glyph, string label, bool primary, Action action, double minWidth, string caption = null)
+    {
+        var button = new Button
+        {
+            MinWidth = minWidth, Height = SignInActionHeight,
+            Margin = new Thickness(primary ? 4 : 6, 0, 0, 0),
+            Padding = new Thickness(caption == null ? 8 : 9, 0, caption == null ? 8 : 10, 0),
+            Focusable = false, VerticalAlignment = VerticalAlignment.Center,
+            Background = primary ? SoftKeyKeyDesign.EnterFace : SoftKeyKeyDesign.LetterFace,
+            BorderBrush = primary ? SoftKeyKeyDesign.EnterBorder : SoftKeyKeyDesign.Outline,
+            BorderThickness = new Thickness(1),
+            Foreground = primary ? Brushes.White : SoftKeyKeyDesign.PrimaryText,
+            Template = CreateSignInPillTemplate(new CornerRadius(7), primary ? SoftKeyKeyDesign.EnterHover : SoftKeyKeyDesign.SlateOutline),
+            ToolTip = label
+        };
+        AutomationProperties.SetName(button, label);
+        var path = SignInGlyph(glyph, button.Foreground, 14);
+        if (caption == null)
+        {
+            button.Content = path;
+        }
+        else
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false };
+            row.Children.Add(path);
+            var text = new TextBlock
+            {
+                Text = caption, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
+            };
+            TextOptions.SetTextFormattingMode(text, TextFormattingMode.Display);
+            row.Children.Add(text);
+            button.Content = row;
+        }
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    Button BuildSignInFoldButton()
+    {
+        var button = new Button
+        {
+            MinWidth = 48, Height = SignInActionHeight, Margin = new Thickness(6, 0, 0, 0),
+            Padding = new Thickness(0), Focusable = false, VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
+            Foreground = SoftKeyPopupDesign.PrimaryText,
+            Template = CreateSignInPillTemplate(new CornerRadius(7), SoftKeyKeyDesign.SlateOutline, SoftKeyKeyDesign.AccentFace),
+            ToolTip = "Fäll ihop tangentbordet"
+        };
+        AutomationProperties.SetName(button, "Fäll ihop tangentbordet");
+        AutomationProperties.SetHelpText(button, "Frilägger inloggningsfältet.");
+        button.Content = SignInGlyph(SignInFoldGlyph, button.Foreground);
+        button.Click += (_, _) => ToggleSignInParked();
+        return button;
     }
 
     UIElement WrapSignInLayout(Grid root, Grid keys, Grid navigation)
@@ -88,75 +205,132 @@ partial class KeyboardWindow
         signInRoot = root;
         signInNavigation = navigation;
         signInKeyRows = keys.Children.OfType<Grid>().Where(child => child != navigation).ToArray();
-        var outer = new Grid { Margin = root.Margin };
+        var outer = new Grid();
         root.Margin = new Thickness(0);
+        if (dragKeyLayout != null) dragKeyLayout.Margin = new Thickness(KeyboardInset, 0, KeyboardInset, 0);
         outer.Children.Add(root);
         var actions = new Grid();
         actions.ColumnDefinitions.Add(Col(1));
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        signInShow = SignInIconAction("Visa tangentbordet", ToggleSignInParked, primary: true);
+        actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        signInShow = new Button
+        {
+            MinWidth = 86, Height = 36, Focusable = false,
+            Background = SoftKeyKeyDesign.EnterFace, BorderBrush = SoftKeyKeyDesign.EnterBorder,
+            BorderThickness = new Thickness(1), Foreground = Brushes.White,
+            Padding = new Thickness(10, 0, 12, 0),
+            Template = CreateSignInPillTemplate(new CornerRadius(9), SoftKeyKeyDesign.EnterHover)
+        };
+        AutomationProperties.SetName(signInShow, "Visa tangentbordet");
         var showContent = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false };
         showContent.Children.Add(SignInGlyph(KeyboardOutlineGlyph, signInShow.Foreground));
         showContent.Children.Add(new TextBlock
         {
-            Text = "Visa", FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
+            Text = "Visa", FontWeight = FontWeights.SemiBold, FontSize = 12.5,
+            Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
         });
         signInShow.Content = showContent;
-        signInParkedAutoclick = SignInIconAction("Autoklick", ToggleAutoClick);
-        Grid.SetColumn(signInParkedAutoclick, 1);
-        signInShow.Margin = new Thickness(0);
+        signInShow.Click += (_, _) => ToggleSignInParked();
+
+        var divider = new Border
+        {
+            Width = 1, Height = 22, Background = SoftKeyKeyDesign.MutedDivider,
+            Margin = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        Grid.SetColumn(divider, 1);
+
+        signInParkedAutoclick = new Button
+        {
+            MinWidth = 54, Height = 36, Focusable = false, BorderThickness = new Thickness(1),
+            Padding = new Thickness(4),
+            Template = CreateSignInPillTemplate(new CornerRadius(9), SoftKeyKeyDesign.SlateAccent, includeIndicator: true)
+        };
+        AutomationProperties.SetName(signInParkedAutoclick, "Autoklick");
+        signInParkedAutoclick.Click += (_, _) => ToggleAutoClick();
+        Grid.SetColumn(signInParkedAutoclick, 2);
+
         actions.Children.Add(signInShow);
+        actions.Children.Add(divider);
         actions.Children.Add(signInParkedAutoclick);
         signInParkedBar = new Border
         {
             Visibility = Visibility.Collapsed, Background = WindowSurface, BorderBrush = SoftKeyKeyDesign.Outline,
-            BorderThickness = new Thickness(1), CornerRadius = SoftKeyKeyDesign.Radius,
-            Margin = new Thickness(0, 3, 0, 3), Padding = new Thickness(4), Child = actions
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+            Margin = new Thickness(0), Padding = new Thickness(6), Child = actions
         };
         outer.Children.Add(signInParkedBar);
         RefreshParkedSignInAutoclick();
         return outer;
     }
 
-    static Button SignInIconAction(string name, Action action, bool primary = false)
+    static Path SignInGlyph(Geometry geometry, Brush stroke, double size = 16) => new()
     {
-        var button = SignInAction(null, action, primary);
-        button.MinWidth = 48;
-        button.HorizontalContentAlignment = HorizontalAlignment.Center;
-        button.Template = KeyTemplate;
-        button.Margin = new Thickness(4, 0, 0, 0);
-        AutomationProperties.SetName(button, name);
-        return button;
-    }
-
-    static Path SignInGlyph(Geometry geometry, Brush stroke) => new()
-    {
-        Data = geometry, Stroke = stroke, Width = 16, Height = 16, Stretch = Stretch.Uniform,
+        Data = geometry, Stroke = stroke, Width = size, Height = size, Stretch = Stretch.Uniform,
         StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
         StrokeLineJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
     };
+
+    static ControlTemplate CreateSignInPillTemplate(CornerRadius cornerRadius, Brush hoverBorder,
+        Brush hoverBackground = null, bool includeIndicator = false)
+    {
+        var template = new ControlTemplate(typeof(Button));
+        Binding TemplateBinding(string path) => new(path)
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        };
+        var border = new FrameworkElementFactory(typeof(Border), "PillFrame");
+        border.SetValue(Border.CornerRadiusProperty, cornerRadius);
+        border.SetValue(Border.SnapsToDevicePixelsProperty, true);
+        border.SetBinding(Border.BackgroundProperty, TemplateBinding("Background"));
+        border.SetBinding(Border.BorderBrushProperty, TemplateBinding("BorderBrush"));
+        border.SetBinding(Border.BorderThicknessProperty, TemplateBinding("BorderThickness"));
+
+        var grid = new FrameworkElementFactory(typeof(Grid));
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetBinding(MarginProperty, TemplateBinding("Padding"));
+        grid.AppendChild(content);
+
+        if (includeIndicator)
+        {
+            var indicator = new FrameworkElementFactory(typeof(Ellipse), "PillIndicator");
+            indicator.SetValue(WidthProperty, 4.5);
+            indicator.SetValue(HeightProperty, 4.5);
+            indicator.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Right);
+            indicator.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);
+            indicator.SetValue(MarginProperty, new Thickness(0, 4.5, 4.5, 0));
+            indicator.SetValue(IsHitTestVisibleProperty, false);
+            indicator.SetValue(Shape.FillProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
+            grid.AppendChild(indicator);
+            var off = new Trigger { Property = SoftKeyKeyDesign.IndicatorBrushProperty, Value = null };
+            off.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed, "PillIndicator"));
+            template.Triggers.Add(off);
+        }
+
+        border.AppendChild(grid);
+        template.VisualTree = border;
+
+        var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BorderBrushProperty, hoverBorder, "PillFrame"));
+        if (hoverBackground != null) hover.Setters.Add(new Setter(Border.BackgroundProperty, hoverBackground, "PillFrame"));
+        template.Triggers.Add(hover);
+        return template;
+    }
 
     void RefreshParkedSignInAutoclick()
     {
         if (signInParkedAutoclick == null) return;
         string status = cfg.AutoClick ? "På" : "Av";
+        signInParkedAutoclick.Background = cfg.AutoClick ? SoftKeyKeyDesign.AccentFace : SoftKeyKeyDesign.LetterFace;
+        signInParkedAutoclick.BorderBrush = cfg.AutoClick ? SoftKeyKeyDesign.SlateOutline : SoftKeyKeyDesign.Outline;
+        signInParkedAutoclick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, cfg.AutoClick ? SoftKeyKeyDesign.SlateAccent : null);
         if (AutomationProperties.GetItemStatus(signInParkedAutoclick) == status) return;
         var symbol = cfg.AutoClick ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused;
         signInParkedAutoclick.Content = DragKeyButton.CreateSymbol(symbol, signIn: true);
-        signInParkedAutoclick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, cfg.AutoClick ? SoftKeyKeyDesign.SlateAccent : null);
         AutomationProperties.SetItemStatus(signInParkedAutoclick, status);
-    }
-
-    static Button SignInAction(string text, Action action, bool primary = false)
-    {
-        var button = SoftKeyButtonDesign.Action(text, primary, animateHover: false);
-        button.Width = double.NaN;
-        button.Height = SignInActionHeight;
-        button.Margin = new Thickness(2, 0, 0, 0);
-        button.Focusable = false;
-        button.Click += (_, _) => action();
-        return button;
     }
 
     void ToggleSignInSymbols()
@@ -179,7 +353,20 @@ partial class KeyboardWindow
         }
         signInNavigation.RowDefinitions[^2].Height = new GridLength(signInCompact ? 0 : 7);
         signInNavigation.RowDefinitions[^1].Height = new GridLength(signInCompact ? 0 : 1, GridUnitType.Star);
-        signInPage.Content = signInSymbols ? "ABC" : "123 · F1–F12";
+        ApplySegmentState(signInLettersSegment, signInLettersText, active: !signInSymbols);
+        ApplySegmentState(signInSymbolsSegment, signInSymbolsText, active: signInSymbols);
+        string activePage = signInSymbols ? "123 · F1–F12" : "ABC";
+        string nextPage = signInSymbols ? "ABC" : "123 · F1–F12";
+        AutomationProperties.SetName(signInPage, activePage);
+        signInPage.ToolTip = $"Växla till {nextPage}";
+
+        static void ApplySegmentState(Border segment, TextBlock label, bool active)
+        {
+            segment.Background = active ? SoftKeyKeyDesign.LetterFace : Brushes.Transparent;
+            segment.BorderBrush = active ? SoftKeyKeyDesign.MutedDivider : Brushes.Transparent;
+            label.Foreground = active ? SoftKeyKeyDesign.PrimaryText : SoftKeyKeyDesign.SecondaryText;
+            label.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        }
     }
 
     bool IsSignInActionAt(Point screen) => adaptiveSignIn && (IsPointInside(signInPage, screen)
@@ -201,6 +388,11 @@ partial class KeyboardWindow
         host.VerticalAlignment = VerticalAlignment.Center;
     }
 
+    void UpdateSignInHeaderHeight()
+    {
+        if (signInHeaderBand != null) signInHeaderBand.Height = SignInHeaderTotalHeight;
+    }
+
     void SetAdaptiveSignInView(bool compact, bool parked)
     {
         signInCompact = compact;
@@ -209,7 +401,7 @@ partial class KeyboardWindow
         signInParkedBar.Visibility = parked ? Visibility.Visible : Visibility.Collapsed;
         signInHide.Visibility = Visibility.Visible;
         signInPage.Visibility = signInBackspace.Visibility = signInEnter.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-        signInHeader.Height = AdaptiveSignInHeaderHeight;
+        UpdateSignInHeaderHeight();
         headerSpacing.Height = new GridLength(compact ? SignInCompactSpacing : SignInHeaderGap);
         signInRoot.RowDefinitions[3].Height = new GridLength(compact ? SignInCompactStatusHeight : StatusRowHeight);
         signInStatus.ClipToBounds = compact;
@@ -278,10 +470,9 @@ partial class KeyboardWindow
         {
             // Measure the fixed rows rather than subtracting the keys from a
             // frame that can still have the dimensions of the parked button.
-            var margin = ((FrameworkElement)Content).Margin;
-            double chromeWidth = margin.Left + margin.Right;
-            double chromeHeight = margin.Top + margin.Bottom + signInHeader.Height + headerSpacing.Height.Value
-                + signInRoot.RowDefinitions[3].Height.Value + dragKeyLayout.RowDefinitions[0].ActualHeight;
+            double chromeWidth = dragKeyLayout.Margin.Left + dragKeyLayout.Margin.Right;
+            double chromeHeight = signInHeaderBand.Height + headerSpacing.Height.Value
+                + signInRoot.RowDefinitions[3].Height.Value + signInRoot.Margin.Bottom + dragKeyLayout.RowDefinitions[0].ActualHeight;
             var chrome = new Size(chromeWidth * dpi.DpiScaleX, chromeHeight * dpi.DpiScaleY);
             var keys = new Size(preferred.Width * dpi.DpiScaleX, preferredHeight * dpi.DpiScaleY);
             var minimum = new Size(Math.Ceiling(MinWidth * dpi.DpiScaleX), Math.Ceiling(MinHeight * dpi.DpiScaleY));
@@ -309,7 +500,7 @@ partial class KeyboardWindow
         if (!secureMode || cfg.SmallDragKeyIcons == small) return;
         var currentArea = CurrentKeyboardArea();
         cfg.SmallDragKeyIcons = small;
-        if (adaptiveSignIn) signInHeader.Height = AdaptiveSignInHeaderHeight;
+        UpdateSignInHeaderHeight();
         UpdateKeyboardMinimumSize();
         ApplyDragKeyButtons();
         // Resizing DragKey should not undo a manual resize of the keys in this session.

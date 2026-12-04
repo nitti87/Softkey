@@ -212,8 +212,7 @@ partial class KeyboardWindow : Window
         {
             if (signInParked) { MinWidth = MinHeight = 0; return; }
             MinWidth = MinimumWindowWidth() + DockWidth(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale;
-            double dockHeight = adaptiveSignIn ? 0 : DockHeight(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale;
-            MinHeight = MinimumWindowHeight() + (signInCompact ? CompactBottomInset : dockHeight - RemovedCompactBottomPadding);
+            MinHeight = MinimumWindowHeight() + (signInCompact ? CompactBottomInset : -RemovedCompactBottomPadding);
             return;
         }
         // Reserve room for docking and for the key faces when the gaps grow.
@@ -240,10 +239,11 @@ partial class KeyboardWindow : Window
         int gap = KeyboardLayout.ScaledGap(cfg.VerticalKeyGap, cfg.KeyFontSizePercent);
         double keyRowHeight = minKeyFontSize / 0.40 + Math.Max(0, gap - Settings.DefaultKeyGap);
         if (signInCompact)
-            return AdaptiveSignInHeaderHeight + SignInCompactSpacing + SignInCompactStatusHeight + SignInCompactRows * keyRowHeight;
-        double headerHeight = secureMode ? (adaptiveSignIn ? AdaptiveSignInHeaderHeight : SignInMoveGripHeight)
+            return SignInHeaderTotalHeight + SignInCompactSpacing + SignInCompactStatusHeight + SignInCompactRows * keyRowHeight;
+        double headerHeight = secureMode ? SignInHeaderTotalHeight
             : cfg.MenuAboveDragKey ? DesktopMenuRowHeight : 25;
-        double clientHeight = headerHeight + 8 + KeyboardLayout.Rows.Length * keyRowHeight + StatusRowHeight;
+        double headerGap = secureMode ? SignInHeaderGap : 8;
+        double clientHeight = headerHeight + headerGap + KeyboardLayout.Rows.Length * keyRowHeight + StatusRowHeight;
         return secureMode ? clientHeight : (clientHeight + DesktopTitleBarTotalHeight + CompactBottomInset) * 1.10;
     }
 
@@ -381,7 +381,7 @@ partial class KeyboardWindow : Window
         if (!secureMode) StartDesktopTypingTracking();
         if (secureMode && !closeConfirmed) Native.SetWindowButtonsEnabled(handle, false);
         if (WindowStyle == WindowStyle.None) Native.RecalculateWindowFrame(handle);
-        if (!secureMode) Native.ApplyRoundedWindowFrame(handle, 0x00A4B0B5);
+        Native.ApplyRoundedWindowFrame(handle, 0x00A4B0B5);
         if (secureMode && RemovedCompactBottomPadding > 0)
         {
             UpdateKeyboardMinimumSize();
@@ -569,20 +569,17 @@ partial class KeyboardWindow : Window
     {
         var row = new Grid();
         int nextColumn = 0;
-        if (!secureMode)
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var statusDotBrush = new SolidColorBrush(Color.FromRgb(0x6C, 0x82, 0x6A));
+        statusDotBrush.Freeze();
+        var statusDot = new System.Windows.Shapes.Ellipse
         {
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var statusDotBrush = new SolidColorBrush(Color.FromRgb(0x6C, 0x82, 0x6A));
-            statusDotBrush.Freeze();
-            var statusDot = new System.Windows.Shapes.Ellipse
-            {
-                Width = 6, Height = 6, Fill = statusDotBrush,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 6, 0), IsHitTestVisible = false
-            };
-            Grid.SetColumn(statusDot, nextColumn++);
-            row.Children.Add(statusDot);
-        }
+            Width = 6, Height = 6, Fill = statusDotBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0), IsHitTestVisible = false
+        };
+        Grid.SetColumn(statusDot, nextColumn++);
+        row.Children.Add(statusDot);
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         statusText = new TextBlock
         {
@@ -626,9 +623,9 @@ partial class KeyboardWindow : Window
         return new Border
         {
             Background = WindowSurface,
-            BorderBrush = SoftKeyKeyDesign.Outline,
+            BorderBrush = SoftKeyKeyDesign.MutedDivider,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(8, 0, 6, 0),
+            Padding = secureMode ? new Thickness(10, 0, 8, 0) : new Thickness(8, 0, 6, 0),
             UseLayoutRounding = true,
             Child = row
         };

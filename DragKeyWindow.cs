@@ -241,7 +241,9 @@ sealed class DragKeyWindow : Window
         autoClick.ChangeSymbol(enabled ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused);
         autoClick.Foreground = SoftKeyKeyDesign.SlateAccentText;
         autoClick.Background = enabled ? autoClick.RestingFace : SoftKeyKeyDesign.LetterFace;
-        autoClick.BorderBrush = enabled ? SoftKeyKeyDesign.Outline : Brush(0xC6, 0xC2, 0xB8);
+        autoClick.BorderBrush = autoClickOnly
+            ? (enabled ? SoftKeyKeyDesign.SlateOutline : Brush(0xC6, 0xC2, 0xB8))
+            : (enabled ? SoftKeyKeyDesign.Outline : Brush(0xC6, 0xC2, 0xB8));
         if (autoClickOnly)
             autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, enabled ? SoftKeyKeyDesign.SlateAccent : null);
         bool rightArmed = selected == MouseAction.Right;
@@ -386,7 +388,11 @@ sealed class DragKeyWindow : Window
         dockedVertically = vertical && !autoClickOnly;
         buttons.Columns = autoClickOnly ? 1 : dockedVertically ? DragKeyDocking.SideColumns : 0;
         buttons.Rows = dockedVertically ? 0 : 1;
-        buttons.Margin = size.PanelMargin;
+        bool framelessSignInDock = autoClickOnly && docked;
+        var frame = (Border)Surface;
+        frame.Background = framelessSignInDock ? Brushes.Transparent : SoftKeyKeyDesign.WindowSurface;
+        frame.BorderThickness = new Thickness(framelessSignInDock ? 0 : 1);
+        buttons.Margin = framelessSignInDock ? new Thickness(2) : size.PanelMargin;
         FitButtons();
         grip.Margin = new Thickness(vertical ? 2 : 12, 0, 0, 0);
         Surface.Width = docked ? dockedVertically ? size.SideWidth : size.HorizontalWidth : double.NaN;
