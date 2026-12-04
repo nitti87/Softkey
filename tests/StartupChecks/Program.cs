@@ -210,21 +210,24 @@ static class StartupChecks
             var header = Field<Grid>(keyboard, "signInHeader");
             var dock = Field<Border>(keyboard, "dragKeyDockHost");
             var fold = Field<Button>(keyboard, "signInHide");
-            var autoClickLabel = Field<TextBlock>(keyboard, "signInAutoClickLabel");
+            var rightCapsule = Field<Border>(keyboard, "signInRightCapsule");
             var pinButton = Field<Button>(keyboard, "signInPinButton");
             var moveEdgeButton = Field<Button>(keyboard, "signInMoveEdge");
             var statusBadge = Field<TextBlock>(keyboard, "signInStateBadge");
+            var moveGripBar = Field<Border>(keyboard, "signInMoveGripBar");
+            double barCenter = moveGripBar.TranslatePoint(new Point(moveGripBar.ActualWidth / 2, 0), header).X;
             Check(dock.Parent == header && fold.IsVisible && fold.ActualWidth >= 48
                 && fold.Content is System.Windows.Shapes.Path && !fold.Focusable
                 && AutomationProperties.GetName(fold) == "Fäll ihop tangentbordet"
-                && autoClickLabel.IsVisible && pinButton.IsVisible && moveEdgeButton.IsVisible,
-                "the full header pairs the Autoclick dock and label with PIN, edge-jump and fold controls");
+                && rightCapsule.IsVisible && pinButton.IsVisible && moveEdgeButton.IsVisible
+                && Math.Abs(barCenter - header.ActualWidth / 2) <= 2,
+                "the full header pairs the compact Autoclick dock with a centered grip and the unified PIN, edge-jump and fold capsule");
             Check(Field<TextBlock>(keyboard, "statusText").Text == "Inloggning"
                 && statusBadge.IsVisible && statusBadge.Text == "Autoklick pausat",
                 "the sign-in status row reports paused Autoclick without revealing keys");
             Call(keyboard, "ToggleAutoClick");
-            Check(!statusBadge.IsVisible && autoClickLabel.Text == "Autoklick",
-                "resuming Autoclick clears the paused status badge and updates the header label");
+            Check(!statusBadge.IsVisible,
+                "resuming Autoclick clears the paused status badge");
             keyboard.GetType().GetField("capsLockOn", Fields).SetValue(keyboard, true);
             Call(keyboard, "RefreshSignInStatus");
             Check(statusBadge.IsVisible && statusBadge.Text == "Caps Lock på",
@@ -4518,7 +4521,7 @@ static class StartupChecks
         {
             logonToolbar.SetDockLayout(true, false);
             logonToolbar.Refresh(true, MouseAction.Left, false, true);
-            logonToolbar.Width = 80; logonToolbar.Height = 38;
+            logonToolbar.Width = 44; logonToolbar.Height = 38;
             ShowOffscreen(logonToolbar); Render(logonToolbar, Path.Combine(output, "logon-autoclick-only.png"));
             Check(Field<System.Windows.Controls.Primitives.UniformGrid>(logonToolbar, "buttons").Children.Count == 1,
                 "the rendered sign-in toolbar has exactly one autoclick control");

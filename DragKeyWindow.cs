@@ -244,8 +244,6 @@ sealed class DragKeyWindow : Window
         autoClick.BorderBrush = autoClickOnly
             ? (enabled ? SoftKeyKeyDesign.SlateOutline : Brush(0xC6, 0xC2, 0xB8))
             : (enabled ? SoftKeyKeyDesign.Outline : Brush(0xC6, 0xC2, 0xB8));
-        if (autoClickOnly)
-            autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, enabled ? SoftKeyKeyDesign.SlateAccent : null);
         bool rightArmed = selected == MouseAction.Right;
         bool doubleArmed = selected == MouseAction.Double;
         bool dragArmed = MouseActionState.IsDragAction(selected);

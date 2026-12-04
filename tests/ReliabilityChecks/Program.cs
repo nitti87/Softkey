@@ -667,7 +667,7 @@ static class Program
             var toolbarButtons = (System.Windows.Controls.Primitives.UniformGrid)Get(toolbar, "buttons");
             Check(toolbarButtons.Children.Count == 1 && toolbarButtons.Children[0] == Get(toolbar, "autoClick"),
                 "the sign-in DragKey visual tree contains only the autoclick button");
-            Check(toolbarButtons.Columns == 1 && ((FrameworkElement)toolbar.GetType().GetProperty("Surface").GetValue(toolbar)).Width == 80,
+            Check(toolbarButtons.Columns == 1 && ((FrameworkElement)toolbar.GetType().GetProperty("Surface").GetValue(toolbar)).Width == 44,
                 "the single sign-in autoclick button uses a compact toolbar without empty button slots");
             Check(System.Windows.Automation.AutomationProperties.GetItemStatus((DependencyObject)Get(toolbar, "autoClick")) == "På",
                 "the sign-in autoclick button initially reports On");
