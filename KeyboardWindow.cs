@@ -213,6 +213,12 @@ partial class KeyboardWindow : Window
         if (secureMode)
         {
             if (signInParked) { MinWidth = MinHeight = 0; return; }
+            if (signInPinMode)
+            {
+                MinWidth = SignInPinMinWidth;
+                MinHeight = SignInPinMinHeight;
+                return;
+            }
             MinWidth = MinimumWindowWidth() + DockWidth(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale;
             MinHeight = MinimumWindowHeight() + (signInCompact ? CompactBottomInset : -RemovedCompactBottomPadding);
             return;

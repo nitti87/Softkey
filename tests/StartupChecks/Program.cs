@@ -236,12 +236,23 @@ static class StartupChecks
             Call(keyboard, "RefreshSignInStatus");
             RenderAdaptive("signin-adaptive-full.png");
 
+            Native.GetWindowRect(handle, out var beforePin);
             Click("signInPinButton");
             var pinPanel = Field<Border>(keyboard, "signInPinPanel");
+            Native.GetWindowRect(handle, out var pinRect);
+            var grip = Field<Border>(keyboard, "signInMoveGrip");
+            double pinGripCenter = moveGripBar.TranslatePoint(new Point(moveGripBar.ActualWidth / 2, 0), grip).X;
+            int beforeW = beforePin.Right - beforePin.Left, pinW = pinRect.Right - pinRect.Left, pinH = pinRect.Bottom - pinRect.Top;
             Check(Field<bool>(keyboard, "signInPinMode") && pinPanel.IsVisible
                 && !Field<Grid>(keyboard, "dragKeyLayout").IsVisible
                 && AutomationProperties.GetName(pinButton) == "Vanligt tangentbord",
-                "the PIN button switches the sign-in view to the large numeric keypad");
+                "the PIN button activates the PIN keypad view");
+            Check(pinW < beforeW - 150 && LeavesMiddleClear(large),
+                $"the PIN window contracts outside the reserved area ({beforeW} -> {pinW}x{pinH} at {pinRect.Left},{pinRect.Top})");
+            Check(Math.Abs(pinPanel.ActualWidth - (pinW / dpi.DpiScaleX - pinPanel.Margin.Left - pinPanel.Margin.Right)) <= 1,
+                $"the PIN tray fills the compact window ({pinPanel.ActualWidth:0.##} vs {pinW / dpi.DpiScaleX:0.##})");
+            Check(Math.Abs(pinGripCenter - grip.ActualWidth / 2) <= 2,
+                $"the compact PIN header keeps the grip bar centered ({pinGripCenter:0.##} vs {grip.ActualWidth / 2:0.##}, grip={grip.ActualWidth:0.##}, bar={moveGripBar.ActualWidth:0.##})");
             var pinDigits = Field<Button[]>(keyboard, "signInPinDigitButtons");
             pinDigits.Single(b => Equals(b.Content, "1")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             pinDigits.Single(b => Equals(b.Content, "0")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -254,9 +265,12 @@ static class StartupChecks
             RenderAdaptive("signin-adaptive-pin.png");
             typed.Clear();
             Click("signInPinButton");
+            Native.GetWindowRect(handle, out var afterPin);
             Check(!Field<bool>(keyboard, "signInPinMode") && !pinPanel.IsVisible
-                && Field<Grid>(keyboard, "dragKeyLayout").IsVisible,
-                "toggling the PIN button again restores the shared keyboard");
+                && Field<Grid>(keyboard, "dragKeyLayout").IsVisible
+                && Math.Abs(afterPin.Left - beforePin.Left) <= 2 && Math.Abs(afterPin.Top - beforePin.Top) <= 2
+                && Math.Abs(afterPin.Right - beforePin.Right) <= 2 && Math.Abs(afterPin.Bottom - beforePin.Bottom) <= 2,
+                $"toggling the PIN button again restores the shared keyboard bounds ({beforePin.Left},{beforePin.Top},{beforePin.Right},{beforePin.Bottom} -> {afterPin.Left},{afterPin.Top},{afterPin.Right},{afterPin.Bottom})");
 
             Native.GetWindowRect(handle, out var beforeEdgeMove);
             WindowPositioning.TryWorkArea(beforeEdgeMove, out var realEdgeArea);
@@ -271,6 +285,15 @@ static class StartupChecks
             Check(afterBottomMove.Bottom == realEdgeArea.Bottom
                 && AutomationProperties.GetName(moveEdgeButton) == "Flytta tangentbordet till överkanten",
                 "clicking the sign-in edge button again returns the keyboard to the bottom edge");
+            Click("signInPinButton");
+            Click("signInHide");
+            Check(Field<bool>(keyboard, "signInParked"), "the compact PIN view can park cleanly");
+            Click("signInShow");
+            Check(!Field<bool>(keyboard, "signInParked") && Field<bool>(keyboard, "signInPinMode") && pinPanel.IsVisible,
+                "reopening from the parked capsule returns directly to the compact PIN view");
+            Click("signInPinButton");
+            Check(!Field<bool>(keyboard, "signInPinMode") && !pinPanel.IsVisible,
+                "switching back to ABC from a reopened PIN view restores the full keyboard");
             Call(keyboard, "ToggleAutoClick");
 
             var small = Area(854, 480);

@@ -17,6 +17,8 @@ partial class KeyboardWindow
     const double SignInActionHeight = 28, SignInCompactSpacing = 3, SignInCompactStatusHeight = 16;
     const double SignInParkedWidth = 200, SignInParkedHeight = 50;
     const double SignInParkedRightMargin = 12, SignInParkedBottomMargin = 64;
+    const double SignInPinWidth = 304, SignInPinHeight = 324;
+    const double SignInPinMinWidth = 280, SignInPinMinHeight = 216;
     const int SignInCompactRows = 4;
     static readonly Geometry SignInFoldGlyph = FrozenGeometry("M 3.5,4.2 L 8,8.7 L 12.5,4.2 M 2.5,12.2 H 13.5");
     static readonly Geometry SignInMoveToTopGlyph = FrozenGeometry("M 3,2.5 H 13 M 8,5.2 V 13.2 M 4.8,8.4 L 8,5.2 L 11.2,8.4");
@@ -38,7 +40,7 @@ partial class KeyboardWindow
     static readonly Brush SignInErrorDotBrush = FrozenBrush(0xB3, 0x42, 0x32);
     static readonly Brush SignInParkedDotBrush = FrozenBrush(0x9A, 0x95, 0x8C);
     Border signInMoveGrip, signInMoveGripBar, signInHeaderBand, signInRightCapsule, signInLettersSegment, signInSymbolsSegment, signInPinPanel, signInParkedGrip;
-    TextBlock signInLettersText, signInSymbolsText, signInPinToggleText;
+    TextBlock signInLettersText, signInSymbolsText, signInPinToggleText, signInPinEnterText;
     FrameworkElement signInPinKeypadGlyph;
     Path signInPinKeyboardGlyph, signInMoveEdgeGlyph;
     UIElement signInStatus;
@@ -51,6 +53,8 @@ partial class KeyboardWindow
     bool signInMoveEdgeToTop = true, signInMoveHovered;
     KeyboardAreaSize? originalSignInKeyArea;
     KeyboardAreaSize? appliedSignInKeyboardArea;
+    Native.RECT? signInKeyboardBoundsBeforePin;
+    Native.RECT? signInLastWorkArea;
 
     double DockedSignInAutoClickHeight => cfg.DragKeyPlacement == DragKeyPlacement.Top ? ToolbarSize.TopHeight * SignInToolbarScale : 0;
     double SignInHeaderHeight => Math.Max(signInCompact ? SignInCompactHeaderHeight : SignInFullHeaderHeight, DockedSignInAutoClickHeight);
@@ -451,6 +455,7 @@ partial class KeyboardWindow
                 Focusable = false,
                 Template = KeyTemplate
             };
+            TextOptions.SetTextFormattingMode(b, TextFormattingMode.Display);
             b.Click += (_, _) => Press(key);
             AutomationProperties.SetName(b, label);
             digitButtons[digitIndex++] = b;
@@ -461,9 +466,11 @@ partial class KeyboardWindow
             pad.Children.Add(PinDigit(digit));
 
         var backspaceKey = btn.Keys.Single(k => k.Label == "BkSp");
+        var backGlyph = SignInGlyph(SignInBackspaceGlyph, SoftKeyKeyDesign.PrimaryText, 20);
+        backGlyph.StrokeThickness = 1.65;
         var backButton = new Button
         {
-            Content = SignInGlyph(SignInBackspaceGlyph, SoftKeyKeyDesign.PrimaryText, 20),
+            Content = backGlyph,
             Background = SoftKeyKeyDesign.FunctionFace,
             BorderBrush = KeyBorder,
             BorderThickness = new Thickness(1),
@@ -481,15 +488,25 @@ partial class KeyboardWindow
         pad.Children.Add(PinDigit("0"));
 
         var enterKey = btn.Keys.Single(k => k.Label == "Enter");
-        var enterRow = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false };
-        enterRow.Children.Add(SignInGlyph(SignInEnterGlyph, Brushes.White, 18));
-        var enterText = new TextBlock
+        var enterRow = new StackPanel
         {
-            Text = "Enter", FontSize = 14, FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.White, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
+            Orientation = Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
         };
-        TextOptions.SetTextFormattingMode(enterText, TextFormattingMode.Display);
-        enterRow.Children.Add(enterText);
+        var enterGlyph = SignInGlyph(SignInEnterGlyph, Brushes.White, 16);
+        enterGlyph.StrokeThickness = 1.75;
+        enterGlyph.HorizontalAlignment = HorizontalAlignment.Center;
+        enterRow.Children.Add(enterGlyph);
+        signInPinEnterText = new TextBlock
+        {
+            Text = "Enter", FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+            Foreground = Brushes.White, Margin = new Thickness(0, 1, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        TextOptions.SetTextFormattingMode(signInPinEnterText, TextFormattingMode.Display);
+        enterRow.Children.Add(signInPinEnterText);
         var enterButton = new Button
         {
             Content = enterRow,
@@ -511,10 +528,13 @@ partial class KeyboardWindow
         var tray = new Border
         {
             Background = KeyboardTray,
+            BorderBrush = SoftKeyKeyDesign.MutedDivider,
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(8),
-            MaxWidth = 380,
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            SnapsToDevicePixels = true,
             Child = pad
         };
         var container = new Border
@@ -525,8 +545,9 @@ partial class KeyboardWindow
         };
         container.SizeChanged += (_, e) =>
         {
-            double size = Math.Clamp(e.NewSize.Height / 4 * 0.42, 16, 28);
+            double size = Math.Clamp(Math.Min(e.NewSize.Height / 4 * 0.44, e.NewSize.Width / 3 * 0.36), 17, 28);
             foreach (var button in signInPinDigitButtons) button.FontSize = size;
+            if (signInPinEnterText != null) signInPinEnterText.FontSize = Math.Clamp(e.NewSize.Height / 4 * 0.24, 10.5, 13);
         };
         return container;
     }
@@ -599,11 +620,89 @@ partial class KeyboardWindow
         AutomationProperties.SetItemStatus(signInParkedAutoclick, status);
     }
 
+    bool TryGetSignInWorkArea(IntPtr handle, out Native.RECT current, out Native.RECT area)
+    {
+        current = default;
+        area = default;
+        if (handle == IntPtr.Zero || !Native.GetWindowRect(handle, out current)) return false;
+        if (signInLastWorkArea is { } explicitArea && explicitArea.Right > explicitArea.Left && explicitArea.Bottom > explicitArea.Top)
+        {
+            area = explicitArea;
+            return true;
+        }
+        return WindowPositioning.TryWorkArea(current, out area);
+    }
+
+    void ApplySignInPinBounds(IntPtr handle, Native.RECT current, Native.RECT area)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var screen = new Rect(area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top);
+        var reserved = SignInPlacement.ReservedArea(screen);
+        int availW = area.Right - area.Left, availH = area.Bottom - area.Top;
+        int minW = Math.Min(availW, (int)Math.Ceiling(SignInPinMinWidth * dpi.DpiScaleX));
+        int minH = Math.Min(availH, (int)Math.Ceiling(SignInPinMinHeight * dpi.DpiScaleY));
+        int width = Math.Clamp((int)Math.Round(SignInPinWidth * dpi.DpiScaleX), minW, availW);
+        int desiredHeight = (int)Math.Round(SignInPinHeight * dpi.DpiScaleY);
+        bool anchorTop = current.Top <= area.Top + 4 || (current.Top - area.Top) < (area.Bottom - current.Bottom);
+        int clearH = anchorTop ? (int)Math.Floor(reserved.Top - current.Top) : (int)Math.Floor(current.Bottom - reserved.Bottom);
+        int height = clearH >= minH ? Math.Clamp(desiredHeight, minH, Math.Min(clearH, availH))
+            : Math.Clamp(desiredHeight, minH, availH);
+        int centerX = (current.Left + current.Right) / 2;
+        int left = Math.Clamp(centerX - width / 2, area.Left, area.Right - width);
+        int top = anchorTop ? Math.Clamp(current.Top, area.Top, area.Bottom - height)
+            : Math.Clamp(current.Bottom - height, area.Top, area.Bottom - height);
+        Native.ResizeWithoutActivation(handle, left, top, width, height);
+        UpdateLayout();
+        CenterSignInMoveGripBar();
+        UpdateLayout();
+        RefreshKeyboardMoveDestination();
+    }
+
     void ToggleSignInPinMode()
     {
         if (!adaptiveSignIn || signInParked || !inputDesktopActive()) return;
-        signInPinMode = !signInPinMode;
-        ApplySignInRows();
+        var handle = new WindowInteropHelper(this).Handle;
+        if (!signInPinMode)
+        {
+            bool hasArea = TryGetSignInWorkArea(handle, out var current, out var area);
+            if (hasArea) signInKeyboardBoundsBeforePin = current;
+            signInPinMode = true;
+            ApplySignInRows();
+            UpdateKeyboardMinimumSize();
+            if (hasArea) ApplySignInPinBounds(handle, current, area);
+        }
+        else
+        {
+            var savedBounds = signInKeyboardBoundsBeforePin;
+            signInKeyboardBoundsBeforePin = null;
+            bool hasArea = TryGetSignInWorkArea(handle, out var current, out var area);
+            signInPinMode = false;
+            ApplySignInRows();
+            UpdateKeyboardMinimumSize();
+            if (savedBounds is { } saved && hasArea)
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                int availW = area.Right - area.Left, availH = area.Bottom - area.Top;
+                int minW = Math.Min(availW, (int)Math.Ceiling(MinWidth * dpi.DpiScaleX));
+                int minH = Math.Min(availH, (int)Math.Ceiling(MinHeight * dpi.DpiScaleY));
+                int width = Math.Clamp(saved.Right - saved.Left, minW, availW);
+                int height = Math.Clamp(saved.Bottom - saved.Top, minH, availH);
+                int centerX = (current.Left + current.Right) / 2;
+                int left = Math.Clamp(centerX - width / 2, area.Left, area.Right - width);
+                bool anchorTop = current.Top <= area.Top + 4 || (current.Top - area.Top) < (area.Bottom - current.Bottom);
+                int top = anchorTop ? Math.Clamp(current.Top, area.Top, area.Bottom - height)
+                    : Math.Clamp(current.Bottom - height, area.Top, area.Bottom - height);
+                Native.ResizeWithoutActivation(handle, left, top, width, height);
+                UpdateLayout();
+                CenterSignInMoveGripBar();
+                UpdateLayout();
+                RefreshKeyboardMoveDestination();
+            }
+            else
+            {
+                ArrangeAdaptiveSignIn(workArea: signInLastWorkArea);
+            }
+        }
         SuppressCurrentDwell();
     }
 
@@ -686,11 +785,21 @@ partial class KeyboardWindow
 
     void CenterSignInMoveGripBar()
     {
-        if (signInHeader == null || signInMoveGrip == null || signInMoveGripBar == null
-            || signInHeader.ActualWidth <= 0 || signInMoveGrip.ActualWidth <= signInMoveGripBar.Width + 8) return;
+        if (signInHeader == null || signInMoveGrip == null || signInMoveGripBar == null) return;
+        double barWidth = signInPinMode ? 30 : 40;
+        if (Math.Abs(signInMoveGripBar.Width - barWidth) > 0.1) signInMoveGripBar.Width = barWidth;
+        if (signInHeader.ActualWidth <= 0 || signInMoveGrip.ActualWidth <= 0) return;
+        if (signInMoveGrip.ActualWidth <= barWidth + 8)
+        {
+            signInMoveGripBar.Margin = new Thickness(Math.Max(0, (signInMoveGrip.ActualWidth - barWidth) / 2.0), 0, 0, 0);
+            return;
+        }
         double gripX = signInMoveGrip.TranslatePoint(default, signInHeader).X;
-        double targetLeft = (signInHeader.ActualWidth - signInMoveGripBar.Width) / 2.0 - gripX;
-        double left = Math.Clamp(targetLeft, 4, signInMoveGrip.ActualWidth - signInMoveGripBar.Width - 4);
+        double targetLeft = (signInHeader.ActualWidth - barWidth) / 2.0 - gripX;
+        double maxLeft = signInMoveGrip.ActualWidth - barWidth - 4;
+        double left = targetLeft >= 4 && targetLeft <= maxLeft
+            ? targetLeft
+            : (signInMoveGrip.ActualWidth - barWidth) / 2.0;
         signInMoveGripBar.Margin = new Thickness(left, 0, 0, 0);
     }
 
@@ -714,6 +823,7 @@ partial class KeyboardWindow
         signInNavigation.RowDefinitions[^1].Height = new GridLength(signInCompact ? 0 : 1, GridUnitType.Star);
         if (dragKeyLayout != null) dragKeyLayout.Visibility = signInPinMode ? Visibility.Collapsed : Visibility.Visible;
         if (signInPinPanel != null) signInPinPanel.Visibility = signInPinMode ? Visibility.Visible : Visibility.Collapsed;
+        if (signInMoveGripBar != null) signInMoveGripBar.Width = signInPinMode ? 30 : 40;
         if (signInRightCapsule != null) signInRightCapsule.Visibility = adaptiveSignIn ? Visibility.Visible : Visibility.Collapsed;
         if (signInPinButton != null && signInPinToggleText != null)
         {
@@ -789,6 +899,7 @@ partial class KeyboardWindow
         UpdateDragKeyHostLocations();
         UpdateLayout();
         CenterSignInMoveGripBar();
+        UpdateLayout();
         RefreshDragKey();
         RefreshKeyboardMoveDestination();
     }
@@ -819,6 +930,7 @@ partial class KeyboardWindow
         Native.RECT area = workArea ?? default;
         if (!workArea.HasValue && !WindowPositioning.TryWorkArea(current, out area)) return;
         if (area.Right <= area.Left || area.Bottom <= area.Top) return;
+        signInLastWorkArea = workArea;
 
         var screen = new Rect(area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top);
         var dpi = VisualTreeHelper.GetDpi(this);
@@ -827,6 +939,16 @@ partial class KeyboardWindow
         var preferred = cfg.KeyboardArea ?? originalSignInKeyArea ?? new KeyboardAreaSize(566, 244);
         if (!park && (!signInParked || reopen))
         {
+            if (signInPinMode)
+            {
+                bool wasParked = signInParked;
+                SetAdaptiveSignInView(compact: false, parked: false);
+                var anchor = wasParked
+                    ? new Native.RECT { Left = area.Left, Right = area.Right, Top = area.Bottom - 1, Bottom = area.Bottom }
+                    : current;
+                ApplySignInPinBounds(handle, anchor, area);
+                return;
+            }
             SetAdaptiveSignInView(compact: false, parked: false);
             if (TryPlace(preferred.Height, reserveMiddle: true)) return;
             SetAdaptiveSignInView(compact: true, parked: false);
@@ -893,7 +1015,7 @@ partial class KeyboardWindow
         UpdateKeyboardMinimumSize();
         ApplyDragKeyButtons();
         // Resizing DragKey should not undo a manual resize of the keys in this session.
-        if ((savedArea == null || savedArea == appliedSignInKeyboardArea) && currentArea is { } area)
+        if ((savedArea == null || savedArea == appliedSignInKeyboardArea) && !signInPinMode && currentArea is { } area)
             FitSignInKeyboardArea(area);
         SuppressCurrentDwell();
     }

@@ -137,6 +137,7 @@ partial class KeyboardWindow
         {
             if (signInRoot != null) signInRoot.Margin = new Thickness(0, 0, 0, bottomInset);
             if (dragKeyLayout != null) dragKeyLayout.Margin = new Thickness(leftInset, 0, rightInset, 0);
+            if (signInPinPanel != null) signInPinPanel.Margin = new Thickness(leftInset, 0, rightInset, 0);
         }
         else if (desktopBodyRoot != null)
         {
