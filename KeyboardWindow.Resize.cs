@@ -38,7 +38,7 @@ partial class KeyboardWindow
 
     bool BeginWindowResize(WindowResizeEdges edges, Native.POINT point)
     {
-        if (WindowResizeGeometry.Target(edges) == DwellTarget.None || !BeginWindowDrag(this, point)) return false;
+        if (WindowResizeGeometry.Target(edges) == DwellTarget.None || !BeginWindowDragCore(this, point, resizing: true)) return false;
         windowResizeEdges = edges;
         var transform = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice;
         Vector minimum = transform.Transform(new Vector(MinWidth, MinHeight));

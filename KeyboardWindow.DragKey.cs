@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
@@ -223,7 +224,9 @@ partial class KeyboardWindow
         else dwellTracker.Reset();
     }
 
-    bool BeginWindowDrag(Window window, Native.POINT point)
+    bool BeginWindowDrag(Window window, Native.POINT point) => BeginWindowDragCore(window, point, resizing: false);
+
+    bool BeginWindowDragCore(Window window, Native.POINT point, bool resizing)
     {
         if (desktopSessionSuspended || !cfg.AutoClick || mainWindowActionsLocked || window?.IsVisible != true
             || window.WindowState != WindowState.Normal
@@ -231,6 +234,7 @@ partial class KeyboardWindow
             || !mouseActions.BeginWindowDrag()) return false;
         CloseMenu();
         draggedWindow = window;
+        if (!resizing && window == this) Mouse.OverrideCursor = Cursors.SizeAll;
         if (window == dragKeyWin) dragKeyMoveStartPosition = new WindowPosition(bounds.Left, bounds.Top);
         windowResizeEdges = WindowResizeEdges.None;
         windowDragHandle = new WindowInteropHelper(window).Handle;
@@ -289,6 +293,7 @@ partial class KeyboardWindow
     void StopWindowDragTracking()
     {
         windowDragFallbackTimer?.Stop();
+        if (Mouse.OverrideCursor != null) Mouse.OverrideCursor = null;
         windowDragHandle = System.IntPtr.Zero;
         if (windowDragMove?.Status == DispatcherOperationStatus.Pending) windowDragMove.Abort();
         windowDragMove = null;
@@ -365,10 +370,14 @@ partial class KeyboardWindow
             return DwellTarget.None;
         if (!mainWindowActionsLocked && mouseActions.IsDragSelected)
         {
-            int hit = Native.HitTestAt(point, new WindowInteropHelper(this).Handle);
+            var handle = new WindowInteropHelper(this).Handle;
+            int hit = Native.HitTestAt(point, handle);
             var resize = WindowResizeGeometry.Target(WindowResizeGeometry.FromHitTest(hit));
             if (resize != DwellTarget.None) return resize;
             if (hit == 2) return DwellTarget.MoveKeyboard;
+            if (!secureMode && KeyboardHeaderHidden && mouseActions.Selected == MouseAction.Drag
+                && IsEmptyKeyboardMoveSurface(point, handle))
+                return DwellTarget.MoveKeyboard;
         }
         return IsPointerOnMenu(point) || IsPointInside(mouseWin, new Point(point.X, point.Y))
             || IsPointOnDesktopTitleBar(screen)
@@ -377,5 +386,13 @@ partial class KeyboardWindow
             || IsPointInside(phoneNumberKey, new Point(point.X, point.Y))
             || (ShowingEmailSuggestions && sugg[0].IsVisible && IsPointInside(suggestionViewport, screen))
             || mainWindowActionsLocked ? DwellTarget.SoftKeyControl : DwellTarget.SoftKeyRepeat;
+    }
+
+    bool IsEmptyKeyboardMoveSurface(Native.POINT point, IntPtr handle)
+    {
+        if (handle == IntPtr.Zero || Native.WindowFromPoint(point) != handle) return false;
+        var wordAnchor = CanSaveCurrentWord ? wordMenuAnchor : null;
+        return DesktopDwellTargets.FindLocal(point, wordAnchor) is ValueTuple<IntPtr, int> target
+            && target.Item1 == handle && target.Item2 == Native.HtClient;
     }
 }

@@ -3194,6 +3194,15 @@ static class StartupChecks
                 "custom Minimize caption button minimizes the desktop keyboard window");
             keyboard.WindowState = WindowState.Normal; Pump();
             Native.GetWindowRect(handle, out before);
+
+            var statusRow = (Border)((Grid)Field<TextBlock>(keyboard, "statusText").Parent).Parent;
+            Point emptyStatusPoint = statusRow.PointToScreen(new Point(statusRow.ActualWidth * 0.75, statusRow.ActualHeight / 2));
+            Native.POINT emptyNativePoint = new() { X = (int)emptyStatusPoint.X, Y = (int)emptyStatusPoint.Y };
+            Call(keyboard, "SelectMouseAction", MouseAction.Drag);
+            Check((DwellTarget)Call(keyboard, "GetDwellTarget", emptyNativePoint) != DwellTarget.MoveKeyboard
+                && System.Windows.Input.Mouse.OverrideCursor == null && keyboard.Cursor == null,
+                "visible title bar keeps empty surfaces non-draggable even with AutoClick + Left Drag selected");
+            Call(keyboard, "CancelMouseAction");
         }
 
         Point button = toggle.PointToScreen(new Point(toggle.ActualWidth / 2, toggle.ActualHeight / 2));
@@ -3264,6 +3273,61 @@ static class StartupChecks
             Call(keyboard, "ToggleWordMenu", new Point(0, 20));
             Check(popup.IsOpen && popup.PlacementTarget == Field<Border>(keyboard, "wordMenuAnchor"),
                 "the word menu stays anchored to the keyboard in compact mode");
+            Call(keyboard, "CloseMenu");
+
+            var statusRowCompact = (Border)((Grid)Field<TextBlock>(keyboard, "statusText").Parent).Parent;
+            var emptyTray = Field<Canvas>(keyboard, "suggestionViewport");
+            var buttonsMap = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
+            var keyButton = buttonsMap.First(entry => entry.Key.Label == "a").Value;
+            Native.POINT Pt(Point p) => new() { X = (int)p.X, Y = (int)p.Y };
+            Native.POINT emptyStatus = Pt(statusRowCompact.PointToScreen(new Point(statusRowCompact.ActualWidth * 0.75, statusRowCompact.ActualHeight / 2)));
+            Native.POINT emptyTrayPt = Pt(emptyTray.PointToScreen(new Point(emptyTray.ActualWidth / 2, emptyTray.ActualHeight * 0.2)));
+            Native.POINT keyPoint = Pt(keyButton.PointToScreen(new Point(keyButton.ActualWidth / 2, keyButton.ActualHeight / 2)));
+            Native.POINT menuPoint = Pt(mouseMenu.PointToScreen(new Point(mouseMenu.ActualWidth / 2, mouseMenu.ActualHeight / 2)));
+            var actions = Field<MouseActionState>(keyboard, "mouseActions");
+
+            Check((DwellTarget)Call(keyboard, "GetDwellTarget", emptyStatus) != DwellTarget.MoveKeyboard,
+                "compact keyboard does not move on empty surface without Left Drag");
+            bool hadRightDrag = settings.RightDragEnabled;
+            try
+            {
+                actions.Select(MouseAction.RightDrag);
+                Check((DwellTarget)Call(keyboard, "GetDwellTarget", emptyStatus) != DwellTarget.MoveKeyboard,
+                    "compact keyboard empty-surface move rejects Right Drag");
+                Call(keyboard, "CancelMouseAction");
+
+                Call(keyboard, "SelectMouseAction", MouseAction.Drag);
+                Check((DwellTarget)Call(keyboard, "GetDwellTarget", emptyStatus) == DwellTarget.MoveKeyboard
+                    && (DwellTarget)Call(keyboard, "GetDwellTarget", emptyTrayPt) == DwellTarget.MoveKeyboard
+                    && (DwellTarget)Call(keyboard, "GetDwellTarget", keyPoint) != DwellTarget.MoveKeyboard
+                    && (DwellTarget)Call(keyboard, "GetDwellTarget", menuPoint) != DwellTarget.MoveKeyboard
+                    && System.Windows.Input.Mouse.OverrideCursor == null && keyboard.Cursor == null,
+                    "titleless keyboard targets MoveKeyboard on empty surfaces with AutoClick + Left Drag without changing hover cursor");
+
+                settings.AutoClick = false;
+                Check((DwellTarget)Call(keyboard, "GetDwellTarget", emptyStatus) == DwellTarget.None,
+                    "empty-surface move does not activate when AutoClick is off");
+                settings.AutoClick = true;
+
+                bool dragStarted = (bool)Call(keyboard, "BeginWindowDrag", keyboard, emptyStatus);
+                Check(dragStarted && actions.IsWindowDragging
+                    && System.Windows.Input.Mouse.OverrideCursor == System.Windows.Input.Cursors.SizeAll,
+                    "starting the empty-surface drag switches the cursor to SizeAll only once drag begins");
+                Call(keyboard, "UpdateWindowDrag", new Native.POINT { X = emptyStatus.X + 20, Y = emptyStatus.Y + 10 });
+                Native.GetWindowRect(handle, out var draggedBounds);
+                Check(!draggedBounds.Equals(compact), "dragging from an empty surface repositions the titleless keyboard");
+                Call(keyboard, "FinishWindowDrag");
+                Check(!actions.IsWindowDragging && System.Windows.Input.Mouse.OverrideCursor == null,
+                    "finishing the empty-surface drag clears drag state and restores normal pointer");
+            }
+            finally
+            {
+                settings.RightDragEnabled = hadRightDrag;
+                settings.AutoClick = true;
+                if (actions.IsDragging || actions.Selected != MouseAction.Left) Call(keyboard, "CancelMouseAction");
+                Native.ResizeWithoutActivation(handle, compact.Left, compact.Top, compact.Right - compact.Left, compact.Bottom - compact.Top);
+                Pump();
+            }
         }
         Call(keyboard, "PerformDwell", DwellTarget.ToggleKeyboardHeader); Pump();
         Native.GetWindowRect(handle, out var after);
