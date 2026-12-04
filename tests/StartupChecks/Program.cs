@@ -61,6 +61,7 @@ static class StartupChecks
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 DwellPause();
                 KeyIndicators();
+                DwellKeyboardLayoutChange();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} Autoclick checks passed.");
                 return 0;
@@ -162,6 +163,68 @@ static class StartupChecks
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
+    [DllImport("user32.dll")]
+    static extern int GetKeyboardLayoutList(int count, [Out] IntPtr[] layouts);
+
+    static void DwellKeyboardLayoutChange()
+    {
+        var keyboard = new KeyboardWindow(null, true, new Settings { AutoClick = false });
+        keyboard.EnablePreviewClose();
+        try
+        {
+            IntPtr localLayout = Native.CurrentKeyboardLayout;
+            var layouts = new IntPtr[GetKeyboardLayoutList(0, null)];
+            int count = GetKeyboardLayoutList(layouts.Length, layouts);
+            IntPtr alternateLayout = layouts.Take(count).FirstOrDefault(layout => layout != IntPtr.Zero && layout != localLayout);
+            IntPtr initialLayout = alternateLayout == IntPtr.Zero ? localLayout : alternateLayout;
+            Call(keyboard, "ApplyKeyboardLabels", initialLayout);
+            var buttons = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
+            var letter = buttons.Single(pair => pair.Key.Scan == 0x1A).Value;
+            var backspace = buttons.Single(pair => pair.Key.Label == "BkSp").Value;
+            var tracker = Field<DwellTracker>(keyboard, "dwellTracker");
+            bool Tick(Button button, int now) => tracker.Update(10, 10, DwellTarget.SoftKeyRepeat, now, 800, 25, false,
+                ((DependencyObject)button, button.DataContext));
+            IntPtr DisplayedLayout() => Field<IntPtr>(keyboard, "displayedKeyboardLayout");
+            bool Confirm(IntPtr layout) => (bool)Call(keyboard, "ConfirmDwellKeyboardLayout", layout);
+            void SetPreviousLayout()
+            {
+                if (alternateLayout != IntPtr.Zero) Call(keyboard, "ApplyKeyboardLabels", alternateLayout);
+                else typeof(KeyboardWindow).GetField("displayedKeyboardLayout", Fields)
+                    .SetValue(keyboard, new IntPtr(localLayout.ToInt64() ^ 0x10000));
+            }
+
+            var legend = letter.Content;
+            Tick(letter, 0);
+            Call(keyboard, "ApplyKeyboardLabels", IntPtr.Zero);
+            Check(DisplayedLayout() == initialLayout && Equals(legend, letter.Content) && tracker.Progress(400, 800) == 0.5,
+                "a transient missing layout preserves the last legend and pending dwell");
+            Check(!Confirm(IntPtr.Zero) && DisplayedLayout() == initialLayout && tracker.Progress(800, 800) == 0,
+                "a printable dwell cannot dispatch while Windows has no readable target layout");
+
+            SetPreviousLayout();
+            Tick(letter, 1000);
+            Call(keyboard, "ApplyKeyboardLabels", localLayout);
+            Check(DisplayedLayout() == localLayout && !Tick(letter, 1799) && !Tick(letter, 1800) && Tick(letter, 2599),
+                "a background layout switch restarts a printable dwell for the full delay");
+
+            tracker.Reset();
+            SetPreviousLayout();
+            Tick(letter, 3000);
+            Check(Tick(letter, 3800) && !Confirm(localLayout) && DisplayedLayout() == localLayout
+                && tracker.Progress(3800, 800) == 0,
+                "a layout switch immediately before dispatch prevents the pending click");
+            Check(!Tick(letter, 3800) && Tick(letter, 4600) && Confirm(localLayout),
+                "a fresh dwell can dispatch once the updated layout is stable");
+
+            tracker.Reset();
+            SetPreviousLayout();
+            Tick(backspace, 5000);
+            Call(keyboard, "ApplyKeyboardLabels", localLayout);
+            Check(Tick(backspace, 5800), "a layout switch does not restart dwell on a layout-independent key");
+        }
+        finally { keyboard.CloseForDesktopTransition(); }
+    }
+
     static void AdaptiveSignInLayout(string output = null)
     {
         var settings = new Settings { AutoClick = false, KeyboardArea = new KeyboardAreaSize(566, 244),

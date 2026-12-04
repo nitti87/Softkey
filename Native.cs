@@ -127,9 +127,14 @@ static class Native
     public static IntPtr DesktopInputLayout()
     {
         var target = InputTarget();
-        var window = target.Focus != IntPtr.Zero ? target.Focus : target.Active;
+        return WindowInputLayout(target.Focus != IntPtr.Zero ? target.Focus : target.Active);
+    }
+
+    static IntPtr WindowInputLayout(IntPtr window)
+    {
         uint thread = window != IntPtr.Zero ? GetWindowThreadProcessId(window, out _) : 0;
-        return GetKeyboardLayout(thread);
+        // Thread 0 would return SoftKey's own layout, not a reading from the target.
+        return thread == 0 ? IntPtr.Zero : GetKeyboardLayout(thread);
     }
 
     public static bool LeftMouseButtonDown => GetAsyncKeyState(0x01) < 0;
@@ -144,23 +149,11 @@ static class Native
         GetAsyncKeyState(0x10) < 0 || GetAsyncKeyState(0x11) < 0 || GetAsyncKeyState(0x12) < 0
         || GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0;
 
-    public static IntPtr CurrentKeyboardLayout
-    {
-        get
-        {
-            if (RequireActiveDesktop)
-            {
-                // Winlogon's selected input language may differ from the SYSTEM thread's default.
-                IntPtr foreground = GetForegroundWindow();
-                if (foreground != IntPtr.Zero)
-                {
-                    uint thread = GetWindowThreadProcessId(foreground, out _);
-                    if (thread != 0) return GetKeyboardLayout(thread);
-                }
-            }
-            return GetKeyboardLayout(0);
-        }
-    }
+    public static IntPtr CurrentKeyboardLayout => GetKeyboardLayout(0);
+
+    // Winlogon's selected input language may differ from the SYSTEM thread's default.
+    public static IntPtr SignInInputLayout() => RequireActiveDesktop
+        ? WindowInputLayout(GetForegroundWindow()) : CurrentKeyboardLayout;
 
     public static string TranslateKey(IntPtr layout, ushort scan, bool extended, bool shift, bool altGr, bool capsLock)
     {

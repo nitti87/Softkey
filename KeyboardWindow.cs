@@ -344,16 +344,25 @@ partial class KeyboardWindow : Window
         capsLockOn = systemCaps;
     }
 
-    void RefreshKeyboardLabels()
+    IntPtr ReadTypingLayout() => secureMode ? Native.SignInInputLayout() : Native.DesktopInputLayout();
+
+    void RefreshKeyboardLabels() => ApplyKeyboardLabels(ReadTypingLayout());
+
+    void ApplyKeyboardLabels(IntPtr observedLayout)
     {
         RefreshModifierStatus();
         if (secureMode) RefreshSignInHeaderAndStatus();
         bool shift = held.Any(k => k.Label == "Sft");
         bool altGr = held.Any(k => k.Label == "AltGr");
         int layer = (shift ? 1 : 0) | (altGr ? 2 : 0) | (capsLockOn ? 4 : 0);
-        IntPtr keyboardLayout = secureMode ? Native.CurrentKeyboardLayout : Native.DesktopInputLayout();
+        // A missing target must not replace a previously observed layout.
+        IntPtr keyboardLayout = observedLayout;
+        if (keyboardLayout == IntPtr.Zero)
+            keyboardLayout = displayedKeyboardLayout != IntPtr.Zero ? displayedKeyboardLayout : Native.CurrentKeyboardLayout;
+        if (keyboardLayout == IntPtr.Zero) return;
+        bool layoutChanged = displayedKeyboardLayout != keyboardLayout;
         string accent = Native.PendingKeyboardAccent(keyboardLayout);
-        if (displayedKeyboardLayer == layer && displayedKeyboardLayout == keyboardLayout && displayedKeyboardAccent == accent) return;
+        if (!layoutChanged && displayedKeyboardLayer == layer && displayedKeyboardAccent == accent) return;
         displayedKeyboardLayer = layer;
         displayedKeyboardLayout = keyboardLayout;
         displayedKeyboardAccent = accent;
@@ -377,6 +386,7 @@ partial class KeyboardWindow : Window
             }
             UpdateKeyVisual(key);
         }
+        if (layoutChanged && IsPrintableDwellControl(dwellTracker.ActiveControl)) dwellTracker.Reset();
     }
 
     protected override void OnSourceInitialized(EventArgs e)

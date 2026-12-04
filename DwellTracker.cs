@@ -30,6 +30,7 @@ sealed class DwellTracker
     bool initialized, repeating;
 
     public int VisitVersion { get; private set; }
+    public object ActiveControl => initialized ? control : null;
 
     public DwellMotionFilter MotionFilter { get; private set; } = DwellMotionFilter.Off;
 

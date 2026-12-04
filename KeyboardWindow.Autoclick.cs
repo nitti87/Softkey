@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
@@ -228,8 +229,27 @@ partial class KeyboardWindow
             dwellTracker.Reset();
             return;
         }
+        if (IsPrintableDwellControl(control) && !ConfirmDwellKeyboardLayout(ReadTypingLayout())) return;
         if (dwellTracker.Update(current.X, current.Y, target, DwellClock, cfg.DwellMs, cfg.JitterPx, repeat, control))
             PerformDwell(target);
+    }
+
+    static bool IsPrintableDwellControl(object control)
+        => control is ValueTuple<DependencyObject, object> { Item1: Button { Tag: KeyDef key } }
+            && KeyboardLayout.IsPrintable(key);
+
+    bool ConfirmDwellKeyboardLayout(IntPtr observedLayout)
+    {
+        if (observedLayout != IntPtr.Zero)
+        {
+            if (observedLayout == displayedKeyboardLayout) return true;
+            ApplyKeyboardLabels(observedLayout);
+            return false;
+        }
+
+        // Keep the legends but wait for a fresh dwell when the target can be read again.
+        dwellTracker.Reset();
+        return false;
     }
 
     void PerformDwell(DwellTarget target)
