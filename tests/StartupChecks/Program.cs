@@ -210,15 +210,72 @@ static class StartupChecks
             var header = Field<Grid>(keyboard, "signInHeader");
             var dock = Field<Border>(keyboard, "dragKeyDockHost");
             var fold = Field<Button>(keyboard, "signInHide");
+            var autoClickLabel = Field<TextBlock>(keyboard, "signInAutoClickLabel");
+            var pinButton = Field<Button>(keyboard, "signInPinButton");
+            var moveEdgeButton = Field<Button>(keyboard, "signInMoveEdge");
+            var statusBadge = Field<TextBlock>(keyboard, "signInStateBadge");
             Check(dock.Parent == header && fold.IsVisible && fold.ActualWidth >= 48
                 && fold.Content is System.Windows.Shapes.Path && !fold.Focusable
-                && AutomationProperties.GetName(fold) == "Fäll ihop tangentbordet",
-                "the full header pairs the Autoclick dock with a reachable, named fold symbol");
+                && AutomationProperties.GetName(fold) == "Fäll ihop tangentbordet"
+                && autoClickLabel.IsVisible && pinButton.IsVisible && moveEdgeButton.IsVisible,
+                "the full header pairs the Autoclick dock and label with PIN, edge-jump and fold controls");
+            Check(Field<TextBlock>(keyboard, "statusText").Text == "Inloggning"
+                && statusBadge.IsVisible && statusBadge.Text == "Autoklick pausat",
+                "the sign-in status row reports paused Autoclick without revealing keys");
+            Call(keyboard, "ToggleAutoClick");
+            Check(!statusBadge.IsVisible && autoClickLabel.Text == "Autoklick",
+                "resuming Autoclick clears the paused status badge and updates the header label");
+            keyboard.GetType().GetField("capsLockOn", Fields).SetValue(keyboard, true);
+            Call(keyboard, "RefreshSignInStatus");
+            Check(statusBadge.IsVisible && statusBadge.Text == "Caps Lock på",
+                "active Caps Lock is surfaced on the sign-in status bar");
+            keyboard.GetType().GetField("capsLockOn", Fields).SetValue(keyboard, false);
+            Call(keyboard, "RefreshSignInStatus");
             RenderAdaptive("signin-adaptive-full.png");
+
+            Click("signInPinButton");
+            var pinPanel = Field<Border>(keyboard, "signInPinPanel");
+            Check(Field<bool>(keyboard, "signInPinMode") && pinPanel.IsVisible
+                && !Field<Grid>(keyboard, "dragKeyLayout").IsVisible
+                && AutomationProperties.GetName(pinButton) == "Vanligt tangentbord",
+                "the PIN button switches the sign-in view to the large numeric keypad");
+            var pinDigits = Field<Button[]>(keyboard, "signInPinDigitButtons");
+            pinDigits.Single(b => Equals(b.Content, "1")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            pinDigits.Single(b => Equals(b.Content, "0")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Descendants<Button>(pinPanel).Single(b => AutomationProperties.GetName(b) == "Backsteg")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Descendants<Button>(pinPanel).Single(b => AutomationProperties.GetName(b) == "Enter")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(typed.SequenceEqual(new[] { "1", "0", "BkSp", "Enter" }),
+                "the PIN keypad sends digits, Backspace and Enter through the shared key handler");
+            RenderAdaptive("signin-adaptive-pin.png");
+            typed.Clear();
+            Click("signInPinButton");
+            Check(!Field<bool>(keyboard, "signInPinMode") && !pinPanel.IsVisible
+                && Field<Grid>(keyboard, "dragKeyLayout").IsVisible,
+                "toggling the PIN button again restores the shared keyboard");
+
+            Native.GetWindowRect(handle, out var beforeEdgeMove);
+            WindowPositioning.TryWorkArea(beforeEdgeMove, out var realEdgeArea);
+            keyboard.ArrangeAdaptiveSignIn(workArea: realEdgeArea);
+            Click("signInMoveEdge");
+            Native.GetWindowRect(handle, out var afterTopMove);
+            Check(afterTopMove.Top == realEdgeArea.Top
+                && AutomationProperties.GetName(moveEdgeButton) == "Flytta tangentbordet till nederkanten",
+                "the sign-in edge button moves the keyboard cleanly to the top edge");
+            Click("signInMoveEdge");
+            Native.GetWindowRect(handle, out var afterBottomMove);
+            Check(afterBottomMove.Bottom == realEdgeArea.Bottom
+                && AutomationProperties.GetName(moveEdgeButton) == "Flytta tangentbordet till överkanten",
+                "clicking the sign-in edge button again returns the keyboard to the bottom edge");
+            Call(keyboard, "ToggleAutoClick");
+
             var small = Area(854, 480);
             keyboard.ArrangeAdaptiveSignIn(workArea: small);
             Check(Field<bool>(keyboard, "signInCompact") && !Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(small),
                 "the compact keyboard keeps the middle free at a logical 854 by 480");
+            var compactEnter = Field<Button>(keyboard, "signInEnter");
+            Check(!compactEnter.IsVisible, "the compact letters page omits the duplicate header Enter button");
             RenderAdaptive("signin-adaptive-compact.png");
             var rows = Field<Grid[]>(keyboard, "signInKeyRows");
             var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
@@ -226,7 +283,10 @@ static class StartupChecks
             Check(rows[2].IsVisible && !rows[1].IsVisible && dock.Parent == header
                 && fold.IsVisible && fold.TranslatePoint(default, header).X >= dock.ActualWidth,
                 "the compact letter view keeps the Autoclick control in the same row as the page switch");
-            Click("signInBackspace"); Click("signInEnter"); Click("signInPage");
+            Click("signInBackspace"); Click("signInPage");
+            Check(compactEnter.IsVisible, "the compact number and function page reveals the header Enter button");
+            RenderAdaptive("signin-adaptive-compact-symbols.png");
+            Click("signInEnter");
             Check(rows[1].IsVisible && !rows[2].IsVisible && typed.SequenceEqual(new[] { "BkSp", "Enter" }),
                 "the number and function page keeps the existing key handlers and the fixed editing buttons");
             Check(keys.All(pair => pair.Value.IsVisible || reachable.Contains(pair.Key)),
@@ -241,12 +301,15 @@ static class StartupChecks
             keyboard.ArrangeAdaptiveSignIn(workArea: tiny);
             var show = Field<Button>(keyboard, "signInShow");
             var autoClick = Field<Button>(keyboard, "signInParkedAutoclick");
+            var parkedGrip = Field<Border>(keyboard, "signInParkedGrip");
+            var parkedGripCenter = parkedGrip.PointToScreen(new Point(parkedGrip.ActualWidth / 2, parkedGrip.ActualHeight / 2));
             Check(Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(tiny)
+                && parkedGrip.IsVisible && (bool)Call(keyboard, "IsSignInMoveAreaAt", parkedGripCenter)
                 && show.IsVisible && show.ActualWidth >= 48 && autoClick.ActualWidth >= 48
                 && autoClick.TranslatePoint(default, show).X >= show.ActualWidth
                 && show.Content is StackPanel showContent && showContent.Children.OfType<TextBlock>().Single().Text == "Visa"
                 && AutomationProperties.GetName(show) == "Visa tangentbordet" && !show.Focusable,
-                "a smaller screen starts with separate, reachable reopen and Autoclick controls");
+                "a smaller screen starts with separate, movable reopen and Autoclick controls");
             void CheckParkedAutoclick(bool active)
             {
                 var icon = active ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused;
@@ -270,6 +333,10 @@ static class StartupChecks
                 "the field can be uncovered again with Autoclick still available");
             Click("signInShow");
             Check(!Field<bool>(keyboard, "signInParked") && fold.IsVisible, "the Visa button reopens the keyboard");
+            keyboard.ArrangeAdaptiveSignIn(park: true, workArea: large);
+            Native.GetWindowRect(handle, out var parkedLarge);
+            Check(LeavesMiddleClear(large) && large.Bottom - parkedLarge.Bottom >= (int)Math.Round(50 * dpi.DpiScaleY),
+                "the parked sign-in bar leaves safe clearance above Windows corner buttons");
         }
         finally { keyboard.CloseForDesktopTransition(); }
     }

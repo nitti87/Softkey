@@ -44,6 +44,8 @@ partial class KeyboardWindow : Window
     readonly DispatcherTimer topmostTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(250) };
     readonly DispatcherTimer dwellTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
     TextBlock statusText;
+    System.Windows.Shapes.Ellipse statusDot;
+    TextBlock signInStateBadge;
     Border updateConnectionStatus;
     Viewbox updateConnectionIconBox;
     TextBlock dragKeyStatus;
@@ -339,6 +341,7 @@ partial class KeyboardWindow : Window
     void RefreshKeyboardLabels()
     {
         RefreshModifierStatus();
+        if (secureMode) RefreshSignInHeaderAndStatus();
         bool shift = held.Any(k => k.Label == "Sft");
         bool altGr = held.Any(k => k.Label == "AltGr");
         int layer = (shift ? 1 : 0) | (altGr ? 2 : 0) | (capsLockOn ? 4 : 0);
@@ -572,7 +575,7 @@ partial class KeyboardWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var statusDotBrush = new SolidColorBrush(Color.FromRgb(0x6C, 0x82, 0x6A));
         statusDotBrush.Freeze();
-        var statusDot = new System.Windows.Shapes.Ellipse
+        statusDot = new System.Windows.Shapes.Ellipse
         {
             Width = 6, Height = 6, Fill = statusDotBrush,
             VerticalAlignment = VerticalAlignment.Center,
@@ -583,7 +586,7 @@ partial class KeyboardWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         statusText = new TextBlock
         {
-            Text = "Redo",
+            Text = secureMode ? "Inloggning" : "Redo",
             FontFamily = new FontFamily("Segoe UI"),
             FontSize = StatusFontSize,
             FontWeight = FontWeights.SemiBold,
@@ -595,6 +598,23 @@ partial class KeyboardWindow : Window
         TextOptions.SetTextFormattingMode(statusText, TextFormattingMode.Display);
         Grid.SetColumn(statusText, nextColumn++);
         row.Children.Add(statusText);
+        if (secureMode)
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            signInStateBadge = new TextBlock
+            {
+                FontSize = StatusFontSize,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = SoftKeyPopupDesign.SecondaryText,
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            TextOptions.SetTextFormattingMode(signInStateBadge, TextFormattingMode.Display);
+            AutomationProperties.SetLiveSetting(signInStateBadge, AutomationLiveSetting.Polite);
+            Grid.SetColumn(signInStateBadge, nextColumn);
+            row.Children.Add(signInStateBadge);
+        }
         if (!secureMode)
         {
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -760,7 +780,12 @@ partial class KeyboardWindow : Window
             button.Opacity = enabled ? 1 : 0.45;
             UpdateKeyVisual(key);
         }
-        RefreshModifierStatus();
+        if (secureMode)
+        {
+            SyncCapsLock();
+            RefreshKeyboardLabels();
+            RefreshSignInHeaderAndStatus();
+        }
     }
 
     void RefreshModifierStatus()

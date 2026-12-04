@@ -29,7 +29,14 @@ partial class KeyboardWindow
 
     void RefreshKeyboardMoveDestination()
     {
-        if (secureMode || dragKeyWin == null || !IsVisible || WindowState != WindowState.Normal
+        if (secureMode)
+        {
+            if (adaptiveSignIn && !signInParked && IsVisible && WindowState == WindowState.Normal
+                && TryKeyboardEdgeDestination(new WindowInteropHelper(this).Handle, out _, out bool signInToTop))
+                UpdateSignInMoveEdgeVisual(signInToTop);
+            return;
+        }
+        if (dragKeyWin == null || !IsVisible || WindowState != WindowState.Normal
             || !TryKeyboardEdgeDestination(new WindowInteropHelper(this).Handle, out _, out bool toTop)) return;
         dragKeyWin.SetKeyboardMoveDestination(toTop);
         dragKeyDockPreview.SetKeyboardMoveDestination(toTop);
