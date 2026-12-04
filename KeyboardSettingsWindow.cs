@@ -55,9 +55,17 @@ sealed class KeyboardSettingsWindow : Window
         }
 
         var beside = SoftKeySettingsDesign.RadioOption("DesktopMenuPlacement", "Bredvid DragKey", "Menyn ligger kvar när titelraden döljs.",
-            SoftKeySettingsDesign.Icon("M 2,6 H 7 M 11,6 H 18 M 2,12 H 18 M 2,16 H 18"));
+            SoftKeySettingsDesign.Icon(
+                "M 2.5,5.8 H 7.5 " +
+                "M 10.8,4.2 H 16.5 Q 17.5,4.2 17.5,5.2 V 6.4 Q 17.5,7.4 16.5,7.4 H 10.8 Q 9.8,7.4 9.8,6.4 V 5.2 Q 9.8,4.2 10.8,4.2 Z " +
+                "M 3.5,10.5 H 16.5 Q 17.5,10.5 17.5,11.5 V 16.5 Q 17.5,17.5 16.5,17.5 H 3.5 Q 2.5,17.5 2.5,16.5 V 11.5 Q 2.5,10.5 3.5,10.5 Z " +
+                "M 6.2,14.2 H 13.8"));
         var above = SoftKeySettingsDesign.RadioOption("DesktopMenuPlacement", "Ovanför DragKey", "Menyn döljs tillsammans med titelraden.",
-            SoftKeySettingsDesign.Icon("M 2,3 H 7 M 11,7 H 18 M 2,12 H 18 M 2,16 H 18"));
+            SoftKeySettingsDesign.Icon(
+                "M 2.5,2.5 H 9.5 " +
+                "M 10.8,5.4 H 16.5 Q 17.5,5.4 17.5,6.4 V 7.4 Q 17.5,8.4 16.5,8.4 H 10.8 Q 9.8,8.4 9.8,7.4 V 6.4 Q 9.8,5.4 10.8,5.4 Z " +
+                "M 3.5,11.0 H 16.5 Q 17.5,11.0 17.5,12.0 V 16.5 Q 17.5,17.5 16.5,17.5 H 3.5 Q 2.5,17.5 2.5,16.5 V 12.0 Q 2.5,11.0 3.5,11.0 Z " +
+                "M 6.2,14.4 H 13.8"));
         beside.IsChecked = !settings.MenuAboveDragKey;
         above.IsChecked = settings.MenuAboveDragKey;
         beside.Margin = new Thickness(0, 0, 0, 10);

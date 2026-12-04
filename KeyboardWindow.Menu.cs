@@ -42,13 +42,12 @@ partial class KeyboardWindow
         "M 2.8,4.2 H 3.2 M 2.8,8.0 H 3.2 M 2.8,11.8 H 3.2 " +
         "M 5.8,4.2 H 13.5 M 5.8,8.0 H 12.0 M 5.8,11.8 H 13.5");
     static readonly Geometry PinMenuIcon = FrozenGeometry(
-        "M 9.6,2.2 L 13.8,6.4 L 11.6,7.4 L 8.6,10.4 L 9.0,12.2 L 6.0,9.2 L 2.2,13.0 " +
-        "M 6.0,9.2 L 3.8,7.0 L 5.6,7.4 L 8.6,4.4 Z");
+        "M 9.4,2.4 L 13.6,6.6 M 12.6,5.6 L 9.8,8.8 L 10.8,11.2 L 4.8,5.2 L 7.2,6.2 L 10.4,3.4 M 7.8,8.2 L 2.4,13.6");
     static readonly Geometry AutoclickMenuIcon = FrozenGeometry(
         "M 9.2,4.8 A 4.0,4.0 0 1 0 4.8,9.2 M 6.6,6.6 L 14.0,9.8 L 10.7,11.0 L 9.5,14.2 Z");
     static readonly Geometry DragKeyMenuIcon = FrozenGeometry(
-        "M 2.2,6.8 Q 2.2,5.6 3.4,5.6 H 11.2 Q 12.4,5.6 12.4,6.8 V 12.6 Q 12.4,13.8 11.2,13.8 H 3.4 Q 2.2,13.8 2.2,12.6 Z " +
-        "M 7.2,2.2 H 13.4 Q 14.4,2.2 14.4,3.2 V 5.8 Q 14.4,6.8 13.4,6.8 H 7.2 Q 6.2,6.8 6.2,5.8 V 3.2 Q 6.2,2.2 7.2,2.2 Z");
+        "M 3.5,3.8 H 12.5 Q 14.5,3.8 14.5,5.8 V 10.2 Q 14.5,12.2 12.5,12.2 H 3.5 Q 1.5,12.2 1.5,10.2 V 5.8 Q 1.5,3.8 3.5,3.8 Z " +
+        "M 5.8,3.8 V 12.2 M 10.2,3.8 V 12.2 M 3.65,8.0 H 3.75");
     static readonly Geometry SaveWordMenuIcon = FrozenGeometry(
         "M 2.2,4.5 H 10.2 M 2.2,8.5 H 8.2 M 2.2,12.5 H 8.2 M 11.8,8.8 V 13.6 M 9.4,11.2 H 14.2");
 

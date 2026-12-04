@@ -4888,6 +4888,8 @@ static class StartupChecks
             Check(exportPlainBoxes.Count == 2 && exportPlainBoxes.All(box => box.IsVisible && box.Text == "kopia-2026")
                 && backup.CanType && AutomationProperties.GetName(exportReveal) == "Dölj lösenord",
                 "clicking Visa reveals both export password fields while keeping keyboard typing enabled");
+            if (output != null)
+                Render(backup, Path.Combine(output, "profile-backup-password-revealed.png"));
             exportReveal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
             Check(exportPlainBoxes.All(box => !box.IsVisible) && AutomationProperties.GetName(exportReveal) == "Visa lösenord",
