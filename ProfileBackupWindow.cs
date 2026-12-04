@@ -30,6 +30,12 @@ sealed class ProfileBackupWindow : Window
     const string StartupEdgeGlyph = "M 10.5,5 H 4.5 Q 3,5 3,6.5 V 13.5 Q 3,15 4.5,15 H 15.5 Q 17,15 17,13.5 V 10.5 M 1.8,17.2 H 18.2 M 17.1,5.5 A 2.3,2.3 0 1 1 12.5,5.5 A 2.3,2.3 0 1 1 17.1,5.5 M 14.8,2.1 V 3.2 M 14.8,7.8 V 8.9 M 11.4,5.5 H 12.5 M 17.1,5.5 H 18.2";
     const string WordListGlyph = "M 10,5.2 Q 7.2,3.8 3,4.5 V 15.5 Q 7.2,14.8 10,16.2 Q 12.8,14.8 17,15.5 V 4.5 Q 12.8,3.8 10,5.2 Z M 10,5.2 V 16.2 M 5.2,7.8 H 8.2 M 5.2,10.4 H 8.2 M 11.8,7.8 H 14.8 M 11.8,10.4 H 14.8";
     const string SecretsGlyph = SoftKeySettingsDesign.LockGlyph;
+    const string KeyGlyph = "M 6.5,13.5 A 3.3,3.3 0 1 1 9.1,8.1 L 16.5,8.1 V 11.2 H 14.2 V 13.0 H 12.0";
+    const string EyeGlyph = "M 2.5,10 C 4.5,6.4 7.1,4.8 10,4.8 C 12.9,4.8 15.5,6.4 17.5,10 C 15.5,13.6 12.9,15.2 10,15.2 C 7.1,15.2 4.5,13.6 2.5,10 Z M 10,8 A 2,2 0 1 1 9.99,8";
+    const string EyeOffGlyph = "M 3,3 L 17,17 M 2.5,10 C 4.5,6.4 7.1,4.8 10,4.8 C 12.9,4.8 15.5,6.4 17.5,10 C 16.3,12.1 14.8,13.5 13.1,14.4 M 6.9,14.4 C 5.2,13.5 3.7,12.1 2.5,10";
+    const string SmallCheckGlyph = "M 4,8.5 L 6.8,11.3 L 12.5,5.2";
+    const string SmallDotGlyph = "M 10,7 A 3,3 0 1 1 9.99,7";
+    const string SmallCrossGlyph = "M 5.5,5.5 L 14.5,14.5 M 14.5,5.5 L 5.5,14.5";
     const string FileCheckGlyph = "M 5.5,2.5 H 12.2 L 15.8,6.1 V 16 Q 15.8,17.5 14.3,17.5 H 5.5 Q 4,17.5 4,16 V 4 Q 4,2.5 5.5,2.5 Z M 12,2.7 V 6.3 H 15.6 M 7.2,11.6 L 9.2,13.6 L 13,9.6";
     const string FolderGlyph = "M 3,6.5 Q 3,5 4.5,5 H 8.2 L 9.8,6.8 H 15.5 Q 17,6.8 17,8.3 V 14.5 Q 17,16 15.5,16 H 4.5 Q 3,16 3,14.5 Z";
 
@@ -45,7 +51,18 @@ sealed class ProfileBackupWindow : Window
     static readonly Brush InactiveTileBrush = FrozenBrush(0xE2, 0xDF, 0xD7);
     static readonly Brush InactiveGlyphBrush = FrozenBrush(0x5C, 0x58, 0x50);
     static readonly Brush SubPanelSurfaceBrush = FrozenBrush(0xF5, 0xF3, 0xEE);
-    static readonly ControlTemplate SquareCardCheckTemplate = CreateSquareCardCheckTemplate();
+    static readonly Brush SoftDividerBrush = FrozenBrush(0xE6, 0xE3, 0xDC);
+    static readonly Brush MutedTextBrush = FrozenBrush(0x68, 0x63, 0x5A);
+    static readonly Brush PlaceholderTextBrush = FrozenBrush(0x7A, 0x75, 0x6B);
+    static readonly Brush ValidChipBg = FrozenBrush(0xE7, 0xF1, 0xEB);
+    static readonly Brush ValidChipBorder = FrozenBrush(0xB9, 0xD5, 0xC4);
+    static readonly Brush ValidChipText = FrozenBrush(0x27, 0x5A, 0x3F);
+    static readonly Brush IdleChipBg = FrozenBrush(0xEC, 0xEA, 0xE4);
+    static readonly Brush IdleChipBorder = FrozenBrush(0xCF, 0xCB, 0xC2);
+    static readonly Brush IdleChipText = FrozenBrush(0x5C, 0x58, 0x50);
+    static readonly ControlTemplate SquareCardCheckTemplate = CreateSquareCardCheckTemplate(frameless: false);
+    static readonly ControlTemplate ExpandedCardHeaderTemplate = CreateSquareCardCheckTemplate(frameless: true);
+    static readonly ControlTemplate InlineToggleTemplate = CreateInlineToggleTemplate();
 
     sealed class CategoryRow
     {
@@ -54,6 +71,76 @@ sealed class ProfileBackupWindow : Window
         public TextBlock Detail;
         public Border Badge;
         public TextBlock BadgeText;
+    }
+
+    sealed class StatusChip
+    {
+        public Border Card;
+        public System.Windows.Shapes.Path Icon;
+        public TextBlock Label;
+    }
+
+    sealed class PasswordFieldShell
+    {
+        public Border Shell;
+        public PasswordBox SecretBox;
+        public TextBox PlainBox;
+        public TextBlock Placeholder;
+        public System.Windows.Shapes.Path LeftIcon;
+        public Button RevealButton;
+        public System.Windows.Shapes.Path RevealIcon;
+        public TextBlock RevealLabel;
+        public bool Revealed;
+        public bool Syncing;
+        public Control ActiveControl => Revealed ? PlainBox : SecretBox;
+
+        public void SetRevealed(bool value)
+        {
+            if (Revealed == value) return;
+            Syncing = true;
+            try
+            {
+                if (value) PlainBox.Text = SecretBox.Password;
+                else SecretBox.Password = PlainBox.Text;
+                Revealed = value;
+                SecretBox.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+                PlainBox.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+                if (value) PlainBox.CaretIndex = PlainBox.Text.Length;
+                Placeholder.Visibility = (value ? PlainBox.Text.Length : SecretBox.SecurePassword.Length) == 0
+                    ? Visibility.Visible : Visibility.Collapsed;
+                if (RevealIcon != null)
+                    RevealIcon.Data = Geometry.Parse(value ? EyeOffGlyph : EyeGlyph);
+                if (RevealLabel != null)
+                    RevealLabel.Text = value ? "Dölj" : "Visa";
+                if (RevealButton != null)
+                {
+                    string action = value ? "Dölj lösenord" : "Visa lösenord";
+                    AutomationProperties.SetName(RevealButton, action);
+                    RevealButton.ToolTip = action;
+                }
+            }
+            finally { Syncing = false; }
+        }
+
+        public void SetFocusedVisual(bool active)
+        {
+            Shell.BorderBrush = active ? SoftKeyPopupDesign.Accent : SoftKeyPopupDesign.CardBorder;
+            Shell.BorderThickness = new Thickness(active ? 1.5 : 1);
+            LeftIcon.Stroke = active ? SoftKeyPopupDesign.Accent : InactiveGlyphBrush;
+        }
+
+        public void Clear()
+        {
+            Syncing = true;
+            try
+            {
+                SecretBox.Clear();
+                PlainBox.Clear();
+                Placeholder.Visibility = Visibility.Visible;
+            }
+            finally { Syncing = false; }
+            SetRevealed(false);
+        }
     }
 
     readonly Func<ProfileLiveSummary> readSummary;
@@ -93,12 +180,21 @@ sealed class ProfileBackupWindow : Window
     readonly TextBlock savedWordsText;
     readonly TextBlock selectedWordsText;
 
+    readonly Border exportSecretsCard;
     readonly Border exportPasswordPanel;
-    readonly PasswordBox exportPasswordBox = new() { MaxLength = 256, Height = 32, Padding = new Thickness(8, 4, 8, 4) };
-    readonly PasswordBox exportConfirmBox = new() { MaxLength = 256, Height = 32, Padding = new Thickness(8, 4, 8, 4) };
+    readonly PasswordFieldShell exportPasswordField;
+    readonly PasswordFieldShell exportConfirmField;
+    readonly PasswordBox exportPasswordBox;
+    readonly PasswordBox exportConfirmBox;
+    readonly Button exportRevealButton;
+    readonly StatusChip exportLengthChip;
+    readonly StatusChip exportMatchChip;
+    readonly Border restoreSecretsCard;
     readonly Border restorePasswordPanel;
-    readonly PasswordBox restorePasswordBox = new() { MaxLength = 256, Height = 32, Padding = new Thickness(8, 4, 8, 4) };
-    PasswordBox activePasswordField;
+    readonly PasswordFieldShell restorePasswordField;
+    readonly PasswordBox restorePasswordBox;
+    readonly Button restoreRevealButton;
+    PasswordFieldShell activePasswordField;
 
     readonly Border errorCard;
     readonly TextBlock errorText = new()
@@ -120,7 +216,7 @@ sealed class ProfileBackupWindow : Window
     bool busy;
 
     public event Action InputAvailabilityChanged;
-    public bool CanType => IsVisible && !busy && activePasswordField is { IsVisible: true };
+    public bool CanType => IsVisible && !busy && activePasswordField?.ActiveControl is { IsVisible: true };
     internal ProfileRestoreProgressWindow ActiveCover => activeCover;
     internal bool IsRestoring => busy;
 
@@ -147,15 +243,38 @@ sealed class ProfileBackupWindow : Window
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(errorText, AutomationLiveSetting.Polite);
 
-        foreach (var box in new[] { exportPasswordBox, exportConfirmBox, restorePasswordBox })
+        exportPasswordField = CreatePasswordField("Lösenord för kopian", $"Minst {EncryptedSavedTextsPayload.MinPasswordLength} tecken",
+            KeyGlyph, withRevealToggle: true, OnExportPasswordChanged);
+        exportConfirmField = CreatePasswordField("Bekräfta lösenord", "Upprepa samma lösenord",
+            SecretsGlyph, withRevealToggle: false, OnExportPasswordChanged);
+        restorePasswordField = CreatePasswordField("Kopians lösenord", "Ange kopians lösenord",
+            KeyGlyph, withRevealToggle: true, null);
+        exportPasswordBox = exportPasswordField.SecretBox;
+        exportConfirmBox = exportConfirmField.SecretBox;
+        restorePasswordBox = restorePasswordField.SecretBox;
+        exportRevealButton = exportPasswordField.RevealButton;
+        restoreRevealButton = restorePasswordField.RevealButton;
+        exportRevealButton.Click += (_, _) =>
         {
-            var captured = box;
-            captured.GotKeyboardFocus += (_, _) => SetActivePasswordField(captured);
-            captured.PreviewMouseLeftButtonDown += (_, _) => SetActivePasswordField(captured);
-        }
+            if (busy) return;
+            bool next = !exportPasswordField.Revealed;
+            exportPasswordField.SetRevealed(next);
+            exportConfirmField.SetRevealed(next);
+            RefreshPasswordFieldVisuals();
+            FocusPasswordInput();
+        };
+        restoreRevealButton.Click += (_, _) =>
+        {
+            if (busy) return;
+            restorePasswordField.SetRevealed(!restorePasswordField.Revealed);
+            RefreshPasswordFieldVisuals();
+            FocusPasswordInput();
+        };
+        exportLengthChip = CreateStatusChip("Minst 8 tecken");
+        exportMatchChip = CreateStatusChip("Lösenorden matchar");
 
         // Flik 1: Spara kopia
-        var exportPage = BuildExportPage();
+        var exportPage = BuildExportPage(out exportSecretsCard, out exportPasswordPanel);
         savedWordsText = exportRows[ProfileBackupParts.Words].BadgeText;
 
         // Flik 2: Återställ kopia
@@ -169,10 +288,7 @@ sealed class ProfileBackupWindow : Window
         browseButton.Focusable = false;
         AutomationProperties.SetName(browseButton, "Öppna säkerhetskopia");
 
-        exportPasswordPanel = BuildExportPasswordPanel();
-        exportPage.Children.Add(exportPasswordPanel);
-
-        var restorePage = BuildRestorePage(out restorePasswordPanel);
+        var restorePage = BuildRestorePage(out restoreSecretsCard, out restorePasswordPanel);
         restorePage.Visibility = Visibility.Collapsed;
         selectedWordsText = restoreRows[ProfileBackupParts.Words].BadgeText;
 
@@ -246,6 +362,9 @@ sealed class ProfileBackupWindow : Window
             restorePage.Visibility = isRestoreTab ? Visibility.Visible : Visibility.Collapsed;
             exportActionButton.Visibility = isRestoreTab ? Visibility.Collapsed : Visibility.Visible;
             restoreActionButton.Visibility = isRestoreTab ? Visibility.Visible : Visibility.Collapsed;
+            exportPasswordField.SetRevealed(false);
+            exportConfirmField.SetRevealed(false);
+            restorePasswordField.SetRevealed(false);
             ClearError();
             UpdatePasswordFocusState();
             RefreshFooterAndCounts();
@@ -300,11 +419,14 @@ sealed class ProfileBackupWindow : Window
 
         RefreshCurrentSummaries();
         RefreshRestoreRowsFromSelected();
+        OnExportPasswordChanged();
+        OnExportSelectionChanged();
+        OnRestoreSelectionChanged();
         RefreshFooterAndCounts();
     }
 
     public bool FocusPasswordInput() =>
-        CanType && (activePasswordField.IsKeyboardFocusWithin || (Activate() && activePasswordField.Focus()));
+        CanType && (activePasswordField.ActiveControl.IsKeyboardFocusWithin || (Activate() && activePasswordField.ActiveControl.Focus()));
 
     internal ProfileBackupParts SelectedExportParts
     {
@@ -339,10 +461,16 @@ sealed class ProfileBackupWindow : Window
     {
         exportPasswordBox.Password = password ?? "";
         exportConfirmBox.Password = confirmation ?? "";
+        if (exportPasswordField.Revealed) exportPasswordField.PlainBox.Text = password ?? "";
+        if (exportConfirmField.Revealed) exportConfirmField.PlainBox.Text = confirmation ?? "";
+        OnExportPasswordChanged();
     }
 
-    internal void SetRestorePassword(string password) =>
+    internal void SetRestorePassword(string password)
+    {
         restorePasswordBox.Password = password ?? "";
+        if (restorePasswordField.Revealed) restorePasswordField.PlainBox.Text = password ?? "";
+    }
 
     internal void SwitchToTab(int index) => tabs.SelectedIndex = index;
 
@@ -402,8 +530,9 @@ sealed class ProfileBackupWindow : Window
             exportProfile(path, parts, secret);
             if (passwordOverride == null)
             {
-                exportPasswordBox.Clear();
-                exportConfirmBox.Clear();
+                exportPasswordField.Clear();
+                exportConfirmField.Clear();
+                OnExportPasswordChanged();
             }
             ShowSuccess("Säkerhetskopian har sparats.");
             return true;
@@ -474,7 +603,7 @@ sealed class ProfileBackupWindow : Window
             if (currentSecret.Length == 0)
             {
                 ShowFailure("Ange kopians lösenord för att läsa in lösenord, e-post och telefonnummer.");
-                SetActivePasswordField(restorePasswordBox);
+                SetActivePasswordField(restorePasswordField);
                 FocusPasswordInput();
                 return false;
             }
@@ -511,14 +640,14 @@ sealed class ProfileBackupWindow : Window
 
         if (succeeded)
         {
-            restorePasswordBox.Clear();
+            restorePasswordField.Clear();
             RefreshCurrentSummaries();
             ShowSuccess(string.IsNullOrWhiteSpace(summaryMessage) ? "Valda delar har återställts." : summaryMessage);
         }
         return succeeded;
     }
 
-    StackPanel BuildExportPage()
+    StackPanel BuildExportPage(out Border secretsCard, out Border passwordPanel)
     {
         var header = new DockPanel { Margin = new Thickness(2, 0, 0, 8) };
         var pill = CreatePill(exportCountPillText, new Thickness(8, 0, 0, 0));
@@ -530,20 +659,28 @@ sealed class ProfileBackupWindow : Window
             FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
         });
 
+        secretsCard = null;
+        passwordPanel = BuildExportPasswordPanel();
         var stack = new StackPanel { Children = { header } };
         foreach (var (part, title, glyph) in CategoryDefinitions)
         {
             bool defaultChecked = ProfileBackupParts.DefaultExport.HasFlag(part);
-            var row = CreateCategoryRow(part, title, glyph, defaultChecked);
+            bool isSecrets = part == ProfileBackupParts.SavedTexts;
+            var row = CreateCategoryRow(part, title, glyph, defaultChecked, frameless: isSecrets);
             row.Check.Checked += (_, _) => OnExportSelectionChanged();
             row.Check.Unchecked += (_, _) => OnExportSelectionChanged();
             exportRows.Add(part, row);
-            stack.Children.Add(row.Check);
+            if (isSecrets)
+            {
+                secretsCard = WrapExpandableSecretsCard(row.Check, passwordPanel, defaultChecked);
+                stack.Children.Add(secretsCard);
+            }
+            else stack.Children.Add(row.Check);
         }
         return stack;
     }
 
-    StackPanel BuildRestorePage(out Border passwordPanel)
+    StackPanel BuildRestorePage(out Border secretsCard, out Border passwordPanel)
     {
         openIconTile.Margin = new Thickness(0, 0, 12, 0);
         DockPanel.SetDock(openIconTile, Dock.Left);
@@ -574,85 +711,119 @@ sealed class ProfileBackupWindow : Window
             FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
         });
 
+        secretsCard = null;
+        passwordPanel = BuildRestorePasswordPanel();
         var stack = new StackPanel { Children = { fileCard, header } };
         foreach (var (part, title, glyph) in CategoryDefinitions)
         {
-            var row = CreateCategoryRow(part, title, glyph, defaultChecked: false);
+            bool isSecrets = part == ProfileBackupParts.SavedTexts;
+            var row = CreateCategoryRow(part, title, glyph, defaultChecked: false, frameless: isSecrets);
             row.Check.Checked += (_, _) => OnRestoreSelectionChanged();
             row.Check.Unchecked += (_, _) => OnRestoreSelectionChanged();
             restoreRows.Add(part, row);
-            stack.Children.Add(row.Check);
+            if (isSecrets)
+            {
+                secretsCard = WrapExpandableSecretsCard(row.Check, passwordPanel, expanded: false);
+                stack.Children.Add(secretsCard);
+            }
+            else stack.Children.Add(row.Check);
         }
-
-        passwordPanel = BuildRestorePasswordPanel();
-        stack.Children.Add(passwordPanel);
         return stack;
+    }
+
+    static Border WrapExpandableSecretsCard(CheckBox headerCheck, Border passwordDrawer, bool expanded)
+    {
+        headerCheck.Margin = new Thickness(0);
+        var card = new Border
+        {
+            Background = SoftKeyPopupDesign.CardSurface,
+            BorderBrush = expanded ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(SoftKeyPopupDesign.CardCornerRadius),
+            Margin = new Thickness(0, 0, 0, 7),
+            ClipToBounds = true,
+            SnapsToDevicePixels = true,
+            Child = new StackPanel { Children = { headerCheck, passwordDrawer } }
+        };
+        headerCheck.MouseEnter += (_, _) =>
+        {
+            if (headerCheck.IsEnabled)
+                SoftKeyHoverTransition.Apply(card, Border.BorderBrushProperty, SoftKeyPopupDesign.CardHoverBorder);
+        };
+        headerCheck.MouseLeave += (_, _) =>
+        {
+            Brush target = headerCheck.IsEnabled && headerCheck.IsChecked == true
+                ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder;
+            SoftKeyHoverTransition.Apply(card, Border.BorderBrushProperty, target);
+        };
+        return card;
     }
 
     Border BuildExportPasswordPanel()
     {
-        AutomationProperties.SetName(exportPasswordBox, "Lösenord för kopian");
-        AutomationProperties.SetName(exportConfirmBox, "Upprepa lösenord");
-        var grid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var chips = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 0, 7),
+            Children =
+            {
+                exportLengthChip.Card,
+                new FrameworkElement { Width = 8 },
+                exportMatchChip.Card
+            }
+        };
 
-        var left = new StackPanel
+        var content = new StackPanel();
+        content.Children.Add(BuildLabeledPasswordRow("Lösenord för kopian", exportPasswordField, marginBottom: 10));
+        content.Children.Add(BuildLabeledPasswordRow("Bekräfta lösenord", exportConfirmField, marginBottom: 10));
+        content.Children.Add(chips);
+        content.Children.Add(new TextBlock
         {
-            Children =
-            {
-                new TextBlock { Text = $"Lösenord (minst {EncryptedSavedTextsPayload.MinPasswordLength} tecken)", FontSize = 11.5, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 3) },
-                exportPasswordBox
-            }
-        };
-        var right = new StackPanel
-        {
-            Children =
-            {
-                new TextBlock { Text = "Upprepa lösenord", FontSize = 11.5, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 3) },
-                exportConfirmBox
-            }
-        };
-        Grid.SetColumn(left, 0);
-        Grid.SetColumn(right, 2);
-        grid.Children.Add(left);
-        grid.Children.Add(right);
+            Text = "Krävs när du återställer uppgifterna på denna eller en ny dator.",
+            FontSize = 11,
+            Foreground = MutedTextBrush,
+            TextWrapping = TextWrapping.Wrap
+        });
 
         return new Border
         {
             Background = SubPanelSurfaceBrush,
-            BorderBrush = SoftKeyPopupDesign.ActionBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(11, 8, 11, 10),
-            Margin = new Thickness(0, 2, 0, 0),
+            BorderBrush = SoftDividerBrush,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            CornerRadius = new CornerRadius(0, 0, 9, 9),
+            Padding = new Thickness(14, 12, 14, 12),
             Visibility = Visibility.Collapsed,
-            Child = grid
+            Child = content
         };
     }
 
     Border BuildRestorePasswordPanel()
     {
-        AutomationProperties.SetName(restorePasswordBox, "Kopians lösenord");
         return new Border
         {
             Background = SubPanelSurfaceBrush,
-            BorderBrush = SoftKeyPopupDesign.ActionBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(11, 8, 11, 10),
-            Margin = new Thickness(0, 2, 0, 0),
+            BorderBrush = SoftDividerBrush,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            CornerRadius = new CornerRadius(0, 0, 9, 9),
+            Padding = new Thickness(14, 11, 14, 12),
             Visibility = Visibility.Collapsed,
-            Child = new StackPanel
-            {
-                Children =
-                {
-                    new TextBlock { Text = "Ange kopians lösenord för att låsa upp uppgifterna", FontSize = 11.5, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 4) },
-                    restorePasswordBox
-                }
-            }
+            Child = BuildLabeledPasswordRow("Kopians lösenord", restorePasswordField, marginBottom: 0)
         };
+    }
+
+    static UIElement BuildLabeledPasswordRow(string label, PasswordFieldShell field, double marginBottom)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, marginBottom) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.PrimaryText,
+            Margin = new Thickness(1, 0, 0, 5)
+        });
+        panel.Children.Add(field.Shell);
+        return panel;
     }
 
     void RefreshCurrentSummaries()
@@ -737,28 +908,62 @@ sealed class ProfileBackupWindow : Window
             }
         }
         UpdatePasswordFocusState();
+        OnRestoreSelectionChanged();
     }
 
     void OnExportSelectionChanged()
     {
+        bool expanded = exportRows[ProfileBackupParts.SavedTexts].Check.IsChecked == true;
         if (exportPasswordPanel != null)
-            exportPasswordPanel.Visibility = exportRows[ProfileBackupParts.SavedTexts].Check.IsChecked == true
-                ? Visibility.Visible : Visibility.Collapsed;
+            exportPasswordPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        if (exportSecretsCard != null)
+            exportSecretsCard.BorderBrush = expanded ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder;
         UpdatePasswordFocusState();
         RefreshFooterAndCounts();
     }
 
     void OnRestoreSelectionChanged()
     {
+        bool showUnlock = selected?.EncryptedSavedTexts != null
+            && restoreRows[ProfileBackupParts.SavedTexts].Check.IsEnabled
+            && restoreRows[ProfileBackupParts.SavedTexts].Check.IsChecked == true;
         if (restorePasswordPanel != null)
-        {
-            bool showUnlock = selected?.EncryptedSavedTexts != null
-                && restoreRows[ProfileBackupParts.SavedTexts].Check.IsEnabled
-                && restoreRows[ProfileBackupParts.SavedTexts].Check.IsChecked == true;
             restorePasswordPanel.Visibility = showUnlock ? Visibility.Visible : Visibility.Collapsed;
+        if (restoreSecretsCard != null)
+        {
+            bool highlighted = restoreRows[ProfileBackupParts.SavedTexts].Check.IsEnabled
+                && restoreRows[ProfileBackupParts.SavedTexts].Check.IsChecked == true;
+            restoreSecretsCard.BorderBrush = highlighted ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder;
         }
         UpdatePasswordFocusState();
         RefreshFooterAndCounts();
+    }
+
+    void OnExportPasswordChanged()
+    {
+        if (exportLengthChip == null || exportMatchChip == null) return;
+        using var first = exportPasswordBox.SecurePassword;
+        using var second = exportConfirmBox.SecurePassword;
+        bool longEnough = first.Length >= EncryptedSavedTextsPayload.MinPasswordLength;
+        ApplyChipState(exportLengthChip, longEnough ? ValidChipBg : IdleChipBg,
+            longEnough ? ValidChipBorder : IdleChipBorder,
+            longEnough ? ValidChipText : IdleChipText,
+            longEnough ? SmallCheckGlyph : SmallDotGlyph,
+            $"Minst {EncryptedSavedTextsPayload.MinPasswordLength} tecken");
+
+        if (second.Length == 0)
+        {
+            ApplyChipState(exportMatchChip, IdleChipBg, IdleChipBorder, IdleChipText, SmallDotGlyph, "Lösenorden matchar");
+        }
+        else if (SecurePasswordsEqual(first, second))
+        {
+            ApplyChipState(exportMatchChip, ValidChipBg, ValidChipBorder, ValidChipText, SmallCheckGlyph, "Lösenorden matchar");
+        }
+        else
+        {
+            ApplyChipState(exportMatchChip, SoftKeyPopupDesign.ErrorSurface, SoftKeyPopupDesign.ErrorBorder,
+                SoftKeyPopupDesign.ErrorText, SmallCrossGlyph, "Lösenorden matchar inte");
+        }
     }
 
     void RefreshFooterAndCounts()
@@ -792,7 +997,7 @@ sealed class ProfileBackupWindow : Window
         if (first.Length < EncryptedSavedTextsPayload.MinPasswordLength)
         {
             message = $"Ange ett lösenord med minst {EncryptedSavedTextsPayload.MinPasswordLength} tecken för att kryptera sparade uppgifter.";
-            SetActivePasswordField(exportPasswordBox);
+            SetActivePasswordField(exportPasswordField);
             FocusPasswordInput();
             return false;
         }
@@ -800,7 +1005,7 @@ sealed class ProfileBackupWindow : Window
         if (!SecurePasswordsEqual(first, second))
         {
             message = "Lösenorden stämmer inte överens.";
-            SetActivePasswordField(exportConfirmBox);
+            SetActivePasswordField(exportConfirmField);
             FocusPasswordInput();
             return false;
         }
@@ -809,9 +1014,10 @@ sealed class ProfileBackupWindow : Window
 
     void ClearPasswords()
     {
-        exportPasswordBox.Clear();
-        exportConfirmBox.Clear();
-        restorePasswordBox.Clear();
+        exportPasswordField.Clear();
+        exportConfirmField.Clear();
+        restorePasswordField.Clear();
+        OnExportPasswordChanged();
     }
 
     static SecureString ToSecureString(string text)
@@ -846,27 +1052,36 @@ sealed class ProfileBackupWindow : Window
         }
     }
 
-    void SetActivePasswordField(PasswordBox field)
+    void SetActivePasswordField(PasswordFieldShell field)
     {
         activePasswordField = field;
+        RefreshPasswordFieldVisuals();
         InputAvailabilityChanged?.Invoke();
+    }
+
+    void RefreshPasswordFieldVisuals()
+    {
+        exportPasswordField?.SetFocusedVisual(activePasswordField == exportPasswordField);
+        exportConfirmField?.SetFocusedVisual(activePasswordField == exportConfirmField);
+        restorePasswordField?.SetFocusedVisual(activePasswordField == restorePasswordField);
     }
 
     void UpdatePasswordFocusState()
     {
         if (tabs.SelectedIndex == 0 && exportPasswordPanel?.Visibility == Visibility.Visible)
         {
-            if (activePasswordField != exportPasswordBox && activePasswordField != exportConfirmBox)
-                activePasswordField = exportPasswordBox;
+            if (activePasswordField != exportPasswordField && activePasswordField != exportConfirmField)
+                activePasswordField = exportPasswordField;
         }
         else if (tabs.SelectedIndex == 1 && restorePasswordPanel?.Visibility == Visibility.Visible)
         {
-            activePasswordField = restorePasswordBox;
+            activePasswordField = restorePasswordField;
         }
         else
         {
             activePasswordField = null;
         }
+        RefreshPasswordFieldVisuals();
         InputAvailabilityChanged?.Invoke();
     }
 
@@ -875,6 +1090,9 @@ sealed class ProfileBackupWindow : Window
         busy = value;
         tabs.IsEnabled = browseButton.IsEnabled = closeButton.IsEnabled = !value;
         closeButton.Opacity = value ? 0.55 : 1.0;
+        exportRevealButton.IsEnabled = restoreRevealButton.IsEnabled = !value;
+        exportPasswordBox.IsEnabled = exportConfirmBox.IsEnabled = restorePasswordBox.IsEnabled = !value;
+        exportPasswordField.PlainBox.IsEnabled = exportConfirmField.PlainBox.IsEnabled = restorePasswordField.PlainBox.IsEnabled = !value;
         foreach (var row in exportRows.Values) row.Check.IsEnabled = !value;
         var available = selected?.AvailableParts ?? ProfileBackupParts.None;
         foreach (var (part, row) in restoreRows)
@@ -906,7 +1124,7 @@ sealed class ProfileBackupWindow : Window
         status.Text = message;
     }
 
-    static CategoryRow CreateCategoryRow(ProfileBackupParts part, string title, string glyphOutline, bool defaultChecked)
+    static CategoryRow CreateCategoryRow(ProfileBackupParts part, string title, string glyphOutline, bool defaultChecked, bool frameless = false)
     {
         var badgeText = new TextBlock
         {
@@ -938,7 +1156,7 @@ sealed class ProfileBackupWindow : Window
         var check = new CheckBox
         {
             IsChecked = defaultChecked,
-            Template = SquareCardCheckTemplate,
+            Template = frameless ? ExpandedCardHeaderTemplate : SquareCardCheckTemplate,
             Padding = new Thickness(11, 8.5, 12, 8.5),
             Margin = new Thickness(0, 0, 0, 7),
             Focusable = false,
@@ -964,7 +1182,241 @@ sealed class ProfileBackupWindow : Window
         };
     }
 
-    static ControlTemplate CreateSquareCardCheckTemplate()
+    PasswordFieldShell CreatePasswordField(string accessibleName, string placeholderText, string leftGlyphData,
+        bool withRevealToggle, Action onChanged)
+    {
+        var secret = new PasswordBox
+        {
+            MaxLength = 256,
+            FontSize = 13,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            Foreground = SoftKeyPopupDesign.PrimaryText,
+            CaretBrush = SoftKeyPopupDesign.PrimaryText,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(0, 0, 4, 0)
+        };
+        var plain = new TextBox
+        {
+            MaxLength = 256,
+            FontSize = 13,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            Foreground = SoftKeyPopupDesign.PrimaryText,
+            CaretBrush = SoftKeyPopupDesign.PrimaryText,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(0, 0, 4, 0),
+            Visibility = Visibility.Collapsed
+        };
+        AutomationProperties.SetName(secret, accessibleName);
+        AutomationProperties.SetName(plain, accessibleName);
+
+        var placeholder = new TextBlock
+        {
+            Text = placeholderText,
+            FontSize = 12,
+            Foreground = PlaceholderTextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        var leftIcon = CreateGlyph(leftGlyphData, 16, InactiveGlyphBrush, 1.55);
+        leftIcon.Margin = new Thickness(12, 0, 9, 0);
+        leftIcon.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(leftIcon, Dock.Left);
+
+        Button revealButton = null;
+        System.Windows.Shapes.Path revealIcon = null;
+        TextBlock revealLabel = null;
+        var inner = new DockPanel();
+        inner.Children.Add(leftIcon);
+
+        if (withRevealToggle)
+        {
+            revealIcon = CreateGlyph(EyeGlyph, 14, SoftKeyPopupDesign.SecondaryText, 1.45);
+            revealLabel = new TextBlock
+            {
+                Text = "Visa",
+                FontSize = 11,
+                FontWeight = FontWeights.Medium,
+                Foreground = SoftKeyPopupDesign.SecondaryText,
+                Margin = new Thickness(5, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            revealButton = new Button
+            {
+                Background = SubPanelSurfaceBrush,
+                BorderBrush = SoftKeyPopupDesign.CardBorder,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(9, 4, 9, 4),
+                Margin = new Thickness(8, 5, 6, 5),
+                Focusable = false,
+                ToolTip = "Visa lösenord",
+                Template = InlineToggleTemplate,
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Children = { revealIcon, revealLabel }
+                }
+            };
+            AutomationProperties.SetName(revealButton, "Visa lösenord");
+            revealButton.MouseEnter += (_, _) =>
+            {
+                if (!revealButton.IsEnabled) return;
+                SoftKeyHoverTransition.Apply(revealButton, Control.BackgroundProperty, SoftKeyPopupDesign.ActionSurface);
+                SoftKeyHoverTransition.Apply(revealButton, Control.BorderBrushProperty, SoftKeyPopupDesign.ActionBorder);
+            };
+            revealButton.MouseLeave += (_, _) =>
+            {
+                SoftKeyHoverTransition.Apply(revealButton, Control.BackgroundProperty, SubPanelSurfaceBrush);
+                SoftKeyHoverTransition.Apply(revealButton, Control.BorderBrushProperty, SoftKeyPopupDesign.CardBorder);
+            };
+            DockPanel.SetDock(revealButton, Dock.Right);
+            inner.Children.Add(revealButton);
+        }
+
+        var inputHost = new Grid { Margin = new Thickness(0, 0, withRevealToggle ? 0 : 10, 0) };
+        inputHost.Children.Add(placeholder);
+        inputHost.Children.Add(secret);
+        inputHost.Children.Add(plain);
+        inner.Children.Add(inputHost);
+
+        var shell = new Border
+        {
+            Height = 38,
+            Background = SoftKeyPopupDesign.CardSurface,
+            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            SnapsToDevicePixels = true,
+            Child = inner
+        };
+
+        var field = new PasswordFieldShell
+        {
+            Shell = shell,
+            SecretBox = secret,
+            PlainBox = plain,
+            Placeholder = placeholder,
+            LeftIcon = leftIcon,
+            RevealButton = revealButton,
+            RevealIcon = revealIcon,
+            RevealLabel = revealLabel
+        };
+
+        void FocusSelf()
+        {
+            SetActivePasswordField(field);
+            field.ActiveControl.Focus();
+        }
+        shell.MouseLeftButtonDown += (_, e) =>
+        {
+            if (revealButton != null && (e.OriginalSource == revealButton
+                || (e.OriginalSource is DependencyObject dep && IsDescendantOf(dep, revealButton))))
+                return;
+            FocusSelf();
+        };
+        secret.GotKeyboardFocus += (_, _) => SetActivePasswordField(field);
+        plain.GotKeyboardFocus += (_, _) => SetActivePasswordField(field);
+        secret.PreviewMouseLeftButtonDown += (_, _) => SetActivePasswordField(field);
+        plain.PreviewMouseLeftButtonDown += (_, _) => SetActivePasswordField(field);
+
+        secret.PasswordChanged += (_, _) =>
+        {
+            if (field.Syncing) return;
+            field.Syncing = true;
+            try
+            {
+                if (field.Revealed && plain.Text != secret.Password) plain.Text = secret.Password;
+                placeholder.Visibility = secret.SecurePassword.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally { field.Syncing = false; }
+            onChanged?.Invoke();
+        };
+        plain.TextChanged += (_, _) =>
+        {
+            if (field.Syncing) return;
+            field.Syncing = true;
+            try
+            {
+                if (secret.Password != plain.Text) secret.Password = plain.Text;
+                placeholder.Visibility = plain.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally { field.Syncing = false; }
+            onChanged?.Invoke();
+        };
+
+        return field;
+    }
+
+    static bool IsDescendantOf(DependencyObject node, DependencyObject ancestor)
+    {
+        for (var current = node; current != null; current = VisualTreeHelper.GetParent(current))
+            if (current == ancestor) return true;
+        return false;
+    }
+
+    static StatusChip CreateStatusChip(string text)
+    {
+        var icon = CreateGlyph(SmallDotGlyph, 12, IdleChipText, 1.8);
+        var label = new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = IdleChipText,
+            Margin = new Thickness(5, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var card = new Border
+        {
+            Background = IdleChipBg,
+            BorderBrush = IdleChipBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8, 3, 9, 3),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { icon, label }
+            }
+        };
+        return new StatusChip { Card = card, Icon = icon, Label = label };
+    }
+
+    static void ApplyChipState(StatusChip chip, Brush bg, Brush border, Brush fg, string glyphData, string text)
+    {
+        chip.Card.Background = bg;
+        chip.Card.BorderBrush = border;
+        chip.Icon.Data = Geometry.Parse(glyphData);
+        chip.Icon.Stroke = fg;
+        chip.Label.Foreground = fg;
+        chip.Label.Text = text;
+    }
+
+    static ControlTemplate CreateInlineToggleTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button));
+        Binding TemplateBinding(string path) => new(path)
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        };
+        var root = new FrameworkElementFactory(typeof(Border));
+        root.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        root.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+        root.SetBinding(Border.BackgroundProperty, TemplateBinding("Background"));
+        root.SetBinding(Border.BorderBrushProperty, TemplateBinding("BorderBrush"));
+        root.SetBinding(Border.BorderThicknessProperty, TemplateBinding("BorderThickness"));
+        root.SetBinding(Border.PaddingProperty, TemplateBinding("Padding"));
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetBinding(ContentPresenter.ContentProperty, TemplateBinding("Content"));
+        root.AppendChild(content);
+        template.VisualTree = root;
+        return template;
+    }
+
+    static ControlTemplate CreateSquareCardCheckTemplate(bool frameless)
     {
         var template = new ControlTemplate(typeof(CheckBox));
         Binding TemplateBinding(string path) => new(path)
@@ -974,9 +1426,9 @@ sealed class ProfileBackupWindow : Window
 
         var root = new FrameworkElementFactory(typeof(Border), "CardRoot");
         root.SetValue(SoftKeyHoverTransition.BackgroundProperty, SoftKeyPopupDesign.CardSurface);
-        root.SetValue(SoftKeyHoverTransition.BorderBrushProperty, SoftKeyPopupDesign.CardBorder);
-        root.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        root.SetValue(Border.CornerRadiusProperty, new CornerRadius(SoftKeyPopupDesign.CardCornerRadius));
+        root.SetValue(SoftKeyHoverTransition.BorderBrushProperty, frameless ? Brushes.Transparent : SoftKeyPopupDesign.CardBorder);
+        root.SetValue(Border.BorderThicknessProperty, new Thickness(frameless ? 0 : 1));
+        root.SetValue(Border.CornerRadiusProperty, new CornerRadius(frameless ? SoftKeyPopupDesign.CardCornerRadius - 1 : SoftKeyPopupDesign.CardCornerRadius));
         root.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
         root.SetBinding(Border.PaddingProperty, TemplateBinding("Padding"));
 

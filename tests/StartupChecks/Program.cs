@@ -4849,9 +4849,49 @@ static class StartupChecks
 
             backup.SetExportChecked(ProfileBackupParts.SavedTexts, true);
             Pump();
-            Check(backup.CanType, "checking encrypted saved texts enables password typing in the backup dialog");
+            var exportPanel = Field<Border>(backup, "exportPasswordPanel");
+            var exportCard = Field<Border>(backup, "exportSecretsCard");
+            Check(backup.CanType && exportPanel.IsVisible && exportCard.BorderBrush == SoftKeyPopupDesign.ActionBorder,
+                "checking encrypted saved texts expands the unified card and enables password typing");
+
+            var exportTexts = Descendants<TextBlock>(exportPanel).ToList();
+            TextBlock ChipLabel(string chipField) =>
+                (TextBlock)Field<object>(backup, chipField).GetType().GetField("Label").GetValue(Field<object>(backup, chipField));
+            var lengthChipLabel = ChipLabel("exportLengthChip");
+            var matchChipLabel = ChipLabel("exportMatchChip");
+            backup.SetExportPasswords("kort", "");
+            Check(((SolidColorBrush)lengthChipLabel.Foreground).Color != Color.FromRgb(0x27, 0x5A, 0x3F)
+                && matchChipLabel.Text == "Lösenorden matchar",
+                "short passwords keep the minimum-length chip in its idle state");
+            backup.SetExportPasswords("kopia-2026", "fel-2026");
+            Check(((SolidColorBrush)lengthChipLabel.Foreground).Color == Color.FromRgb(0x27, 0x5A, 0x3F)
+                && matchChipLabel.Text == "Lösenorden matchar inte"
+                && matchChipLabel.Foreground == SoftKeyPopupDesign.ErrorText,
+                "mismatching confirmation marks the match chip as mismatched");
+
             seededSecrets.Save(Guid.NewGuid(), "Bankinloggning", SavedTextKind.Password, Encoding.Unicode.GetBytes("hemlig-kod-99"));
             backup.SetExportPasswords("kopia-2026", "kopia-2026");
+            Check(((SolidColorBrush)lengthChipLabel.Foreground).Color == Color.FromRgb(0x27, 0x5A, 0x3F)
+                && ((SolidColorBrush)matchChipLabel.Foreground).Color == Color.FromRgb(0x27, 0x5A, 0x3F)
+                && matchChipLabel.Text == "Lösenorden matchar",
+                "matching valid passwords mark both live validation chips as satisfied");
+            if (output != null)
+            {
+                Pump();
+                Render(backup, Path.Combine(output, "profile-backup-password-expanded.png"));
+            }
+
+            var exportReveal = Field<Button>(backup, "exportRevealButton");
+            var exportPlainBoxes = Descendants<TextBox>(exportPanel).ToList();
+            exportReveal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(exportPlainBoxes.Count == 2 && exportPlainBoxes.All(box => box.IsVisible && box.Text == "kopia-2026")
+                && backup.CanType && AutomationProperties.GetName(exportReveal) == "Dölj lösenord",
+                "clicking Visa reveals both export password fields while keeping keyboard typing enabled");
+            exportReveal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(exportPlainBoxes.All(box => !box.IsVisible) && AutomationProperties.GetName(exportReveal) == "Visa lösenord",
+                "clicking Dölj hides both export password fields again");
             string guardedExportPath = Path.Combine(profile.FullName, "guarded" + ProfileBackup.Extension);
             Check(!backup.ExportToPath(guardedExportPath) && !File.Exists(guardedExportPath),
                 "direct export of saved passwords without Windows Hello authorization is rejected");
@@ -4922,8 +4962,11 @@ static class StartupChecks
             Check(Field<Border>(backup, "errorCard").Visibility == Visibility.Collapsed
                 && Field<TextBlock>(backup, "selectedFileText").Text == Path.GetFileName(fullExportPath)
                 && Field<TextBlock>(backup, "selectedWordsText").Text == "3 ord"
+                && Field<Border>(backup, "restorePasswordPanel").IsVisible
+                && Field<Border>(backup, "restoreSecretsCard").BorderBrush == SoftKeyPopupDesign.ActionBorder
                 && backup.SelectedRestoreParts == ProfileBackupParts.All,
-                "loading a full backup selects all 5 available parts in Återställ kopia");
+                "loading a full backup selects all 5 available parts and expands the unified unlock card in Återställ kopia");
+            if (output != null) Render(backup, Path.Combine(output, "profile-backup-restore-expanded.png"));
 
             backup.SetRestorePassword("fel-lösenord");
             int dwellBeforeFailedRestore = Field<Settings>(keyboard, "cfg").DwellMs;
