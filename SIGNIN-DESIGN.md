@@ -38,9 +38,9 @@ Små tangentetiketter anpassas till skärmens pixlar. Vid trånga tangenter väl
 
 ### Placering på mindre skärmar
 
-Vid start och när skärmens arbetsyta eller skalning ändras försöker inloggningsvyn placera tangentbordet runt en reserverad mittzon. Storleken utgår från den sparade tangentytan. När den fullständiga layouten inte ryms med sina minimimått används en kompakt vy. **123 · F1–F12** och **ABC** byter sida. Autoklick, Backsteg, Enter och **Visa fältet** går att nå från båda sidorna.
+Vid start och när skärmens arbetsyta eller skalning ändras försöker inloggningsvyn placera tangentbordet runt en reserverad mittzon. Storleken utgår från den sparade tangentytan. När den fullständiga layouten inte ryms med sina minimimått används en kompakt vy. **123 · F1–F12** och **ABC** byter sida. Autoklick, Backsteg, Enter och symbolen för att fälla ihop tangentbordet går att nå från båda sidorna.
 
-**Visa fältet** parkerar tangentbordet i nedre högra hörnet, med **Visa tangentbordet** och Autoklick tillgängliga. På en mycket liten arbetsyta börjar SoftKey parkerat. Användaren kan välja inloggningsfältet och därefter öppna den kompakta vyn för att skriva. Mittzonen är en uppskattning av utrymmet Windows behöver. Kontroller på den riktiga Windows-inloggningen behövs för respektive skärmläge och inloggningsmetod.
+Symbolen uppe till höger fäller ihop tangentbordet till en remsa i nedre högra hörnet. Den blå **Visa**-knappen öppnar tangentbordet och den separata Autoklick-ikonen visar en blå prick när Autoklick är på. På en mycket liten arbetsyta börjar SoftKey hopfällt. Användaren kan välja inloggningsfältet och därefter öppna den kompakta vyn för att skriva. Mittzonen är en uppskattning av utrymmet Windows behöver. Kontroller på den riktiga Windows-inloggningen behövs för respektive skärmläge och inloggningsmetod.
 
 ### Autoklick vid Windows-inloggning
 

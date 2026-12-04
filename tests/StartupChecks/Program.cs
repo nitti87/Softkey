@@ -199,6 +199,13 @@ static class StartupChecks
             keyboard.ArrangeAdaptiveSignIn(workArea: large);
             Check(!Field<bool>(keyboard, "signInCompact") && LeavesMiddleClear(large),
                 "the full sign-in keyboard fits outside the reserved area on a large display");
+            var header = Field<Grid>(keyboard, "signInHeader");
+            var dock = Field<Border>(keyboard, "dragKeyDockHost");
+            var fold = Field<Button>(keyboard, "signInHide");
+            Check(dock.Parent == header && fold.IsVisible && fold.ActualWidth >= 48
+                && fold.Content is System.Windows.Shapes.Path && !fold.Focusable
+                && AutomationProperties.GetName(fold) == "Fäll ihop tangentbordet",
+                "the full header pairs the Autoclick dock with a reachable, named fold symbol");
             var small = Area(854, 480);
             keyboard.ArrangeAdaptiveSignIn(workArea: small);
             Check(Field<bool>(keyboard, "signInCompact") && !Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(small),
@@ -206,8 +213,8 @@ static class StartupChecks
             var rows = Field<Grid[]>(keyboard, "signInKeyRows");
             var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
             var reachable = keys.Where(pair => pair.Value.IsVisible).Select(pair => pair.Key).ToHashSet();
-            var dock = Field<Border>(keyboard, "dragKeyDockHost");
-            Check(rows[2].IsVisible && !rows[1].IsVisible && dock.Parent == Field<Grid>(keyboard, "signInHeader"),
+            Check(rows[2].IsVisible && !rows[1].IsVisible && dock.Parent == header
+                && fold.IsVisible && fold.TranslatePoint(default, header).X >= dock.ActualWidth,
                 "the compact letter view keeps the Autoclick control in the same row as the page switch");
             Click("signInBackspace"); Click("signInEnter"); Click("signInPage");
             Check(rows[1].IsVisible && !rows[2].IsVisible && typed.SequenceEqual(new[] { "BkSp", "Enter" }),
@@ -222,14 +229,35 @@ static class StartupChecks
 
             var tiny = Area(512, 300);
             keyboard.ArrangeAdaptiveSignIn(workArea: tiny);
+            var show = Field<Button>(keyboard, "signInShow");
+            var autoClick = Field<Button>(keyboard, "signInParkedAutoclick");
             Check(Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(tiny)
-                && Field<Button>(keyboard, "signInShow").IsVisible, "a smaller screen starts with a reachable parked keyboard");
+                && show.IsVisible && show.ActualWidth >= 48 && autoClick.ActualWidth >= 48
+                && autoClick.TranslatePoint(default, show).X >= show.ActualWidth
+                && show.Content is StackPanel showContent && showContent.Children.OfType<TextBlock>().Single().Text == "Visa"
+                && AutomationProperties.GetName(show) == "Visa tangentbordet" && !show.Focusable,
+                "a smaller screen starts with separate, reachable reopen and Autoclick controls");
+            void CheckParkedAutoclick(bool active)
+            {
+                var icon = active ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused;
+                Check(autoClick.Content is Viewbox { Child: Image artwork } && artwork.Source == DragKeySymbols.Image(icon)
+                    && (autoClick.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty) == SoftKeyKeyDesign.SlateAccent) == active
+                    && AutomationProperties.GetItemStatus(autoClick) == (active ? "På" : "Av"),
+                    "the parked Autoclick icon, dot, and accessible status reflect the current setting");
+            }
+            CheckParkedAutoclick(false);
+            Click("signInParkedAutoclick");
+            CheckParkedAutoclick(true);
+            Click("signInParkedAutoclick");
+            CheckParkedAutoclick(false);
             keyboard.ArrangeAdaptiveSignIn(reopen: true, workArea: tiny);
             Check(!Field<bool>(keyboard, "signInParked") && Field<Button>(keyboard, "signInHide").IsVisible,
                 "the parked keyboard can reopen for typing even when no non-overlapping placement fits");
             Click("signInHide");
             Check(Field<bool>(keyboard, "signInParked") && Field<Button>(keyboard, "signInParkedAutoclick").IsVisible,
                 "the field can be uncovered again with Autoclick still available");
+            Click("signInShow");
+            Check(!Field<bool>(keyboard, "signInParked") && fold.IsVisible, "the Visa button reopens the keyboard");
         }
         finally { keyboard.CloseForDesktopTransition(); }
     }

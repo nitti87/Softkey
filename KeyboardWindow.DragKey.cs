@@ -154,11 +154,7 @@ partial class KeyboardWindow
             mouseActions.IsDragging, !mainWindowActionsLocked, draggedWindow?.Title, windowResizeEdges != WindowResizeEdges.None,
             keyboardHidden || WindowState == WindowState.Minimized, KeyboardHeaderHidden);
         dragKeyDockPreview?.SetHeaderHidden(KeyboardHeaderHidden);
-        if (signInParkedAutoclick != null)
-        {
-            signInParkedAutoclick.Content = cfg.AutoClick ? "Autoklick på" : "Autoklick av";
-            System.Windows.Automation.AutomationProperties.SetItemStatus(signInParkedAutoclick, cfg.AutoClick ? "På" : "Av");
-        }
+        RefreshParkedSignInAutoclick();
         if (dragKeyStatus != null)
         {
             string status = dragKeyWin?.StatusText;

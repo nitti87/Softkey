@@ -80,9 +80,9 @@ partial class KeyboardWindow
     void PlaceDragKeyHost(FrameworkElement host, DragKeyPlacement placement, double position)
     {
         bool top = placement == DragKeyPlacement.Top;
-        if (secureMode && signInCompact && top && host == dragKeyDockHost)
+        if (adaptiveSignIn && top && host == dragKeyDockHost)
         {
-            PlaceCompactSignInDock(host);
+            PlaceSignInHeaderDock(host);
             return;
         }
         double offset = DragKeyDocking.Offset(placement, position, dragKeyLayout.RenderSize, ToolbarDockScale, ToolbarSize, SideDockHeight);

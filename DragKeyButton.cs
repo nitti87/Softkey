@@ -135,6 +135,15 @@ sealed class DragKeyButton : Button
         content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
         content.SetBinding(MarginProperty, new Binding(nameof(Padding)) { RelativeSource = RelativeSource.TemplatedParent });
         face.AppendChild(content);
+        var indicator = new FrameworkElementFactory(typeof(System.Windows.Shapes.Ellipse));
+        indicator.SetValue(WidthProperty, 4.5);
+        indicator.SetValue(HeightProperty, 4.5);
+        indicator.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Right);
+        indicator.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);
+        indicator.SetValue(MarginProperty, new Thickness(0, 3.5, 3.5, 0));
+        indicator.SetValue(IsHitTestVisibleProperty, false);
+        indicator.SetValue(System.Windows.Shapes.Shape.FillProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
+        face.AppendChild(indicator);
         border.AppendChild(face);
         var faceWithShadow = SoftKeyKeyDesign.Raised(border, shadowRadius: FaceCornerRadius);
         faceWithShadow.SetBinding(FrameworkElement.MarginProperty, new Binding(nameof(FaceInset))

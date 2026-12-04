@@ -212,8 +212,8 @@ partial class KeyboardWindow : Window
         {
             if (signInParked) { MinWidth = MinHeight = 0; return; }
             MinWidth = MinimumWindowWidth() + DockWidth(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale;
-            MinHeight = MinimumWindowHeight() + (signInCompact ? CompactBottomInset
-                : DockHeight(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale - RemovedCompactBottomPadding);
+            double dockHeight = adaptiveSignIn ? 0 : DockHeight(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale;
+            MinHeight = MinimumWindowHeight() + (signInCompact ? CompactBottomInset : dockHeight - RemovedCompactBottomPadding);
             return;
         }
         // Reserve room for docking and for the key faces when the gaps grow.
@@ -240,8 +240,8 @@ partial class KeyboardWindow : Window
         int gap = KeyboardLayout.ScaledGap(cfg.VerticalKeyGap, cfg.KeyFontSizePercent);
         double keyRowHeight = minKeyFontSize / 0.40 + Math.Max(0, gap - Settings.DefaultKeyGap);
         if (signInCompact)
-            return SignInCompactHeaderHeight + SignInCompactSpacing + SignInCompactStatusHeight + SignInCompactRows * keyRowHeight;
-        double headerHeight = secureMode ? (adaptiveSignIn ? SignInActionHeight : SignInMoveGripHeight)
+            return AdaptiveSignInHeaderHeight + SignInCompactSpacing + SignInCompactStatusHeight + SignInCompactRows * keyRowHeight;
+        double headerHeight = secureMode ? (adaptiveSignIn ? AdaptiveSignInHeaderHeight : SignInMoveGripHeight)
             : cfg.MenuAboveDragKey ? DesktopMenuRowHeight : 25;
         double clientHeight = headerHeight + 8 + KeyboardLayout.Rows.Length * keyRowHeight + StatusRowHeight;
         return secureMode ? clientHeight : (clientHeight + DesktopTitleBarTotalHeight + CompactBottomInset) * 1.10;

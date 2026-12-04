@@ -16,7 +16,7 @@ partial class KeyboardWindow
 
     static readonly Brush TitleBarDragGripBrush = FrozenBrush(0xC0, 0xBB, 0xB0);
     static readonly Brush TitleBarClosePressedBrush = FrozenBrush(0x72, 0x20, 0x17);
-    static readonly Geometry TitleBarKeyboardIcon = FrozenGeometry(
+    static readonly Geometry KeyboardOutlineGlyph = FrozenGeometry(
         "M 1.8,4.2 Q 1.8,3 3,3 H 13 Q 14.2,3 14.2,4.2 V 11.8 Q 14.2,13 13,13 H 3 Q 1.8,13 1.8,11.8 Z " +
         "M 4.2,6.2 H 5.4 M 7.4,6.2 H 8.6 M 10.6,6.2 H 11.8 M 5.2,10.2 H 10.8");
     static readonly Geometry MinimizeCaptionGlyph = FrozenGeometry("M 1,5.5 H 11");
@@ -74,7 +74,7 @@ partial class KeyboardWindow
                 {
                     Width = 16,
                     Height = 16,
-                    Data = TitleBarKeyboardIcon,
+                    Data = KeyboardOutlineGlyph,
                     Stroke = SoftKeyKeyDesign.SlateAccent,
                     StrokeThickness = 1.5,
                     StrokeStartLineCap = PenLineCap.Round,
