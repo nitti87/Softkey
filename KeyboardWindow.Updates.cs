@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -30,6 +31,7 @@ partial class KeyboardWindow
     bool updateOffline;
     long lastUpdateCheckTick = long.MinValue / 2;
     SoftKeyUpdateWindow updateWindow;
+    SoftKeyDriftStatusWindow driftStatusWindow;
     SoftKeyUpdates.Preview availableUpdate;
     Task<SoftKeyUpdates.Preview> pendingUpdateCheck;
     CancellationTokenSource activeUpdateCheck;
@@ -243,15 +245,43 @@ partial class KeyboardWindow
         if (updateWindow != null) { Native.KeepOnTop(new WindowInteropHelper(updateWindow).Handle); return; }
         updateWindow = new SoftKeyUpdateWindow(availableUpdate, CheckForUpdateAsync, async (preview, progress) =>
         {
-            string package = await DownloadUpdatePackageAsync(preview, progress);
-            if (desktopSessionSuspended || !DesktopContext.IsCurrentInputDesktop || !CancelMouseAction() || !ReleaseHeldModifiers() || !SaveSettings())
-                throw new InvalidOperationException("Uppdatera från det aktiva Windows-skrivbordet.");
-            progress.Report(new SoftKeyUpdates.Progress(59, "Väntar på Windows godkännande", "Bekräfta i Windows för att fortsätta installationen."));
-            var dialog = updateWindow;
-            await SoftKeyUpdates.StartInstallAsync(preview, package, dialog.Left, dialog.Top, Math.Max(280, dialog.ActualWidth - 18));
+            var attempt = new SoftKeyDriftStatus.UpdateAttempt(preview.BuildNumber, progress, SoftKeyUpdates.CanInstall && downloadUpdate == null);
+            try
+            {
+                string package = await DownloadUpdatePackageAsync(preview, attempt);
+                attempt.Report(new SoftKeyUpdates.Progress(59, "Väntar på Windows godkännande",
+                    "Bekräfta i Windows för att fortsätta installationen.", UpdateStage.Installation));
+                if (desktopSessionSuspended || !DesktopContext.IsCurrentInputDesktop || !CancelMouseAction() || !ReleaseHeldModifiers() || !SaveSettings())
+                    throw new InvalidOperationException("Uppdatera från det aktiva Windows-skrivbordet.");
+                var dialog = updateWindow;
+                await SoftKeyUpdates.StartInstallAsync(preview, package, dialog.Left, dialog.Top, Math.Max(280, dialog.ActualWidth - 18));
+            }
+            catch (Exception ex)
+            {
+                attempt.Finish(ex switch
+                {
+                    Win32Exception { NativeErrorCode: 1223 } => UpdateOutcome.Cancelled,
+                    SoftKeyUpdates.OfflineException or OperationCanceledException => UpdateOutcome.Interrupted,
+                    _ => UpdateOutcome.Failed
+                });
+                throw;
+            }
             _ = Dispatcher.BeginInvoke(new Action(CloseForDesktopTransition), DispatcherPriority.ApplicationIdle);
         }, offline: updateOffline, canInstall: downloadUpdate != null ? true : (bool?)null) { Owner = this, Topmost = cfg.AlwaysOnTop };
         updateWindow.Closed += (_, _) => updateWindow = null;
         updateWindow.Show();
+    }
+
+    void OpenDriftStatus()
+    {
+        if (secureMode || desktopSessionSuspended) return;
+        if (driftStatusWindow != null)
+        {
+            Native.KeepOnTop(new WindowInteropHelper(driftStatusWindow).Handle);
+            return;
+        }
+        driftStatusWindow = new SoftKeyDriftStatusWindow { Owner = this, Topmost = cfg.AlwaysOnTop };
+        driftStatusWindow.Closed += (_, _) => driftStatusWindow = null;
+        driftStatusWindow.Show();
     }
 }

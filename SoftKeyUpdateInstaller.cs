@@ -144,12 +144,15 @@ static class SoftKeyUpdateInstaller
             {
                 bool succeeded = false;
                 string step = "init";
+                bool restored = false;
                 try
                 {
-                    ApplyUpdateCore(main, request, Report, s => step = s);
+                    ApplyUpdateCore(main, request, Report, s => step = s, () => restored = true);
                     TryDeleteFile(Path.Combine(main, "update-install-error.json"));
                     succeeded = true;
                     exitCode = 0;
+                    SoftKeyDriftStatus.RecordInstaller(main, new(request.BuildNumber, DateTimeOffset.UtcNow,
+                        UpdateStage.Installation, UpdateOutcome.Succeeded));
                     Report(100, "Installationen är klar", "Startar om SoftKey.");
                     Thread.Sleep(600);
                 }
@@ -158,6 +161,9 @@ static class SoftKeyUpdateInstaller
                     Trace.TraceWarning("SoftKey update installation failed at {0} ({1}).", step, ex.GetType().Name);
                     WriteInstallError(main, request.BuildNumber, step, ex);
                     bool pending = SoftKeyUpdateRecovery.IsPending(main);
+                    var rollback = restored ? UpdateRollback.Restored : pending ? UpdateRollback.Pending : UpdateRollback.None;
+                    SoftKeyDriftStatus.RecordInstaller(main, new(request.BuildNumber, DateTimeOffset.UtcNow,
+                        SoftKeyDriftStatus.InstallerStage(step), UpdateOutcome.Failed, rollback));
                     Report(60, "Uppdateringen kunde inte slutföras", pending
                         ? "Tidigare version har ännu inte kunnat återställas. Starta om Windows för att försöka igen."
                         : "Startar den senast fungerande versionen av SoftKey.");
@@ -181,7 +187,8 @@ static class SoftKeyUpdateInstaller
         return exitCode;
     }
 
-    static void ApplyUpdateCore(string main, InstallRequest request, Action<double, string, string> report, Action<string> setStep)
+    static void ApplyUpdateCore(string main, InstallRequest request, Action<double, string, string> report, Action<string> setStep,
+        Action markRestored)
     {
         string programFiles = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
         string logon = Path.Combine(programFiles, "SoftKey-Logon-Test");
@@ -311,6 +318,8 @@ static class SoftKeyUpdateInstaller
                     files.Select(file => (file.Name, file.SignIn)));
                 SoftKeyUpdateRecovery.RegisterTask(runner);
                 recoveryRegistered = true;
+                SoftKeyDriftStatus.RecordInstaller(main, new(request.BuildNumber, DateTimeOffset.UtcNow,
+                    UpdateStage.Installation, UpdateOutcome.Running));
                 SoftKeyUpdateRecovery.Begin(main, journal);
 
                 for (int i = 0; i < files.Count; i++)
@@ -371,6 +380,7 @@ static class SoftKeyUpdateInstaller
                     {
                         if (brokerRestartRequested) WithLoginBroker(main, pausedBroker, StopLoginBroker);
                         SoftKeyUpdateRecovery.Restore(main, logon, journal);
+                        markRestored();
                     }
                     catch (Exception recoveryError)
                     {
@@ -412,17 +422,22 @@ static class SoftKeyUpdateInstaller
         using var installLock = AcquireInstallLock(main);
         if (SoftKeyUpdateRecovery.IsPending(main))
         {
+            long build = SoftKeyDriftStatus.ReadInstaller(main)?.BuildNumber ?? 0;
             try
             {
                 var journal = SoftKeyUpdateRecovery.Read(main);
                 string logon = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SoftKey-Logon-Test");
                 if (journal.SeparateSignIn) StartupTrust.ProtectedDirectory(logon);
                 SoftKeyUpdateRecovery.Restore(main, logon, journal);
+                SoftKeyDriftStatus.RecordInstaller(main, new(build, DateTimeOffset.UtcNow, UpdateStage.Installation,
+                    UpdateOutcome.Interrupted, UpdateRollback.Restored));
                 TryDeleteDirectory(SoftKeyUpdateRecovery.StagePath(main, journal), main);
             }
             catch (Exception ex)
             {
                 WriteInstallError(main, 0, "recover-after-reboot", ex);
+                SoftKeyDriftStatus.RecordInstaller(main, new(build, DateTimeOffset.UtcNow, UpdateStage.Installation,
+                    UpdateOutcome.Interrupted, UpdateRollback.Pending));
                 return 1;
             }
         }

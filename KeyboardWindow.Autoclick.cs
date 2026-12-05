@@ -17,6 +17,7 @@ partial class KeyboardWindow
     const uint WinEventSkipOwnProcess = 0x0002;
 
     readonly DwellTracker dwellTracker = new();
+    bool calibrationInputCaptured;
     bool inputRecoveryPending;
     bool secureDesktopInactive;
     const string InputRecoveryStatus = "SoftKey återställer inmatningen…";
@@ -159,6 +160,19 @@ partial class KeyboardWindow
             return;
         }
         double now = DwellClock;
+        if (mouseWin?.Calibration is { IsVisible: true } calibration)
+        {
+            calibrationInputCaptured = true;
+            calibration.UpdatePointer(p, now);
+            dwellTracker.Reset();
+            return;
+        }
+        if (calibrationInputCaptured)
+        {
+            calibrationInputCaptured = false;
+            dwellTracker.Suppress(p.X, p.Y);
+            return;
+        }
         bool canStartDwell = dwellTracker.ObserveMovement(p.X, p.Y, cfg.JitterPx, now);
         if (mouseWin?.UpdateDwellPreview(p, now) == true)
         {

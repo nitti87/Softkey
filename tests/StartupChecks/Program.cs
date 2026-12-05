@@ -78,6 +78,7 @@ static class StartupChecks
                 DwellClickState();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 DwellPause();
+                HeadMouseCalibration();
                 KeyIndicators();
                 DwellKeyboardLayoutChange();
                 app.Shutdown();
@@ -101,6 +102,7 @@ static class StartupChecks
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
                 UpdateUiChecks(output);
+                DriftStatus(output);
                 app.Shutdown();
                 Console.WriteLine($"All {checks} update UI checks passed.");
                 return 0;
@@ -5631,6 +5633,119 @@ static class StartupChecks
             if (ETag != null) response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(ETag);
             return Task.FromResult(response);
         }
+    }
+
+    static void HeadMouseCalibration()
+    {
+        var current = new AutoclickTimingSettings(800, 25);
+        AutoclickTimingSettings? chosen = null;
+        var dialog = new HeadMouseCalibrationWindow(current, timing => chosen = timing);
+        ShowOffscreen(dialog);
+        var next = Field<Button>(dialog, "next");
+        var target = Field<Grid>(dialog, "target");
+        var lane = Field<Grid>(dialog, "lane");
+        var now = 1000.0;
+        var previews = Path.GetFullPath("obj/HeadMouseCalibrationChecks");
+        Directory.CreateDirectory(previews);
+        try
+        {
+            Check(!next.IsEnabled, "calibration waits until the exercise is complete");
+            Render(dialog, Path.Combine(previews, "headmouse-rest.png"));
+            Rest(missFirst: true);
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pass();
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Equals(next.Content, "Prova förslaget") && !chosen.HasValue,
+                "a missed click offers a retest before editing the timing");
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Field<AutoclickTimingSettings>(dialog, "running") == current with { JitterPx = 30 },
+                "the retest changes just the movement tolerance");
+            Rest(missFirst: false);
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pass();
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Equals(next.Content, "Använd värdena") && !chosen.HasValue,
+                "a better measured result stays a suggestion until explicitly chosen");
+            Render(dialog, Path.Combine(previews, "headmouse-results.png"));
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(chosen == current with { JitterPx = 30 }, "choosing a result returns only the tested values");
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); }
+
+        void Rest(bool missFirst)
+        {
+            dialog.UpdateLayout();
+            var center = At(target, 0.5);
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                Call(dialog, "ObserveRest", center, now, true);
+                if (missFirst && attempt == 0) Call(dialog, "ObserveRest", center, now + 2500, false);
+                else Call(dialog, "ObserveRest", center, now + 801, true);
+                Call(dialog, "ObserveRest", center, now + 2600, false);
+                now += 3000;
+            }
+            Check(next.IsEnabled, "five separate rests are counted with a fresh dwell on every attempt");
+        }
+
+        void Pass()
+        {
+            dialog.UpdateLayout();
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                Call(dialog, "ObservePass", At(lane, 0.12), now, true);
+                Call(dialog, "ObservePass", At(lane, 0.45), now + 120, true);
+                Call(dialog, "ObservePass", At(lane, 0.82), now + 220, true);
+                now += 300;
+            }
+            Check(next.IsEnabled, "five completed passes unlock the results");
+        }
+
+        static Native.POINT At(FrameworkElement element, double part)
+        {
+            var point = element.PointToScreen(new Point(element.ActualWidth * part, element.ActualHeight / 2));
+            return new Native.POINT { X = (int)point.X, Y = (int)point.Y };
+        }
+    }
+
+    static void DriftStatus(string output)
+    {
+        var started = new UpdateActivity(78, DateTimeOffset.UtcNow, UpdateStage.Installation, UpdateOutcome.Running);
+        var restored = started with { TimeUtc = started.TimeUtc.AddMinutes(1), Outcome = UpdateOutcome.Failed, Rollback = UpdateRollback.Restored };
+        Check(SoftKeyDriftStatus.ResolveUpdate(77, started, restored, false) == restored,
+            "driftstatus prefers the newer installer result and preserves the verified rollback");
+        Check(SoftKeyDriftStatus.ResolveUpdate(77, started, null, true) is
+            { Outcome: UpdateOutcome.Interrupted, Rollback: UpdateRollback.Pending },
+            "driftstatus distinguishes an interrupted update with recovery pending");
+        Check(SoftKeyDriftStatus.ResolveUpdate(78, started, null, false).Outcome == UpdateOutcome.Succeeded,
+            "driftstatus recognizes a completed installation after the client exits");
+        var failedDownload = started with { TimeUtc = restored.TimeUtc.AddMinutes(1), Stage = UpdateStage.Download, Outcome = UpdateOutcome.Failed };
+        Check(SoftKeyDriftStatus.ResolveUpdate(77, failedDownload, restored, false) == failedDownload,
+            "a stale installer report does not override a newer download failure");
+        var observedLock = new SoftKeyDriftStatus.UnlockActivity("session", 500, started.TimeUtc, started.TimeUtc.AddHours(-1));
+        Check(SoftKeyDriftStatus.UnlockItem(true, observedLock).State == "Ej bekräftad"
+            && SoftKeyDriftStatus.UnlockItem(true, observedLock with { FailedTimeUtc = restored.TimeUtc }).State == "Startfel"
+            && SoftKeyDriftStatus.UnlockItem(true, observedLock with { ConfirmedTimeUtc = restored.TimeUtc }).State == "Fungerar",
+            "a new lock replaces stale success with pending, failed or newly confirmed startup");
+        var dialog = new SoftKeyDriftStatusWindow();
+        ShowOffscreen(dialog);
+        try
+        {
+            for (int i = 0; i < 50 && !Field<Button>(dialog, "reload").IsEnabled; i++) Pump(20);
+            typeof(SoftKeyDriftStatusWindow).GetField("snapshot", Fields).SetValue(dialog,
+                new SoftKeyDriftStatus.Snapshot(77, restored,
+                    new("Fungerar", "Senast bekräftad 00:48", Good: true),
+                    new("I synk", "Samma programfiler som SoftKey.", Good: true)));
+            Check(Field<Button>(dialog, "reload").IsEnabled, "driftstatus loads the Windows snapshot off the UI thread");
+            Call(dialog, "RenderStatus");
+            Render(dialog, Path.Combine(output, "driftstatus-overview.png"));
+            Descendants<Button>(dialog.Content as DependencyObject)
+                .Single(button => AutomationProperties.GetName(button).StartsWith("Uppdatering,", StringComparison.Ordinal))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Descendants<TextBlock>(dialog.Content as DependencyObject).Select(text => text.Text)
+                .Contains("Föregående version återställd."), "driftstatus details display the actual recovery result");
+            Render(dialog, Path.Combine(output, "driftstatus-details.png"));
+        }
+        finally { dialog.Close(); }
     }
 
     static void UpdateUiChecks(string output)

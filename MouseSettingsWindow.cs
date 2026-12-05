@@ -86,12 +86,15 @@ class MouseSettingsWindow : Window
     readonly Button apply = SoftKeyButtonDesign.Apply();
     readonly Button ok = SoftKeyButtonDesign.Action("OK", true);
     bool signInTimingPending;
+    HeadMouseCalibrationWindow calibration;
+    readonly Button calibrate = SoftKeyButtonDesign.Action("Kalibrera HeadMouse");
     readonly Button cancel = SoftKeyButtonDesign.Action("Avbryt");
     TextBox activeBox;   // rutan som SoftKey skriver i just nu (null = ingen)
     readonly Dictionary<TextBox, Rectangle> carets = new();   // vår egen markör för varje ruta
     internal bool IsPointerOverSignInHelp => dwellSignInHelp?.IsMouseOver == true || jitterSignInHelp?.IsMouseOver == true
         || motionFilterSignInHelp?.IsMouseOver == true;
     bool IsMotionFilterEnabled => enableMotionFilter.IsChecked == true;
+    internal HeadMouseCalibrationWindow Calibration => calibration;
 
     public MouseSettingsWindow(Settings cfg, Func<bool> save, Func<AutoclickTimingSettings, Task> shareTiming = null)
     {
@@ -156,6 +159,7 @@ class MouseSettingsWindow : Window
         apply.Click += async (_, _) => await ApplyAsync(false);
         ok.Click += async (_, _) => await ApplyAsync(true);
         cancel.Click += (_, _) => Close();
+        calibrate.Click += (_, _) => OpenCalibration();
         Closing += (_, e) => { if (isSaving && Owner?.IsVisible == true) e.Cancel = true; };
         var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, content, BuildFooter());
         Content = SoftKeyPopupDesign.Frame("Autoklick", panel, Close, () => { if (!isSaving) DragMove(); });
@@ -315,7 +319,11 @@ class MouseSettingsWindow : Window
         footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var actions = SoftKeyButtonDesign.Row(cancel, apply, ok);
         actions.VerticalAlignment = VerticalAlignment.Center;
-        var trial = BuildPreview();
+        calibrate.Width = double.NaN;
+        calibrate.Height = 48;
+        calibrate.Padding = new Thickness(10, 4, 10, 4);
+        calibrate.Margin = new Thickness(8, 0, 0, 0);
+        var trial = new WrapPanel { Children = { BuildPreview(), calibrate } };
         trial.HorizontalAlignment = HorizontalAlignment.Left;
         footer.Children.Add(trial);
         Grid.SetColumn(actions, 1);
@@ -323,7 +331,7 @@ class MouseSettingsWindow : Window
         footer.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
-            bool stack = e.NewSize.Width < 455;
+            bool stack = e.NewSize.Width < 550;
             Grid.SetColumnSpan(trial, stack ? 2 : 1);
             Grid.SetColumn(actions, stack ? 0 : 1);
             Grid.SetColumnSpan(actions, stack ? 2 : 1);
@@ -331,6 +339,28 @@ class MouseSettingsWindow : Window
             actions.Margin = stack ? new Thickness(0, 8, 0, 0) : new Thickness(12, 0, 0, 0);
         };
         return footer;
+    }
+
+    void OpenCalibration()
+    {
+        if (isSaving || calibration != null || previewDelay == 0
+            || !TryReadMotion(out var filter, out var tuning, out _)) return;
+        Select(null);
+        var current = new AutoclickTimingSettings(previewDelay, previewTolerance, filter, tuning);
+        var dialog = new HeadMouseCalibrationWindow(current, values =>
+        {
+            dwell.Text = values.DwellMs.ToString();
+            jitter.Text = values.JitterPx.ToString();
+        }) { Owner = this, Topmost = Topmost };
+        calibration = dialog;
+        KeyAvailabilityChanged?.Invoke();
+        try { dialog.ShowDialog(); }
+        finally
+        {
+            calibration = null;
+            ResetDwellPreview();
+            KeyAvailabilityChanged?.Invoke();
+        }
     }
 
     Border BuildPreview()
@@ -370,6 +400,7 @@ class MouseSettingsWindow : Window
         bool validTolerance = TrySettingValue(jitter, Settings.MinJitterPx, Settings.MaxJitterPx, out previewTolerance);
         bool validMotion = TryReadMotion(out var filter, out var tuning, out _);
         previewDelay = validDelay && validTolerance && validMotion ? delay : 0;
+        calibrate.IsEnabled = previewDelay > 0 && !isSaving;
         previewTracker = new DwellTracker();
         previewTracker.SetMotionFilter(filter, tuning);
         ResetDwellPreview();
@@ -395,6 +426,7 @@ class MouseSettingsWindow : Window
 
     internal void ResetDwellPreview()
     {
+        calibration?.ResetPointer();
         previewTracker.Reset();
         pointerInPreview = false;
         ShowPreviewProgress(0);
@@ -406,7 +438,7 @@ class MouseSettingsWindow : Window
         if (previewProgress != progress)
         {
             previewProgress = progress;
-            previewArc.Data = DrawRing(progress);
+            previewArc.Data = DrawRing(RingCenter, RingRadius, progress);
             previewPointer.Visibility = clicked ? Visibility.Hidden : Visibility.Visible;
             previewCheck.Visibility = clicked ? Visibility.Visible : Visibility.Hidden;
         }
@@ -414,17 +446,17 @@ class MouseSettingsWindow : Window
         if (previewStatus.Text != status) previewStatus.Text = status;
     }
 
-    static Geometry DrawRing(double progress)
+    internal static Geometry DrawRing(Point center, double radius, double progress)
     {
         if (progress == 0) return Geometry.Empty;
-        if (progress == 1) return new EllipseGeometry(RingCenter, RingRadius, RingRadius);
+        if (progress == 1) return new EllipseGeometry(center, radius, radius);
         double angle = progress * Math.Tau;
-        var end = new Point(RingCenter.X + RingRadius * Math.Sin(angle), RingCenter.Y - RingRadius * Math.Cos(angle));
+        var end = new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle));
         var ring = new StreamGeometry();
         using (var geometry = ring.Open())
         {
-            geometry.BeginFigure(new Point(RingCenter.X, RingCenter.Y - RingRadius), false, false);
-            geometry.ArcTo(end, new Size(RingRadius, RingRadius), 0, progress > 0.5, SweepDirection.Clockwise, true, false);
+            geometry.BeginFigure(new Point(center.X, center.Y - radius), false, false);
+            geometry.ArcTo(end, new Size(radius, radius), 0, progress > 0.5, SweepDirection.Clockwise, true, false);
         }
         ring.Freeze();
         return ring;
@@ -583,7 +615,7 @@ class MouseSettingsWindow : Window
 
     public bool CanUseKey(KeyDef k)
     {
-        if (isSaving) return false;
+        if (isSaving || calibration != null) return false;
         if (k.Label is "Ctl" or "Alt" or "PrtScr" or "Enter" or "Esc" || SecureAttention.IsChord(k, chordModifiers)) return true;
         return activeBox != null && (k.Label is "BkSp" or "Del" or "←" or "→" or "Hme" or "End"
             || (k.Label.Length == 1 && char.IsAsciiDigit(k.Label[0])));
@@ -591,7 +623,7 @@ class MouseSettingsWindow : Window
 
     public bool TryType(KeyDef k, Action requestSecureAttention = null)
     {
-        if (isSaving) return true;
+        if (isSaving || calibration != null) return true;
         // Print Screen is a system action, not text input; let Press send it onward.
         if (k.Label == "PrtScr") return false;
         // Stage Ctrl/Alt locally so a dialog gesture cannot activate shortcuts in the previous document.
@@ -771,6 +803,7 @@ class MouseSettingsWindow : Window
     void SetSaving(bool saving)
     {
         isSaving = saving;
+        calibrate.IsEnabled = !saving && previewDelay > 0;
         tabs.IsEnabled = cancel.IsEnabled = ok.IsEnabled = autoClick.IsEnabled = repeat.IsEnabled = dwell.IsEnabled = jitter.IsEnabled = !saving;
         enableMotionFilter.IsEnabled = advancedMotion.IsEnabled = !saving;
         RefreshApplyButton();

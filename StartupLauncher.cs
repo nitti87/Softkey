@@ -35,6 +35,7 @@ static class StartupLauncher
                 // A fast unlock can arrive while the desktop app is still saving and closing.
                 if (TryLaunchDesktop(installation, identity.User.Value, () => configuration.Read().StartsOnDesktop, choices.AfterUnlock ? 1000 : 0))
                 {
+                    if (choices.AfterUnlock) SoftKeyDriftStatus.RecordUnlockResult(ready: true);
                     LogonDiagnostics.Record("desktop-autostart-complete");
                     return 0;
                 }
@@ -47,6 +48,7 @@ static class StartupLauncher
             }
             Thread.Sleep(100);
         }
+        if (choices.AfterUnlock && IsUnlockedDesktop()) SoftKeyDriftStatus.RecordUnlockResult(ready: false);
         LogonDiagnostics.Record("desktop-autostart-timed-out");
         return 1;
     }

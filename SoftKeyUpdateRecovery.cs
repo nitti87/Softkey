@@ -160,7 +160,7 @@ static class SoftKeyUpdateRecovery
         finally { File.Delete(temporary); }
     }
 
-    static void WriteDurably(string destination, byte[] bytes, bool overwrite = false)
+    internal static void WriteDurably(string destination, byte[] bytes, bool overwrite = false)
     {
         string temporary = destination + ".new";
         File.Delete(temporary);

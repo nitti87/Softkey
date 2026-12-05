@@ -393,6 +393,8 @@ partial class KeyboardWindow
             };
             RefreshUpdateIndicator();
             items.Children.Add(updateMenuAction);
+            items.Children.Add(MenuAction("Driftstatus…", OpenDriftStatus,
+                SoftKeyDriftStatusWindow.MenuIcon));
             items.Children.Add(MenuAction("Startup…", OpenStartupSettings, StartupMenuIcon));
             items.Children.Add(MenuAction("Säkerhetskopia…", OpenProfileBackup, BackupMenuIcon));
             items.Children.Add(MenuSeparator());

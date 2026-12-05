@@ -21,7 +21,7 @@ static class SoftKeyUpdates
 {
     internal sealed record Asset(long Id, string Name, string State, long Size, string Digest);
     internal sealed record Preview(long BuildNumber, string Commit, string Published, string Notes, Asset Asset);
-    internal sealed record Progress(double Percent, string Status, string Detail);
+    internal sealed record Progress(double Percent, string Status, string Detail, UpdateStage? Stage = null);
     internal sealed class OfflineException : Exception { }
     internal const string OfflineMessage = "Ingen internetanslutning";
 
@@ -345,10 +345,10 @@ static class SoftKeyUpdates
                 File.Delete(cachedPath);
         }
 
-        using var trustedCert = SoftKeyUpdateArchive.LoadTrustedCertificate();
         if (File.Exists(cachedPath))
         {
-            progress?.Report(new Progress(56, "Verifierar paketets signatur", file));
+            progress?.Report(new Progress(56, "Verifierar paketets signatur", file, UpdateStage.Verification));
+            using var trustedCert = SoftKeyUpdateArchive.LoadTrustedCertificate();
             var cachedManifest = await Task.Run(() => SoftKeyUpdateArchive.ReadVerified(cachedPath, trustedCert, installedBuild), cancel);
             if (cachedManifest.BuildNumber != preview.BuildNumber || !string.Equals(cachedManifest.Commit, preview.Commit, StringComparison.Ordinal))
                 throw new IOException("Det hämtade paketets identitet kunde inte bekräftas.");
@@ -409,10 +409,11 @@ static class SoftKeyUpdates
                     actualDigest = "sha256:" + Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
                 }
 
-                progress?.Report(new Progress(56, "Verifierar paketets signatur", file));
+                progress?.Report(new Progress(56, "Verifierar paketets signatur", file, UpdateStage.Verification));
                 if (totalWritten != preview.Asset.Size || !string.Equals(actualDigest, preview.Asset.Digest, StringComparison.Ordinal))
                     throw new IOException("Det hämtade paketet matchar inte GitHubs kontrollsumma.");
 
+                using var trustedCert = SoftKeyUpdateArchive.LoadTrustedCertificate();
                 var manifest = await Task.Run(() => SoftKeyUpdateArchive.ReadVerified(tempPath, trustedCert, installedBuild), cancel);
                 if (manifest.BuildNumber != preview.BuildNumber || !string.Equals(manifest.Commit, preview.Commit, StringComparison.Ordinal))
                     throw new IOException("Det verifierade paketet matchar inte den valda releasen.");

@@ -83,7 +83,11 @@ partial class KeyboardWindow
         if (desktopSessionClosing) return;
         desktopSessionClosing = true;
         closeConfirmed = true;
-        try { SuspendDesktopSession(); }
+        try
+        {
+            SuspendDesktopSession();
+            SoftKeyDriftStatus.RecordLock();
+        }
         finally { Application.Current.Shutdown(); }
     }
 

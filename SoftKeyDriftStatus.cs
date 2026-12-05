@@ -1,0 +1,219 @@
+using System;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text.Json;
+
+enum UpdateStage { Download, Verification, Installation }
+enum UpdateOutcome { Running, Succeeded, Failed, Cancelled, Interrupted }
+enum UpdateRollback { None, Restored, Pending, Unknown }
+
+sealed record UpdateActivity(long BuildNumber, DateTimeOffset TimeUtc, UpdateStage Stage, UpdateOutcome Outcome,
+    UpdateRollback Rollback = UpdateRollback.None);
+
+static class SoftKeyDriftStatus
+{
+    const string ClientFile = "update-client-status.json";
+    const string InstallerFile = "update-install-status.json";
+    const string UnlockFile = "desktop-unlock-status.json";
+    static readonly JsonFileStorage UserStorage = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoftKey"));
+
+    sealed record LegacyError(long BuildNumber, DateTimeOffset TimeUtc, string Step);
+    internal sealed record UnlockActivity(string LogonId, long LockTick, DateTimeOffset LockTimeUtc,
+        DateTimeOffset? ConfirmedTimeUtc, DateTimeOffset? FailedTimeUtc = null);
+    internal sealed record Item(string State, string Detail, bool Good = false, bool Warning = false);
+    internal sealed record Snapshot(long InstalledBuild, UpdateActivity Update, Item Unlock, Item SignIn);
+
+    internal sealed class UpdateAttempt : IProgress<SoftKeyUpdates.Progress>
+    {
+        readonly IProgress<SoftKeyUpdates.Progress> display;
+        readonly bool persist;
+        UpdateActivity activity;
+
+        public UpdateAttempt(long build, IProgress<SoftKeyUpdates.Progress> display, bool persist)
+        {
+            this.display = display;
+            this.persist = persist;
+            activity = new(build, DateTimeOffset.UtcNow, UpdateStage.Download, UpdateOutcome.Running);
+            Save();
+        }
+
+        void Save() { if (persist) UserStorage.Save(ClientFile, activity); }
+
+        public void Report(SoftKeyUpdates.Progress value)
+        {
+            if (value.Stage is { } stage && stage > activity.Stage)
+            {
+                activity = activity with { Stage = stage };
+                Save();
+            }
+            display?.Report(value);
+        }
+
+        public void Finish(UpdateOutcome outcome)
+        {
+            activity = activity with { Outcome = outcome };
+            Save();
+        }
+    }
+
+    internal static void RecordInstaller(string main, UpdateActivity activity)
+    {
+        try { SoftKeyUpdateRecovery.WriteDurably(Path.Combine(main, InstallerFile), JsonSerializer.SerializeToUtf8Bytes(activity), overwrite: true); }
+        catch (Exception ex) when (IsReadError(ex) || ex is Win32Exception)
+        {
+            System.Diagnostics.Trace.WriteLine($"SoftKey driftstatus: {ex.GetType().Name}");
+        }
+    }
+
+    internal static UpdateActivity ReadInstaller(string main) =>
+        ReadReport<UpdateActivity>(main, InstallerFile, 2048);
+
+    static T ReadReport<T>(string directory, string name, int maximum) where T : class
+    {
+        try
+        {
+            using var stream = File.OpenRead(Path.Combine(directory, name));
+            return stream.Length <= maximum ? JsonSerializer.Deserialize<T>(stream) : null;
+        }
+        catch (Exception ex) when (IsReadError(ex) || ex is JsonException) { return null; }
+    }
+
+    internal static UpdateStage InstallerStage(string step) => step is "verify-archive" or "extract-and-verify"
+        ? UpdateStage.Verification : UpdateStage.Installation;
+
+    internal static UpdateActivity ResolveUpdate(long installedBuild, UpdateActivity client, UpdateActivity installer, bool pending)
+    {
+        var latest = installer != null && (client == null || installer.TimeUtc >= client.TimeUtc) ? installer : client;
+        if (latest == null) return null;
+        if (latest.Outcome == UpdateOutcome.Running)
+        {
+            bool committed = !pending && latest.BuildNumber > 0 && installedBuild == latest.BuildNumber
+                && latest.Stage == UpdateStage.Installation;
+            return latest with { Outcome = committed ? UpdateOutcome.Succeeded : UpdateOutcome.Interrupted,
+                Rollback = pending ? UpdateRollback.Pending : UpdateRollback.None };
+        }
+        if (pending && latest.Rollback != UpdateRollback.Pending && latest.Stage == UpdateStage.Installation)
+            return latest with { Rollback = UpdateRollback.Pending };
+        return latest;
+    }
+
+    internal static Snapshot Read()
+    {
+        string main = AppContext.BaseDirectory;
+        long build;
+        try { build = SoftKeyUpdates.CurrentBuildNumber; }
+        catch (Exception ex) when (IsReadError(ex)) { build = SoftKeyUpdates.BuildNumber; }
+        var client = SoftKeyUpdates.CanInstall ? UserStorage.Load<UpdateActivity>(ClientFile, null) : null;
+        var installer = ReadInstaller(main);
+        var legacy = ReadReport<LegacyError>(main, "update-install-error.json", 32 * 1024);
+        if (legacy != null && (installer == null || legacy.TimeUtc > installer.TimeUtc))
+            installer = new(legacy.BuildNumber, legacy.TimeUtc, InstallerStage(legacy.Step), UpdateOutcome.Failed, UpdateRollback.Unknown);
+        bool pending = SoftKeyUpdateRecovery.IsPending(main);
+        var update = ResolveUpdate(build, client, installer, pending);
+
+        var unknown = new Item("Okänd", "Windows kunde inte lämna någon status.", Warning: true);
+        Item unlock = unknown, signIn = unknown;
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            string sid = identity.User.Value;
+            using var store = new WindowsStartupStore(sid);
+            var installation = StartupInstallation.Current(store, main);
+            var tasks = new WindowsStartupTasks(sid);
+            var broker = new WindowsStartupTasks(sid, true);
+            try
+            {
+                var startup = new StartupConfiguration(store, installation, tasks, broker).Read();
+                unlock = UnlockItem(startup.AfterUnlock, UserStorage.Load<UnlockActivity>(UnlockFile, null));
+            }
+            catch (Exception ex) when (IsReadError(ex) || ex is COMException or InvalidOperationException) { }
+            try { signIn = SignInItem(installation, store); }
+            catch (Exception ex) when (IsReadError(ex)) { }
+        }
+        catch (Exception ex) when (IsReadError(ex) || ex is COMException) { }
+        return new(build, update, unlock, signIn);
+    }
+
+    internal static Item UnlockItem(bool enabled, UnlockActivity activity)
+    {
+        if (!enabled) return new("Av", "Start efter upplåsning är avstängd.");
+        if (activity?.FailedTimeUtc is { } failure && failure >= activity.LockTimeUtc && !(activity.ConfirmedTimeUtc >= failure))
+            return new("Startfel", $"Senaste startförsöket tog för lång tid {LocalTime(failure)}.", Warning: true);
+        if (activity?.ConfirmedTimeUtc is { } time && time >= activity.LockTimeUtc)
+            return new("Fungerar", $"Senast bekräftad {LocalTime(time)}", Good: true);
+        return new("Ej bekräftad", "SoftKey väntar på en bekräftad start efter upplåsning.");
+    }
+
+    static Item SignInItem(StartupInstallation installation, IStartupStore store)
+    {
+        var registered = LogonRegistration.ReadState();
+        if (registered == null) return new("Okänd", "Inloggningsregistreringen kunde inte läsas.", Warning: true);
+        if (registered == false) return new("Av", "SoftKey är inte registrerat för Windows-inloggningen.");
+        var configured = store.Read(StartupHive.Machine, StartupConfiguration.AtPath, "StartExe")?.Value as string;
+        if (!string.Equals(configured, installation.LogonExecutable, StringComparison.OrdinalIgnoreCase))
+            return new("Kontrollera", "Windows pekar på en annan inloggningskopia.", Warning: true);
+        var files = SoftKeyUpdateArchive.ExpectedFiles.Where(name => name.StartsWith("SoftKey.Logon.", StringComparison.Ordinal)
+            || name.StartsWith("SoftKey.Locked.", StringComparison.Ordinal));
+        bool separate = !string.Equals(Path.TrimEndingDirectorySeparator(installation.Root),
+            Path.TrimEndingDirectorySeparator(installation.LogonDirectory), StringComparison.OrdinalIgnoreCase);
+        foreach (string file in files)
+        {
+            string main = Path.Combine(installation.Root, file);
+            string copy = Path.Combine(installation.LogonDirectory, file);
+            if (!File.Exists(copy)) return new("Filer saknas", "Den registrerade inloggningskopian är ofullständig.", Warning: true);
+            if (!separate) continue;
+            if (!File.Exists(main)) return new("Ej verifierad", "Motsvarande filer saknas i skrivbordsinstallationen.");
+            using var first = File.OpenRead(main);
+            using var second = File.OpenRead(copy);
+            if (first.Length != second.Length || !SHA256.HashData(first).AsSpan().SequenceEqual(SHA256.HashData(second)))
+                return new("Ur synk", "Programfilerna skiljer sig från skrivbordsinstallationen.", Warning: true);
+        }
+        return separate ? new("I synk", "Samma programfiler som SoftKey.", Good: true)
+            : new("I synk", "Använder samma installation som SoftKey.", Good: true);
+    }
+
+    internal static void RecordLock()
+    {
+        if (!SoftKeyUpdates.CanInstall) return;
+        string logonId = CurrentLogonId();
+        if (logonId == null) return;
+        var previous = UserStorage.Load<UnlockActivity>(UnlockFile, null);
+        UserStorage.Save(UnlockFile, new UnlockActivity(logonId, Environment.TickCount64, DateTimeOffset.UtcNow, previous?.ConfirmedTimeUtc));
+    }
+
+    internal static void RecordUnlockResult(bool ready)
+    {
+        if (!SoftKeyUpdates.CanInstall) return;
+        var activity = UserStorage.Load<UnlockActivity>(UnlockFile, null);
+        long now = Environment.TickCount64;
+        var time = DateTimeOffset.UtcNow;
+        if (activity != null && activity.LogonId == CurrentLogonId()
+            && activity.LockTick >= 0 && activity.LockTick <= now && activity.LockTimeUtc >= time.AddMilliseconds(-now).AddSeconds(-5)
+            && (activity.ConfirmedTimeUtc == null || activity.ConfirmedTimeUtc < activity.LockTimeUtc))
+            UserStorage.Save(UnlockFile, ready ? activity with { ConfirmedTimeUtc = time, FailedTimeUtc = null }
+                : activity with { FailedTimeUtc = time });
+    }
+
+    internal static string LocalTime(DateTimeOffset time) =>
+        time.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.GetCultureInfo("sv-SE"));
+
+    static string CurrentLogonId()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return identity.Groups?.OfType<SecurityIdentifier>()
+                .FirstOrDefault(sid => sid.Value.StartsWith("S-1-5-5-", StringComparison.Ordinal))?.Value;
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or Win32Exception) { return null; }
+    }
+
+    static bool IsReadError(Exception error) => error is IOException or UnauthorizedAccessException or SecurityException;
+}
