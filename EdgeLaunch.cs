@@ -6,14 +6,16 @@ using System.Security.Principal;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
 sealed class EdgeLaunchGesture
 {
-    const int HoldMilliseconds = 2000;
+    internal const int HoldMilliseconds = 2000;
     const int MaxSampleGapMilliseconds = 350;
     long? entered;
     long lastSample;
@@ -313,18 +315,34 @@ static class EdgeLaunch
         }
     }
 
-    internal static void PositionFlyoutToZone(Window panel, FlyoutVisuals visuals, Native.RECT zone)
+    internal static bool PositionFlyoutToZone(Window panel, FlyoutVisuals visuals, Native.RECT zone)
     {
         int zoneWidth = Math.Max(1, zone.Right - zone.Left);
         int zoneHeight = Math.Max(1, zone.Bottom - zone.Top);
+        var handle = new WindowInteropHelper(panel).EnsureHandle();
         var dpi = VisualTreeHelper.GetDpi(panel);
         double widthDip = zoneWidth / dpi.DpiScaleX;
         double heightDip = zoneHeight / dpi.DpiScaleY;
         AdaptFlyoutToBounds(visuals, widthDip, heightDip);
         panel.Width = widthDip;
         panel.Height = heightDip;
-        var handle = new WindowInteropHelper(panel).Handle;
-        if (handle != IntPtr.Zero) Native.MoveWithoutActivation(handle, zone.Left, zone.Top);
+        panel.UpdateLayout();
+        return Native.ResizeWithoutActivation(handle, zone.Left, zone.Top, zoneWidth, zoneHeight);
+    }
+
+    internal static void UpdateFlyoutProgress(ProgressBar progress, double value, bool restart = false)
+    {
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            if (progress.HasAnimatedProperties) progress.BeginAnimation(RangeBase.ValueProperty, null);
+            progress.Value = value;
+            return;
+        }
+        if (restart || !progress.HasAnimatedProperties)
+        {
+            progress.BeginAnimation(RangeBase.ValueProperty, new DoubleAnimation(value, 1,
+                TimeSpan.FromMilliseconds((1 - value) * EdgeLaunchGesture.HoldMilliseconds)));
+        }
     }
 
     internal static int Run()
@@ -362,7 +380,8 @@ static class EdgeLaunch
         {
             if (!panel.IsVisible) return;
             panel.Hide();
-            positionedZone = null;
+            progress.BeginAnimation(RangeBase.ValueProperty, null);
+            progress.Value = 0;
         }
         timer.Tick += (_, _) =>
         {
@@ -394,9 +413,18 @@ static class EdgeLaunch
                 HideFlyout();
             }
             var zone = settings.Target(area);
-            double? value = gesture.Observe(EdgeLaunchSettings.Contains(zone, point), now);
+            if (positionedZone is not { } previousZone || !previousZone.Equals(zone))
+            {
+                HideFlyout();
+                if (!PositionFlyoutToZone(panel, visuals, zone))
+                {
+                    gesture.Observe(false, now);
+                    return;
+                }
+                positionedZone = zone;
+            }
+            double? value = gesture.Observe(EdgeLaunchSettings.Contains(zone, point), Environment.TickCount64);
             if (value is null) { HideFlyout(); return; }
-            progress.Value = value.Value;
             if (value == 1)
             {
                 HideFlyout();
@@ -407,12 +435,8 @@ static class EdgeLaunch
                 return;
             }
             bool shownNow = !panel.IsVisible;
+            UpdateFlyoutProgress(progress, value.Value, restart: shownNow || value == 0);
             if (shownNow) panel.Show();
-            if (shownNow || positionedZone is not { } previousZone || !previousZone.Equals(zone))
-            {
-                PositionFlyoutToZone(panel, visuals, zone);
-                positionedZone = zone;
-            }
         };
         timer.Start();
         try { return app.Run(); }

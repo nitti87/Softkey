@@ -112,6 +112,7 @@ partial class KeyboardWindow : Window
         keyFeedbackTimer.Tick += (_, _) =>
         {
             keyFeedbackTimer.Stop();
+            ClearPinKeyFlash();
             foreach (var key in new List<KeyDef>(flashingKeys))
             {
                 flashingKeys.Remove(key);
@@ -272,8 +273,11 @@ partial class KeyboardWindow : Window
 
     void FlashKey(KeyDef key)
     {
-        flashingKeys.Add(key);
-        UpdateKeyVisual(key);
+        if (!FlashPinKey(key))
+        {
+            flashingKeys.Add(key);
+            UpdateKeyVisual(key);
+        }
         keyFeedbackTimer.Stop();
         keyFeedbackTimer.Start();
     }
@@ -524,14 +528,19 @@ partial class KeyboardWindow : Window
     Button Btn(string text, Brush fg, Action click)
     {
         var b = KeySurface(text, fg);
-        b.MouseEnter += (_, _) => RefreshButtonVisual(b, true, b.IsPressed);
-        b.MouseLeave += (_, _) => RefreshButtonVisual(b, false);
-        b.PreviewMouseLeftButtonDown += (_, _) => RefreshButtonVisual(b, true, true);
-        b.PreviewMouseLeftButtonUp += (_, _) => RefreshButtonVisual(b, b.IsMouseOver);
-        b.LostMouseCapture += (_, _) => RefreshButtonVisual(b, b.IsMouseOver);
+        TrackKeyPointer(b, (hovered, pressed) => RefreshButtonVisual(b, hovered, pressed));
         b.Click += (_, _) => click();
         allButtons.Add(b);
         return b;
+    }
+
+    static void TrackKeyPointer(Button button, Action<bool, bool> refresh)
+    {
+        button.MouseEnter += (_, _) => refresh(true, button.IsPressed);
+        button.MouseLeave += (_, _) => refresh(false, false);
+        button.PreviewMouseLeftButtonDown += (_, _) => refresh(true, true);
+        button.PreviewMouseLeftButtonUp += (_, _) => refresh(button.IsMouseOver, false);
+        button.LostMouseCapture += (_, _) => refresh(button.IsMouseOver, false);
     }
 
     void RefreshButtonVisual(Button button, bool hovered, bool pressed = false)

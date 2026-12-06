@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -48,6 +49,8 @@ partial class KeyboardWindow
     Border signInParkedBar;
     Grid[] signInKeyRows;
     Button[] signInPinDigitButtons = Array.Empty<Button>();
+    readonly Dictionary<KeyDef, (Button Button, Brush Face)> signInPinKeys = new();
+    KeyDef signInPinFlash;
     Button signInPinButton, signInPage, signInBackspace, signInEnter, signInMoveEdge, signInHide, signInShow, signInParkedAutoclick;
     bool adaptiveSignIn, signInCompact, signInSymbols, signInPinMode, signInParked, signInFitQueued;
     bool signInMoveEdgeToTop = true, signInMoveHovered;
@@ -460,8 +463,7 @@ partial class KeyboardWindow
                 Template = KeyTemplate
             };
             TextOptions.SetTextFormattingMode(b, TextFormattingMode.Display);
-            b.Click += (_, _) => Press(key);
-            AutomationProperties.SetName(b, label);
+            ConnectPinKey(b, key, label);
             digitButtons[digitIndex++] = b;
             return b;
         }
@@ -485,8 +487,7 @@ partial class KeyboardWindow
             Template = KeyTemplate,
             ToolTip = "Backsteg"
         };
-        backButton.Click += (_, _) => Press(backspaceKey);
-        AutomationProperties.SetName(backButton, "Backsteg");
+        ConnectPinKey(backButton, backspaceKey, "Backsteg");
         pad.Children.Add(backButton);
 
         pad.Children.Add(PinDigit("0"));
@@ -524,8 +525,7 @@ partial class KeyboardWindow
             Template = KeyTemplate,
             ToolTip = "Enter"
         };
-        enterButton.Click += (_, _) => Press(enterKey);
-        AutomationProperties.SetName(enterButton, "Enter");
+        ConnectPinKey(enterButton, enterKey, "Enter");
         pad.Children.Add(enterButton);
 
         signInPinDigitButtons = digitButtons;
@@ -554,6 +554,46 @@ partial class KeyboardWindow
             if (signInPinEnterText != null) signInPinEnterText.FontSize = Math.Clamp(e.NewSize.Height / 4 * 0.24, 10.5, 13);
         };
         return container;
+    }
+
+    void ConnectPinKey(Button button, KeyDef key, string name)
+    {
+        signInPinKeys.Add(key, (button, button.Background));
+        TrackKeyPointer(button, (hovered, pressed) => UpdatePinKeyVisual(key, hovered, pressed));
+        button.Click += (_, _) => Press(key);
+        AutomationProperties.SetName(button, name);
+    }
+
+    bool FlashPinKey(KeyDef key)
+    {
+        if (!signInPinKeys.TryGetValue(key, out var pin) || !pin.Button.IsVisible) return false;
+        var previous = signInPinFlash;
+        signInPinFlash = key;
+        if (previous != null && previous != key) UpdatePinKeyVisual(previous);
+        UpdatePinKeyVisual(key);
+        return true;
+    }
+
+    void ClearPinKeyFlash()
+    {
+        if (signInPinFlash is not { } key) return;
+        signInPinFlash = null;
+        UpdatePinKeyVisual(key);
+    }
+
+    void UpdatePinKeyVisual(KeyDef key, bool? hovered = null, bool? pressed = null)
+    {
+        var (button, normalFace) = signInPinKeys[key];
+        bool isHovered = hovered ?? button.IsMouseOver;
+        bool isPressed = key == signInPinFlash || (isHovered && (pressed ?? button.IsPressed));
+        bool isEnter = key.Label == "Enter";
+        Brush face = isPressed ? (isEnter ? EnterKeyPressed : KeyFlash)
+            : isHovered ? (isEnter ? EnterKeyHover : KeyHover) : normalFace;
+        Brush outline = isEnter ? SoftKeyKeyDesign.EnterBorder : isHovered || isPressed ? KeyActiveBorder : KeyBorder;
+        SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, face, animate: !isPressed);
+        SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, outline, animate: !isPressed);
+        button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty,
+            isPressed ? isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccent : null);
     }
 
     static Path SignInGlyph(Geometry geometry, Brush stroke, double size = 16) => new()

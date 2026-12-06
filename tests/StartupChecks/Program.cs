@@ -10,6 +10,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -61,6 +62,7 @@ static class StartupChecks
                 CornerLaunchGesture();
                 EdgeLaunchGeometry();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                EdgeLaunchFirstFrame();
                 DesktopRecoveryDialog();
                 DesktopHeightAfterRestart();
                 UndockPositionSaveOrder();
@@ -337,12 +339,30 @@ static class StartupChecks
             Check(Math.Abs(pinGripCenter - grip.ActualWidth / 2) <= 2,
                 $"the compact PIN header keeps the grip bar centered ({pinGripCenter:0.##} vs {grip.ActualWidth / 2:0.##}, grip={grip.ActualWidth:0.##}, bar={moveGripBar.ActualWidth:0.##})");
             var pinDigits = Field<Button[]>(keyboard, "signInPinDigitButtons");
-            pinDigits.Single(b => Equals(b.Content, "1")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            pinDigits.Single(b => Equals(b.Content, "0")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Descendants<Button>(pinPanel).Single(b => AutomationProperties.GetName(b) == "Backsteg")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Descendants<Button>(pinPanel).Single(b => AutomationProperties.GetName(b) == "Enter")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var one = pinDigits.Single(b => Equals(b.Content, "1"));
+            var zero = pinDigits.Single(b => Equals(b.Content, "0"));
+            var backspace = Descendants<Button>(pinPanel).Single(b => AutomationProperties.GetName(b) == "Backsteg");
+            var enter = Descendants<Button>(pinPanel).Single(b => AutomationProperties.GetName(b) == "Enter");
+            CheckPinHover(one, SoftKeyKeyDesign.KeyHover);
+            CheckPinHover(backspace, SoftKeyKeyDesign.KeyHover);
+            CheckPinHover(enter, SoftKeyKeyDesign.EnterHover);
+            one.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(one.Background == SoftKeyKeyDesign.KeyFlash
+                && one.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty) == SoftKeyKeyDesign.SlateAccent,
+                "clicking a PIN digit immediately uses the pressed color and indicator");
+            zero.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(one.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty) == null
+                && zero.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty) != null,
+                "the PIN keypad only shows feedback on the most recent click");
+            backspace.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(backspace.Background == SoftKeyKeyDesign.KeyFlash, "PIN Backspace receives the same click feedback");
+            enter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(enter.Background == SoftKeyKeyDesign.EnterPressed
+                && enter.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty) == Brushes.White,
+                "PIN Enter uses a distinct pressed fill and a legible white indicator");
+            Pump(240);
+            Check(enter.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty) == null,
+                "PIN click feedback clears after the shared press interval");
             Check(typed.SequenceEqual(new[] { "1", "0", "BkSp", "Enter" }),
                 "the PIN keypad sends digits, Backspace and Enter through the shared key handler");
             RenderAdaptive("signin-adaptive-pin.png");
@@ -386,6 +406,18 @@ static class StartupChecks
             var compactEnter = Field<Button>(keyboard, "signInEnter");
             Check(!compactEnter.IsVisible, "the compact letters page omits the duplicate header Enter button");
             RenderAdaptive("signin-adaptive-compact.png");
+
+            static void CheckPinHover(Button button, Brush hover)
+            {
+                var previousBounds = button.RenderSize;
+                button.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+                    { RoutedEvent = UIElement.MouseEnterEvent });
+                FinishTabTransition();
+                Check(((SolidColorBrush)button.Background).Color == ((SolidColorBrush)hover).Color
+                    && button.RenderSize == previousBounds, $"PIN {AutomationProperties.GetName(button)} hover changes color without moving the target");
+                button.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+                    { RoutedEvent = UIElement.MouseLeaveEvent });
+            }
             var rows = Field<Grid[]>(keyboard, "signInKeyRows");
             var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
             var reachable = keys.Where(pair => pair.Value.IsVisible).Select(pair => pair.Key).ToHashSet();
@@ -4793,6 +4825,51 @@ static class StartupChecks
         for (int time = 3200; time < 5100; time += 100) gesture.Observe(true, time);
         Check(gesture.Observe(true, 5100) == 1 && gesture.Observe(true, 5200) == null,
             "two seconds of continuous dwell launches once until the pointer leaves");
+    }
+
+    static void EdgeLaunchFirstFrame()
+    {
+        var flyout = new Window
+        {
+            ShowActivated = false, ShowInTaskbar = false, Opacity = 0,
+            Content = EdgeLaunch.CreateFlyoutCard(out var progress, out var visuals)
+        };
+        SoftKeyPopupDesign.ConfigureWindow(flyout);
+        flyout.SizeToContent = SizeToContent.Manual;
+        flyout.WindowStartupLocation = WindowStartupLocation.Manual;
+        Check(WindowPositioning.TryPrimaryWorkArea(out var area), "the edge launch test can read the primary work area");
+        var zone = new Native.RECT { Left = area.Right - 190, Top = area.Top, Right = area.Right, Bottom = area.Top + 85 };
+        try
+        {
+            var foreground = Native.ForegroundWindow;
+            Check(EdgeLaunch.PositionFlyoutToZone(flyout, visuals, zone), "the edge flyout can position its hidden window");
+            var handle = new WindowInteropHelper(flyout).Handle;
+            Check(!Native.WindowIsVisible(handle) && AtZone(), "the edge flyout is already at its exact target before it becomes visible");
+            EdgeLaunch.UpdateFlyoutProgress(progress, 0, restart: true);
+            flyout.Show();
+            Check(AtZone() && Native.ForegroundWindow == foreground, "the edge flyout opens at the target without moving focus");
+            Pump(80);
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                double first = progress.Value;
+                Pump(80);
+                Check(first > 0 && progress.Value > first && progress.Value < 1,
+                    "the edge progress advances between pointer samples");
+            }
+            else
+            {
+                EdgeLaunch.UpdateFlyoutProgress(progress, 0.1);
+                Check(!progress.HasAnimatedProperties && progress.Value == 0.1,
+                    "the edge progress honors the Windows reduced-animation setting");
+            }
+            flyout.Hide();
+            flyout.Show();
+            Pump();
+            Check(AtZone(), "the same edge window reopens at the same bounds");
+
+            bool AtZone() => Native.GetWindowRect(handle, out var bounds) && bounds.Equals(zone);
+        }
+        finally { flyout.Close(); }
     }
 
     static void EdgeLaunchGeometry()
