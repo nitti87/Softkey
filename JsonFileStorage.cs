@@ -7,7 +7,7 @@ using System.Text.Json;
 sealed class JsonFileStorage
 {
     readonly string directory;
-    enum ReadResult { Missing, Valid, Invalid, Unavailable }
+    internal enum ReadResult { Missing, Valid, Invalid, Unavailable }
 
     public JsonFileStorage(string directory) => this.directory = directory;
 
@@ -37,6 +37,8 @@ sealed class JsonFileStorage
 
     public T Load<T>(string name, T fallback)
         => Load(name, fallback, useBackup: true);
+
+    internal ReadResult ReadCurrent<T>(string name, out T value) => Read(Path.Combine(directory, name), out value);
 
     public T Load<T>(string name, T fallback, bool useBackup)
     {
@@ -73,7 +75,7 @@ sealed class JsonFileStorage
         }
     }
 
-    public bool Save<T>(string name, T value, bool keepBackup)
+    public bool Save<T>(string name, T value, bool keepBackup, bool repairInvalid = false)
     {
         if (value is null) return false;
         string destination = Path.Combine(directory, name);
@@ -88,11 +90,11 @@ sealed class JsonFileStorage
             }
 
             var existing = Read<T>(destination, out _);
-            if (existing == ReadResult.Unavailable || (!keepBackup && existing == ReadResult.Invalid)) return false;
+            if (existing == ReadResult.Unavailable || (!keepBackup && !repairInvalid && existing == ReadResult.Invalid)) return false;
             if (existing == ReadResult.Missing) File.Move(temporary, destination);
             else
             {
-                if (existing == ReadResult.Invalid)
+                if (keepBackup && existing == ReadResult.Invalid)
                     File.Copy(destination, destination + $".corrupt-{Guid.NewGuid():N}");
                 File.Replace(temporary, destination, keepBackup && existing == ReadResult.Valid ? destination + ".bak" : null);
             }

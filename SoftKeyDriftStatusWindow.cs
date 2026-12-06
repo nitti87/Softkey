@@ -138,7 +138,8 @@ sealed class SoftKeyDriftStatusWindow : Window
         a != null && b != null && a.InstalledBuild == b.InstalledBuild
         && Equals(a.Update, b.Update) && Equals(a.Unlock, b.Unlock)
         && Equals(a.SignIn, b.SignIn) && Equals(a.AutoclickAndPrivilege, b.AutoclickAndPrivilege)
-        && Equals(a.EdgeLaunch, b.EdgeLaunch);
+        && Equals(a.EdgeLaunch, b.EdgeLaunch)
+        && Equals(a.DesktopRecovery, b.DesktopRecovery);
 
     async Task RefreshSilentlyAsync()
     {
@@ -231,6 +232,8 @@ sealed class SoftKeyDriftStatusWindow : Window
             AddCard(CornerRescue, "Reservstart med mus", snapshot.EdgeLaunch,
                 snapshot.EdgeLaunch.Warning && openStartup != null ? ("Öppna Startup…", openStartup) : null,
                 preferSlateTile: !snapshot.EdgeLaunch.Warning);
+        if (snapshot.DesktopRecovery != null)
+            AddCard(CornerRescue, "Återstart efter krasch", snapshot.DesktopRecovery, preferSlateTile: !snapshot.DesktopRecovery.Warning);
     }
 
     Border BuildHeroCard()

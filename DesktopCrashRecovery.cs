@@ -28,21 +28,6 @@ static class DesktopCrashRecovery
     internal static bool TryReadAttempt(string value, out int attempt) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out attempt) && attempt is >= 1 and <= MaxRestarts;
 
-    internal static bool WaitForInteractiveDesktop(Func<bool> isReady, int maxWaitMs = 5_000, int stepMs = 250, Action<int> sleep = null)
-    {
-        if (isReady()) return true;
-        int elapsed = 0;
-        var pause = sleep ?? Thread.Sleep;
-        while (elapsed < maxWaitMs)
-        {
-            int delay = Math.Min(stepMs, maxWaitMs - elapsed);
-            pause(delay);
-            elapsed += delay;
-            if (isReady()) return true;
-        }
-        return false;
-    }
-
     internal static int? NextAttempt(uint exitCode, int attempted, long runMs)
     {
         if (exitCode == 0) return null;
@@ -113,17 +98,52 @@ static class DesktopCrashRecovery
         }
         if (WaitForExit(observed) is not uint exitCode) return 1;
         if (exitCode == 0) return 0;
-        if (NextAttempt(exitCode, attempted, monitor.ResponsiveLifetime(run.ElapsedMilliseconds)) is not int next)
+        if (NextAttempt(exitCode, attempted, monitor.ResponsiveLifetime()) is not int next)
         {
+            SoftKeyDriftStatus.RecordDesktopRecovery(DesktopRecoveryState.Exhausted);
             LogonDiagnostics.Record("desktop-recovery-retry-limit");
             return 0;
         }
-        if (!WaitForInteractiveDesktop(() => LockSession.IsLocked == false && DesktopContext.IsCurrentInputDesktop)) return 0;
-        // Let Windows release the previous input engine and keep immediate crashes from looping.
-        Thread.Sleep(750);
-        bool restarted = StartupLauncher.RestartCrashedDesktop(installation, sid, next);
+        bool restarted = RecoverWhenReady(StartupLauncher.IsUnlockedDesktop,
+            () => StartupLauncher.RestartCrashedDesktop(installation, sid, next),
+            SoftKeyDriftStatus.RecordDesktopRecovery);
         LogonDiagnostics.Record(restarted ? "desktop-recovery-available" : "desktop-recovery-unavailable");
         return restarted ? 0 : 1;
+    }
+
+    internal static bool RecoverWhenReady(Func<bool> ready, Func<bool> restart, Action<DesktopRecoveryState> publish,
+        Action<int> sleep = null)
+    {
+        var pause = sleep ?? Thread.Sleep;
+        DesktopRecoveryState? lastState = null;
+        void SetState(DesktopRecoveryState state)
+        {
+            if (state == lastState) return;
+            lastState = state;
+            publish(state);
+        }
+
+        int failures = 0;
+        while (failures < 3)
+        {
+            if (!ready())
+            {
+                SetState(DesktopRecoveryState.WaitingForDesktop);
+                pause(1000);
+                continue;
+            }
+            SetState(DesktopRecoveryState.Restarting);
+            pause(failures == 0 ? 750 : 2000);
+            if (!ready()) continue;
+            if (restart())
+            {
+                SetState(DesktopRecoveryState.Restarted);
+                return true;
+            }
+            if (ready()) failures++;
+        }
+        SetState(DesktopRecoveryState.Exhausted);
+        return false;
     }
 
     static EventWaitHandle OpenHeartbeat(int processId, long creationTime)
@@ -148,7 +168,7 @@ static class DesktopCrashRecovery
             return hung && WaitForSingleObject(observed, 0) == WaitTimeout;
         }
 
-        bool CanRestart() => NextAttempt(RestartUnresponsiveExitCode, attempted, monitor.ResponsiveLifetime(run.ElapsedMilliseconds)).HasValue;
+        bool CanRestart() => NextAttempt(RestartUnresponsiveExitCode, attempted, monitor.ResponsiveLifetime()).HasValue;
         bool ConfirmRestart()
         {
             if (!Unresponsive() || !CanRestart()) return false;
@@ -210,13 +230,22 @@ static class DesktopCrashRecovery
 sealed class DesktopHangMonitor
 {
     const long StartupTimeoutMs = 45_000, UnresponsiveMs = 30_000, MaxObservationGapMs = 3_000;
-    long? lastObservation, silenceSince, firstResponse;
+    long? lastObservation, silenceSince, firstResponse, responsiveSince, lastHeartbeat;
+    long responsiveRun;
 
-    internal long ResponsiveLifetime(long now) => firstResponse is long response ? now - response : 0;
+    internal long ResponsiveLifetime() => responsiveRun;
 
     public bool Observe(long now, bool heartbeat, bool active)
     {
-        if (heartbeat) firstResponse ??= now;
+        if (!active || (lastHeartbeat is long previous && now - previous > MaxObservationGapMs))
+            responsiveSince = lastHeartbeat = null;
+        if (heartbeat && active)
+        {
+            firstResponse ??= now;
+            responsiveSince ??= now;
+            lastHeartbeat = now;
+            responsiveRun = Math.Max(responsiveRun, now - responsiveSince.Value);
+        }
         if (!active) silenceSince = null;
         else if (heartbeat || silenceSince == null || now - lastObservation > MaxObservationGapMs) silenceSince = now;
         lastObservation = now;

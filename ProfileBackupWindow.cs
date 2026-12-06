@@ -234,6 +234,8 @@ sealed class ProfileBackupWindow : Window
 
     ProfileBackup selected;
     ProfileRestoreResult restoreResult;
+    readonly string interruptedRestore;
+    Border interruptedRestoreCard;
     ProfileRestoreProgressWindow activeCover;
     bool busy;
 
@@ -249,7 +251,8 @@ sealed class ProfileBackupWindow : Window
         Action<string, ProfileBackupParts, SecureString> exportProfile,
         Func<ProfileBackup, ProfileBackupParts, SecureString, ProfileRestoreProgressWindow, Task<ProfileRestoreResult>> applyRestoreAsync,
         Func<Window, ProfileBackupParts, Task<string>> authorizeExportAsync = null,
-        Action revokeExportAuthorization = null)
+        Action revokeExportAuthorization = null,
+        string interruptedRestore = null)
     {
         this.readSummary = readSummary;
         this.chooseExportPath = chooseExportPath;
@@ -258,6 +261,7 @@ sealed class ProfileBackupWindow : Window
         this.applyRestoreAsync = applyRestoreAsync;
         this.authorizeExportAsync = authorizeExportAsync;
         this.revokeExportAuthorization = revokeExportAuthorization;
+        this.interruptedRestore = interruptedRestore;
 
         Title = "Säkerhetskopia";
         ShowInTaskbar = false;
@@ -444,6 +448,7 @@ sealed class ProfileBackupWindow : Window
         OnExportSelectionChanged();
         OnRestoreSelectionChanged();
         RefreshFooterAndCounts();
+        if (interruptedRestore != null) tabs.SelectedIndex = 1;
     }
 
     public bool FocusPasswordInput() =>
@@ -692,7 +697,11 @@ sealed class ProfileBackupWindow : Window
             status.Text = "Skrivbordet är återställt. Inloggningen behöver bekräftas.";
             signInResultCard.BringIntoView();
         }
-        else ShowSuccess(restoreResult.Summary);
+        else
+        {
+            if (interruptedRestoreCard != null) interruptedRestoreCard.Visibility = Visibility.Collapsed;
+            ShowSuccess(restoreResult.Summary);
+        }
     }
 
     void RenderSignInResult()
@@ -955,7 +964,28 @@ sealed class ProfileBackupWindow : Window
             Visibility = Visibility.Collapsed,
             Child = new StackPanel { Children = { signInHeaderRow, signInResults, signInCardFooter } }
         };
-        var stack = new StackPanel { Children = { fileCard, signInResultCard, header } };
+        var stack = new StackPanel();
+        if (interruptedRestore != null)
+        {
+            interruptedRestoreCard = new Border
+            {
+                Background = SoftKeyPopupDesign.CardSurface, BorderBrush = SignInPendingBorder,
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 0, 0, 12),
+                Child = new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = "Påbörjad återställning", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) },
+                        new TextBlock { Text = interruptedRestore, Foreground = MutedTextBrush, TextWrapping = TextWrapping.Wrap }
+                    }
+                }
+            };
+            stack.Children.Add(interruptedRestoreCard);
+        }
+        stack.Children.Add(fileCard);
+        stack.Children.Add(signInResultCard);
+        stack.Children.Add(header);
         foreach (var (part, title, glyph) in CategoryDefinitions)
         {
             bool isSecrets = part == ProfileBackupParts.SavedTexts;

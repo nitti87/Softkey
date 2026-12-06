@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -81,6 +82,7 @@ partial class KeyboardWindow : Window
             readDesktopWordField = desktopWordFieldReader.Read;
             beginDesktopWordFieldRead = target => desktopWordFieldReader.BeginRead(target);
             savedTextStore = new SavedTextStore(storage);
+            _ = Task.Run(savedTextStore.EnsureRecoveryCopy);
         }
         capsLockOn = lastSystemCapsLock = Native.CapsLockOn;
         cfg = secureMode ? startupSettings ?? new Settings()

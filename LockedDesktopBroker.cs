@@ -22,7 +22,6 @@ static class LockedDesktopBroker
         if (!instance.IsOwner) return;
         using var ready = DesktopStartupReady.Create(userSid, loginBroker: true);
         bool signalledReady = false;
-        bool waitForUpdate = SoftKeyUpdateInstaller.HasPendingRecovery();
         Process child = null;
         long nextAttempt = 0;
         bool? previousLocked = null;
@@ -42,11 +41,10 @@ static class LockedDesktopBroker
                 signalledReady = true;
             }
             // Tell the installer the broker initialized. Activate the keyboard once the verified files are committed.
-            if (waitForUpdate)
-            {
-                if (SoftKeyUpdateInstaller.HasPendingRecovery()) return;
-                waitForUpdate = false;
-            }
+            bool updating = SoftKeyUpdateInstaller.HasPendingRecovery();
+            if (updating && (LockSession.IsLocked != true || !DesktopContext.IsCurrentInputDesktop)) return;
+            string activeLockedDirectory = updating ? SoftKeyUpdateInstaller.PendingSignInDirectory() : lockedDirectory;
+            if (activeLockedDirectory == null) return;
             bool? locked = LockSession.IsLocked;
             bool active = DesktopContext.IsCurrentInputDesktop;
             if (locked != previousLocked)
@@ -65,7 +63,7 @@ static class LockedDesktopBroker
                 else { _ = handoffTask.Exception; LogonDiagnostics.Record("desktop-handoff-retry"); }
                 handoffTask = null;
             }
-            if (handoffTask == null && handoff.ShouldAttempt(locked, active, Environment.TickCount64))
+            if (!updating && handoffTask == null && handoff.ShouldAttempt(locked, active, Environment.TickCount64))
                 handoffTask = Task.Run(() => StartupLauncher.Handoff(userSid));
             if (secureReturnLaunch?.IsCompleted == true)
             {
@@ -78,7 +76,7 @@ static class LockedDesktopBroker
                 secureReturnLaunch = null;
             }
             long now = Environment.TickCount64;
-            if (secureReturn.ShouldAttempt(locked, active, now) && secureReturnLaunch == null)
+            if (!updating && secureReturn.ShouldAttempt(locked, active, now) && secureReturnLaunch == null)
             {
                 secureReturn.Attempted(now);
                 LogonDiagnostics.Record("secure-return-desktop-restore-requested");
@@ -92,12 +90,12 @@ static class LockedDesktopBroker
                 nextAttempt = now + 5000;
                 if (child != null) LogonDiagnostics.Record("locked-keyboard-exited-" + child.ExitCode);
                 child?.Dispose();
-                StartupTrust.ProtectedDirectory(lockedDirectory);
-                StartupTrust.Verify(Path.Combine(lockedDirectory, "SoftKey.Locked.exe"));
-                StartupTrust.Verify(Path.Combine(lockedDirectory, "SoftKey.Locked.dll"));
-                child = Process.Start(new ProcessStartInfo(Path.Combine(lockedDirectory, "SoftKey.Locked.exe"))
+                StartupTrust.ProtectedDirectory(activeLockedDirectory);
+                StartupTrust.Verify(Path.Combine(activeLockedDirectory, "SoftKey.Locked.exe"));
+                StartupTrust.Verify(Path.Combine(activeLockedDirectory, "SoftKey.Locked.dll"));
+                child = Process.Start(new ProcessStartInfo(Path.Combine(activeLockedDirectory, "SoftKey.Locked.exe"))
                 {
-                    Arguments = "--locked-desktop", UseShellExecute = true, WorkingDirectory = lockedDirectory
+                    Arguments = "--locked-desktop", UseShellExecute = true, WorkingDirectory = activeLockedDirectory
                 });
                 LogonDiagnostics.Record("locked-keyboard-requested");
             }

@@ -12,7 +12,12 @@ using System.Xml.Linq;
 // Protected, restartable rollback for the desktop and the optional separate sign-in installation.
 static class SoftKeyUpdateRecovery
 {
-    internal const string PendingFile = ".update-pending.json";
+    // Older signed sign-in copies only stop for the legacy journal. A reserve
+    // must be able to run its complete previous payload during a v2 rollback.
+    internal const string PendingFile = ".update-pending-v2.json";
+    internal const string LegacyPendingFile = ".update-pending.json";
+    internal const string SignInReserveFolder = "sign-in";
+    internal const string SignInSettingsFile = "logon-settings.json";
     internal const string VersionFile = "installed-update-build.txt";
     internal const string StagePrefix = "update-";
     const string TaskName = "SoftKey-RecoverUpdate";
@@ -22,27 +27,62 @@ static class SoftKeyUpdateRecovery
     static readonly XNamespace TaskNamespace = "http://schemas.microsoft.com/windows/2004/02/mit/task";
 
     internal sealed record FileSnapshot(string Name, bool SignIn, string Hash);
-    internal sealed record Journal(string StageId, bool SeparateSignIn, FileSnapshot[] Files, byte[] PreviousVersion);
+    internal sealed record Journal(string StageId, bool SeparateSignIn, FileSnapshot[] Files, byte[] PreviousVersion,
+        bool GuardSignIn = false);
 
-    internal static bool IsPending(string main) => File.Exists(Path.Combine(main, PendingFile));
+    internal static bool IsPending(string main) => File.Exists(Path.Combine(main, PendingFile))
+        || File.Exists(Path.Combine(main, LegacyPendingFile));
 
     internal static Journal Prepare(string main, string logon, string stage, bool separateSignIn,
-        IEnumerable<(string Name, bool SignIn)> files)
+        IEnumerable<(string Name, bool SignIn)> files, bool guardSignIn = false)
     {
         var journal = new Journal(Path.GetFileName(stage)[StagePrefix.Length..], separateSignIn,
-            files.Select(file => new FileSnapshot(file.Name, file.SignIn, null)).ToArray(), ReadVersion(main));
+            files.Select(file => new FileSnapshot(file.Name, file.SignIn, null)).ToArray(), ReadVersion(main), guardSignIn);
         Validate(journal, requireHashes: false);
         if (!string.Equals(StagePath(main, journal), stage, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Ogiltig mapp för uppdateringens återställningskopior.");
 
+        string reserve = Path.Combine(stage, SignInReserveFolder);
+        if (guardSignIn) Directory.CreateDirectory(reserve);
         for (int i = 0; i < journal.Files.Length; i++)
         {
             var file = journal.Files[i];
             string backup = BackupPath(stage, i);
             CopyDurably(Destination(main, logon, file), backup);
             journal.Files[i] = file with { Hash = Hash(backup) };
+            if (guardSignIn && file.SignIn == separateSignIn && IsSignInFile(file.Name))
+                CopyDurably(backup, Path.Combine(reserve, file.Name));
+        }
+        if (guardSignIn)
+        {
+            var settings = new FileInfo(Path.Combine(separateSignIn ? logon : main, SignInSettingsFile));
+            if (settings.Exists && settings.Length <= 4096)
+                CopyDurably(settings.FullName, Path.Combine(reserve, SignInSettingsFile));
         }
         return journal;
+    }
+
+    internal static bool IsSignInFile(string name) =>
+        name.StartsWith("SoftKey.Logon.", StringComparison.Ordinal) || name.StartsWith("SoftKey.Locked.", StringComparison.Ordinal);
+
+    internal static string SignInReserve(string main, Journal journal) => Path.Combine(StagePath(main, journal), SignInReserveFolder);
+
+    internal static void SetSignInReserve(string main, string logon, Journal journal, bool active,
+        Action<string, string> switchExecutable = null, Action<string> verifyDirectory = null)
+    {
+        if (!journal.GuardSignIn) return;
+        Validate(journal, requireHashes: true);
+        string reserve = SignInReserve(main, journal);
+        if (active)
+        {
+            (verifyDirectory ?? StartupTrust.ProtectedDirectory)(reserve);
+            foreach (var file in journal.Files.Where(file => file.SignIn == journal.SeparateSignIn && IsSignInFile(file.Name)))
+                if (!string.Equals(Hash(Path.Combine(reserve, file.Name)), file.Hash, StringComparison.Ordinal))
+                    throw new InvalidDataException("SoftKeys reserv för inloggning är skadad.");
+        }
+        string original = Path.Combine(journal.SeparateSignIn ? logon : main, "SoftKey.Logon.exe");
+        string fallback = Path.Combine(reserve, "SoftKey.Logon.exe");
+        (switchExecutable ?? LogonRegistration.SwitchUpdateExecutable)(active ? original : fallback, active ? fallback : original);
     }
 
     internal static void Begin(string main, Journal journal) =>
@@ -51,6 +91,7 @@ static class SoftKeyUpdateRecovery
     internal static Journal Read(string main)
     {
         string path = Path.Combine(main, PendingFile);
+        if (!File.Exists(path)) path = Path.Combine(main, LegacyPendingFile);
         AssertOrdinaryFile(path);
         using var stream = File.OpenRead(path);
         if (stream.Length is < 1 or > MaxJournalBytes) throw new InvalidDataException("Ogiltig uppdateringsjournal.");
@@ -59,7 +100,7 @@ static class SoftKeyUpdateRecovery
         return journal;
     }
 
-    internal static void Restore(string main, string logon, Journal journal)
+    internal static void Restore(string main, string logon, Journal journal, Action<bool> setSignInReserve = null)
     {
         Validate(journal, requireHashes: true);
         string stage = StagePath(main, journal);
@@ -72,6 +113,15 @@ static class SoftKeyUpdateRecovery
             if (!string.Equals(Hash(BackupPath(stage, i)), journal.Files[i].Hash, StringComparison.Ordinal))
                 throw new InvalidDataException("En återställningskopia för SoftKey är skadad.");
         }
+        setSignInReserve ??= active =>
+        {
+            // If Windows already points away from the destination, verified backups can
+            // repair the installation even if the temporary copy later became unreadable.
+            if (active && journal.GuardSignIn && string.Equals(LogonRegistration.ReadExecutable(),
+                Path.Combine(SignInReserve(main, journal), "SoftKey.Logon.exe"), StringComparison.OrdinalIgnoreCase)) return;
+            SetSignInReserve(main, logon, journal, active);
+        };
+        setSignInReserve(true);
         for (int i = 0; i < journal.Files.Length; i++)
         {
             var file = journal.Files[i];
@@ -84,14 +134,23 @@ static class SoftKeyUpdateRecovery
         if (journal.PreviousVersion == null) File.Delete(version);
         else WriteDurably(version, journal.PreviousVersion, overwrite: true);
         File.Delete(Path.Combine(stage, PreviousBuildFile));
-        File.Delete(Path.Combine(main, PendingFile));
+        setSignInReserve(false);
+        ClearJournal(main);
     }
 
-    internal static void Commit(string main, string stage, long build, long previousBuild, Action confirmStartup = null)
+    internal static void Commit(string main, string stage, long build, long previousBuild, Action confirmStartup = null,
+        Action finishSignIn = null)
     {
         confirmStartup?.Invoke();
         WriteDurably(Path.Combine(main, VersionFile), Encoding.ASCII.GetBytes(build.ToString(CultureInfo.InvariantCulture)), overwrite: true);
         WriteDurably(Path.Combine(stage, PreviousBuildFile), Encoding.ASCII.GetBytes(previousBuild.ToString(CultureInfo.InvariantCulture)));
+        finishSignIn?.Invoke();
+        ClearJournal(main);
+    }
+
+    static void ClearJournal(string main)
+    {
+        File.Delete(Path.Combine(main, LegacyPendingFile));
         File.Delete(Path.Combine(main, PendingFile));
     }
 
@@ -102,8 +161,7 @@ static class SoftKeyUpdateRecovery
     static void Validate(Journal journal, bool requireHashes)
     {
         var desktop = SoftKeyUpdateArchive.ExpectedFiles;
-        var signIn = desktop.Where(name => name.StartsWith("SoftKey.Logon.", StringComparison.Ordinal)
-            || name.StartsWith("SoftKey.Locked.", StringComparison.Ordinal));
+        var signIn = desktop.Where(IsSignInFile);
         var expected = desktop.Select(name => (name, false)).ToHashSet();
         if (journal?.SeparateSignIn == true) expected.UnionWith(signIn.Select(name => (name, true)));
         if (journal == null || !Guid.TryParseExact(journal.StageId, "N", out _)

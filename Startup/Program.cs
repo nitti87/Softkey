@@ -61,6 +61,7 @@ static class StartupProgram
                 if (!owned) return 1;
                 try
                 {
+                    if (SoftKeyUpdateInstaller.HasPendingRecovery()) return 1;
                     var current = installerConfiguration.Read();
                     if (args[0] == "--upgrade-autostart" && !installerConfiguration.NeedsUpgrade) return 0;
                     installerConfiguration.Apply(new StartupRequest { Login = current.Login,
@@ -95,6 +96,8 @@ static class StartupProgram
                 StartupChoices actual = null;
                 try
                 {
+                    if (SoftKeyUpdateInstaller.HasPendingRecovery())
+                        throw new InvalidOperationException("Vänta tills SoftKeys uppdatering har återställts.");
                     var installation = StartupInstallation.Current(store);
                     if (request.KeyboardArea != null && request.KeyboardLayout == null)
                         throw new InvalidOperationException("Tangentbordets mått kräver en tangentbordslayout.");

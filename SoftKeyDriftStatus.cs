@@ -15,6 +15,7 @@ using Microsoft.Win32.SafeHandles;
 enum UpdateStage { Download, Verification, Installation }
 enum UpdateOutcome { Running, Succeeded, Failed, Cancelled, Interrupted }
 enum UpdateRollback { None, Restored, Pending, Unknown }
+enum DesktopRecoveryState { WaitingForDesktop = 1, Restarting, Restarted, Exhausted }
 
 sealed record UpdateActivity(long BuildNumber, DateTimeOffset TimeUtc, UpdateStage Stage, UpdateOutcome Outcome,
     UpdateRollback Rollback = UpdateRollback.None);
@@ -24,6 +25,7 @@ static class SoftKeyDriftStatus
     const string ClientFile = "update-client-status.json";
     const string InstallerFile = "update-install-status.json";
     const string UnlockFile = "desktop-unlock-status.json";
+    const string DesktopRecoveryFile = "desktop-recovery-status.json";
     static readonly ConcurrentDictionary<string, (long Length, DateTime LastWriteUtc, byte[] Hash)> FileHashCache = new(StringComparer.OrdinalIgnoreCase);
     static readonly ConcurrentDictionary<string, (long Length, DateTime LastWriteUtc, bool Valid)> SignatureCache = new(StringComparer.OrdinalIgnoreCase);
     static readonly JsonFileStorage UserStorage = new(Path.Combine(
@@ -32,6 +34,7 @@ static class SoftKeyDriftStatus
     sealed record LegacyError(long BuildNumber, DateTimeOffset TimeUtc, string Step);
     internal sealed record UnlockActivity(string LogonId, long LockTick, DateTimeOffset LockTimeUtc,
         DateTimeOffset? ConfirmedTimeUtc, DateTimeOffset? FailedTimeUtc = null);
+    internal sealed record DesktopRecoveryActivity(DesktopRecoveryState State, DateTimeOffset TimeUtc, string LogonId);
     internal sealed record Item(string State, string Detail, bool Good = false, bool Warning = false);
     internal sealed record Snapshot(
         long InstalledBuild,
@@ -40,7 +43,20 @@ static class SoftKeyDriftStatus
         Item SignIn,
         Item AutoclickAndPrivilege = null,
         DateTimeOffset? CheckedAtUtc = null,
-        Item EdgeLaunch = null);
+        Item EdgeLaunch = null,
+        Item DesktopRecovery = null);
+
+    internal static void RecordDesktopRecovery(DesktopRecoveryState state) =>
+        UserStorage.Save(DesktopRecoveryFile, new DesktopRecoveryActivity(state, DateTimeOffset.UtcNow, CurrentLogonId()));
+
+    internal static Item DesktopRecoveryItem(DesktopRecoveryActivity activity) => activity?.State switch
+    {
+        DesktopRecoveryState.WaitingForDesktop => new("Väntar", "Återstarten fortsätter när skrivbordet är tillgängligt."),
+        DesktopRecoveryState.Restarting => new("Startar om", "SoftKey försöker öppna tangentbordet igen."),
+        DesktopRecoveryState.Restarted => new("Återstartad", "Tangentbordet svarade efter återstarten.", Good: true),
+        DesktopRecoveryState.Exhausted => new("Avbruten", "Den senaste återstarten nådde gränsen för försök.", Warning: true),
+        _ => null
+    };
 
     internal sealed class UpdateAttempt : IProgress<SoftKeyUpdates.Progress>
     {
@@ -161,7 +177,10 @@ static class SoftKeyDriftStatus
             }
             catch (Exception ex) when (IsReadError(ex) || ex is COMException) { }
         }
-        return new(build, update, unlock, signIn, autoclick, DateTimeOffset.UtcNow, edgeLaunch);
+        var activity = SoftKeyUpdates.CanInstall ? UserStorage.Load<DesktopRecoveryActivity>(DesktopRecoveryFile, null) : null;
+        var recovery = activity?.State is DesktopRecoveryState.WaitingForDesktop or DesktopRecoveryState.Restarting
+            && (activity.LogonId == null || activity.LogonId != CurrentLogonId()) ? null : DesktopRecoveryItem(activity);
+        return new(build, update, unlock, signIn, autoclick, DateTimeOffset.UtcNow, edgeLaunch, recovery);
     }
 
     internal static Item EdgeLaunchItem(bool enabled, bool running, EdgeLaunchSettings settings = null)
@@ -251,6 +270,7 @@ static class SoftKeyDriftStatus
         if (snapshot.SignIn?.Warning == true) count++;
         if (snapshot.AutoclickAndPrivilege?.Warning == true) count++;
         if (snapshot.EdgeLaunch?.Warning == true) count++;
+        if (snapshot.DesktopRecovery?.Warning == true) count++;
         return count;
     }
 
@@ -282,6 +302,8 @@ static class SoftKeyDriftStatus
             sb.AppendLine($"Autoklick & behörighet: {snapshot.AutoclickAndPrivilege.State} – {snapshot.AutoclickAndPrivilege.Detail}");
         if (snapshot.EdgeLaunch != null)
             sb.AppendLine($"Reservstart med mus: {snapshot.EdgeLaunch.State} – {snapshot.EdgeLaunch.Detail}");
+        if (snapshot.DesktopRecovery != null)
+            sb.AppendLine($"Återstart efter krasch: {snapshot.DesktopRecovery.State} – {snapshot.DesktopRecovery.Detail}");
         if (snapshot.Update != null)
         {
             sb.AppendLine();
@@ -312,6 +334,29 @@ static class SoftKeyDriftStatus
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct TokenGroupsHeader
+    {
+        public uint GroupCount;
+        public IntPtr FirstSid;
+        public uint FirstAttributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct TokenStatistics
+    {
+        public long TokenId;
+        public long AuthenticationId;
+        public long ExpirationTime;
+        public int TokenType;
+        public int ImpersonationLevel;
+        public uint DynamicCharged;
+        public uint DynamicAvailable;
+        public uint GroupCount;
+        public uint PrivilegeCount;
+        public long ModifiedId;
+    }
+
     [DllImport("kernel32.dll")]
     static extern IntPtr GetCurrentProcess();
 
@@ -321,6 +366,14 @@ static class SoftKeyDriftStatus
     [DllImport("advapi32.dll", SetLastError = true)]
     static extern bool GetTokenInformation(SafeAccessTokenHandle tokenHandle, int tokenInformationClass,
         out uint tokenInformation, int tokenInformationLength, out int returnLength);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool GetTokenInformation(SafeAccessTokenHandle tokenHandle, int tokenInformationClass,
+        IntPtr tokenInformation, int tokenInformationLength, out int returnLength);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool GetTokenInformation(SafeAccessTokenHandle tokenHandle, int tokenInformationClass,
+        out TokenStatistics tokenInformation, int tokenInformationLength, out int returnLength);
 
     internal static Item UnlockItem(bool enabled, UnlockActivity activity)
     {
@@ -405,40 +458,76 @@ static class SoftKeyDriftStatus
         }
     }
 
-    internal static void RecordLock()
+    internal static void RecordLock() => RecordLock(UserStorage, SoftKeyUpdates.CanInstall);
+
+    internal static void RecordLock(JsonFileStorage storage, bool enabled = true)
     {
-        if (!SoftKeyUpdates.CanInstall) return;
+        if (!enabled) return;
         string logonId = CurrentLogonId();
         if (logonId == null) return;
-        var previous = UserStorage.Load<UnlockActivity>(UnlockFile, null);
-        UserStorage.Save(UnlockFile, new UnlockActivity(logonId, Environment.TickCount64, DateTimeOffset.UtcNow, previous?.ConfirmedTimeUtc));
+        var previous = storage.Load<UnlockActivity>(UnlockFile, null);
+        storage.Save(UnlockFile, new UnlockActivity(logonId, Environment.TickCount64, DateTimeOffset.UtcNow, previous?.ConfirmedTimeUtc));
     }
 
-    internal static void RecordUnlockResult(bool ready)
+    internal static void RecordUnlockResult(bool ready) => RecordUnlockResult(UserStorage, ready, SoftKeyUpdates.CanInstall);
+
+    internal static void RecordUnlockResult(JsonFileStorage storage, bool ready, bool enabled = true)
     {
-        if (!SoftKeyUpdates.CanInstall) return;
-        var activity = UserStorage.Load<UnlockActivity>(UnlockFile, null);
+        if (!enabled) return;
+        var activity = storage.Load<UnlockActivity>(UnlockFile, null);
         long now = Environment.TickCount64;
         var time = DateTimeOffset.UtcNow;
         if (activity != null && activity.LogonId == CurrentLogonId()
             && activity.LockTick >= 0 && activity.LockTick <= now && activity.LockTimeUtc >= time.AddMilliseconds(-now).AddSeconds(-5)
             && (activity.ConfirmedTimeUtc == null || activity.ConfirmedTimeUtc < activity.LockTimeUtc))
-            UserStorage.Save(UnlockFile, ready ? activity with { ConfirmedTimeUtc = time, FailedTimeUtc = null }
+            storage.Save(UnlockFile, ready ? activity with { ConfirmedTimeUtc = time, FailedTimeUtc = null }
                 : activity with { FailedTimeUtc = time });
     }
 
     internal static string LocalTime(DateTimeOffset time) =>
         time.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.GetCultureInfo("sv-SE"));
 
-    static string CurrentLogonId()
+    internal static string CurrentLogonId()
     {
         try
         {
-            using var identity = WindowsIdentity.GetCurrent();
-            return identity.Groups?.OfType<SecurityIdentifier>()
-                .FirstOrDefault(sid => sid.Value.StartsWith("S-1-5-5-", StringComparison.Ordinal))?.Value;
+            if (!OpenProcessToken(GetCurrentProcess(), 0x0008, out var token)) return null;
+            using (token)
+                return ReadTokenLogonSid(token) ?? ReadTokenAuthenticationId(token);
         }
-        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or Win32Exception) { return null; }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or Win32Exception or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    static string ReadTokenLogonSid(SafeAccessTokenHandle token)
+    {
+        const int TokenLogonSid = 28;
+        GetTokenInformation(token, TokenLogonSid, IntPtr.Zero, 0, out int size);
+        if (size < Marshal.SizeOf<TokenGroupsHeader>()) return null;
+        IntPtr buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            if (!GetTokenInformation(token, TokenLogonSid, buffer, size, out _)) return null;
+            var header = Marshal.PtrToStructure<TokenGroupsHeader>(buffer);
+            return header.GroupCount > 0 && header.FirstSid != IntPtr.Zero
+                ? new SecurityIdentifier(header.FirstSid).Value
+                : null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    static string ReadTokenAuthenticationId(SafeAccessTokenHandle token)
+    {
+        const int TokenStatisticsInfo = 10;
+        if (!GetTokenInformation(token, TokenStatisticsInfo, out TokenStatistics stats, Marshal.SizeOf<TokenStatistics>(), out _)
+            || stats.AuthenticationId == 0)
+            return null;
+        return FormattableString.Invariant($"LUID:{stats.AuthenticationId:X16}");
     }
 
     static bool IsReadError(Exception error) => error is IOException or UnauthorizedAccessException or SecurityException;

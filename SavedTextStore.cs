@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 // Keep persisted values stable, including the text entries from earlier versions.
@@ -23,15 +25,77 @@ sealed record SavedTextEntry(Guid Id, string Name, SavedTextKind Kind, byte[] En
 sealed class SavedTextStore(JsonFileStorage storage)
 {
     const string FileName = "saved-text.json";
+    const string RecoveryFile = "saved-text-recovery.json";
+    static readonly byte[] RecoveryEntropy = Encoding.UTF8.GetBytes("SoftKey.SavedTexts.Recovery.v1");
     readonly object writeLock = new();
 
-    SavedTextEntry[] ReadAll() => storage.Load(FileName, Array.Empty<SavedTextEntry>(), useBackup: false)
+    static SavedTextEntry[] ValidEntries(SavedTextEntry[] entries) => entries
         .Where(entry => entry is { Name.Length: > 0, Encrypted.Length: > 0 }
             && entry.Id != Guid.Empty && Enum.IsDefined(entry.Kind))
         .OrderBy(entry => entry.Kind).ThenBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)
         .ToArray();
 
-    public SavedTextEntry[] Read() => ReadAll().Where(entry => IsSpecificKind(entry.Kind)).ToArray();
+    public SavedTextEntry[] Read()
+    {
+        lock (writeLock)
+            return TryReadSnapshot(out var entries) ? entries.Where(entry => IsSpecificKind(entry.Kind)).ToArray() : [];
+    }
+
+    public void EnsureRecoveryCopy()
+    {
+        lock (writeLock)
+        {
+            if (storage.ReadCurrent(RecoveryFile, out byte[] _) != JsonFileStorage.ReadResult.Missing
+                || storage.ReadCurrent(FileName, out SavedTextEntry[] entries) != JsonFileStorage.ReadResult.Valid) return;
+            WriteRecoveryCopy(ValidEntries(entries));
+        }
+    }
+
+    bool TryReadSnapshot(out SavedTextEntry[] entries)
+    {
+        var primary = storage.ReadCurrent(FileName, out entries);
+        if (primary == JsonFileStorage.ReadResult.Valid)
+        {
+            entries = ValidEntries(entries);
+            return true;
+        }
+        entries = [];
+        var reserve = storage.ReadCurrent(RecoveryFile, out byte[] protectedSnapshot);
+        if (reserve != JsonFileStorage.ReadResult.Valid)
+            return primary == JsonFileStorage.ReadResult.Missing && reserve == JsonFileStorage.ReadResult.Missing;
+
+        byte[] bytes = null;
+        try
+        {
+            bytes = ProtectedData.Unprotect(protectedSnapshot, RecoveryEntropy, DataProtectionScope.CurrentUser);
+            var snapshot = JsonSerializer.Deserialize<SavedTextEntry[]>(bytes);
+            if (snapshot == null) return false;
+            entries = ValidEntries(snapshot);
+            return true;
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException) { return false; }
+        finally { if (bytes != null) CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    bool SaveSnapshot(SavedTextEntry[] entries)
+    {
+        // A confirmed change, including a deletion, has the same contents in both copies.
+        // Write the recovery copy first so it never holds an older snapshot after a successful change.
+        if (storage.ReadCurrent(FileName, out SavedTextEntry[] _) == JsonFileStorage.ReadResult.Unavailable) return false;
+        return WriteRecoveryCopy(entries) && storage.Save(FileName, entries, keepBackup: false, repairInvalid: true);
+    }
+
+    bool WriteRecoveryCopy(SavedTextEntry[] entries)
+    {
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(entries);
+        try
+        {
+            byte[] encrypted = ProtectedData.Protect(bytes, RecoveryEntropy, DataProtectionScope.CurrentUser);
+            return storage.Save(RecoveryFile, encrypted, keepBackup: false, repairInvalid: true);
+        }
+        catch (CryptographicException) { return false; }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
 
     public static bool IsSpecificKind(SavedTextKind kind)
         => kind is SavedTextKind.Email or SavedTextKind.Password or SavedTextKind.Phone;
@@ -50,8 +114,8 @@ sealed class SavedTextStore(JsonFileStorage storage)
         {
             var replacement = Protect(id, name, kind, value);
             lock (writeLock)
-                return storage.Save(FileName, ReadAll().Where(entry => entry.Id != id)
-                    .Append(replacement).ToArray(), keepBackup: false);
+                return TryReadSnapshot(out var entries) &&
+                    SaveSnapshot(entries.Where(entry => entry.Id != id).Append(replacement).ToArray());
         }
         catch (CryptographicException) { return false; }
     }
@@ -59,7 +123,7 @@ sealed class SavedTextStore(JsonFileStorage storage)
     public bool Remove(Guid id)
     {
         lock (writeLock)
-            return storage.Save(FileName, ReadAll().Where(entry => entry.Id != id).ToArray(), keepBackup: false);
+            return TryReadSnapshot(out var entries) && SaveSnapshot(entries.Where(entry => entry.Id != id).ToArray());
     }
 
     public static SavedTextEntry[] PrepareRestore(EncryptedSavedTextsPayload backup, string password) =>
@@ -87,8 +151,8 @@ sealed class SavedTextStore(JsonFileStorage storage)
         var replacements = new Dictionary<Guid, SavedTextEntry>();
         foreach (var entry in entries) replacements[entry.Id] = entry;
         lock (writeLock)
-            return storage.Save(FileName, ReadAll().Where(entry => !replacements.ContainsKey(entry.Id))
-                .Concat(replacements.Values).ToArray(), keepBackup: false);
+            return TryReadSnapshot(out var existing) && SaveSnapshot(existing.Where(entry => !replacements.ContainsKey(entry.Id))
+                .Concat(replacements.Values).ToArray());
     }
 
     static SavedTextEntry Protect(Guid id, string name, SavedTextKind kind, byte[] value)

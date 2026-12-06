@@ -211,14 +211,14 @@ static class SoftKeyUpdateInstaller
             setStep("check-desktop-process");
             oldDesktop = TryOpenDesktopProcess(request.DesktopPid, request.DesktopStartedTicks, desktopExe);
 
+            setStep("acquire-install-lock");
+            using var installLock = AcquireInstallLock(main);
+            using var configurationLock = AcquireStartupConfigurationLock();
+            if (SoftKeyUpdateRecovery.IsPending(main))
+                throw new InvalidOperationException("En tidigare uppdatering behöver återställas vid omstart.");
             setStep("read-logon-registration");
             var (logonEnabled, separateLogon) = ReadLogonRegistration(main, logon);
             if (separateLogon) StartupTrust.ProtectedDirectory(logon);
-
-            setStep("acquire-install-lock");
-            using var installLock = AcquireInstallLock(main);
-            if (SoftKeyUpdateRecovery.IsPending(main))
-                throw new InvalidOperationException("En tidigare uppdatering behöver återställas vid omstart.");
             string runner = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
             CleanupOldRunners(main, runner);
             using var installerIdentity = WindowsIdentity.GetCurrent();
@@ -315,12 +315,13 @@ static class SoftKeyUpdateInstaller
                 setStep("prepare-recovery");
                 report(71, "Förbereder återställning", "Sparar den fungerande versionen innan programfilerna byts.");
                 journal = SoftKeyUpdateRecovery.Prepare(main, logon, stage, separateLogon,
-                    files.Select(file => (file.Name, file.SignIn)));
+                    files.Select(file => (file.Name, file.SignIn)), guardSignIn: logonEnabled);
                 SoftKeyUpdateRecovery.RegisterTask(runner);
                 recoveryRegistered = true;
                 SoftKeyDriftStatus.RecordInstaller(main, new(request.BuildNumber, DateTimeOffset.UtcNow,
                     UpdateStage.Installation, UpdateOutcome.Running));
                 SoftKeyUpdateRecovery.Begin(main, journal);
+                SoftKeyUpdateRecovery.SetSignInReserve(main, logon, journal, active: true);
 
                 for (int i = 0; i < files.Count; i++)
                 {
@@ -367,8 +368,9 @@ static class SoftKeyUpdateInstaller
                         RestartLoginBroker(main, pausedBroker, confirmReady: true);
                     }
                     setStep("write-installed-build");
-                });
+                }, finishSignIn: () => SoftKeyUpdateRecovery.SetSignInReserve(main, logon, journal, active: false));
                 completed = true;
+                DeleteUnusedSignInReserve(stage);
                 PruneCompletedBackups(main, stage, installedBuild, files.Count);
             }
             catch (Exception installError)
@@ -420,6 +422,7 @@ static class SoftKeyUpdateInstaller
         StartupTrust.Verify(Path.Combine(runner, "SoftKey.Startup.exe"));
         StartupTrust.Verify(Path.Combine(runner, "SoftKey.Startup.dll"));
         using var installLock = AcquireInstallLock(main);
+        using var configurationLock = AcquireStartupConfigurationLock();
         if (SoftKeyUpdateRecovery.IsPending(main))
         {
             long build = SoftKeyDriftStatus.ReadInstaller(main)?.BuildNumber ?? 0;
@@ -455,6 +458,41 @@ static class SoftKeyUpdateInstaller
 
     internal static bool HasPendingRecovery() => KeyboardLayoutSettings.IsInstalled
         && SoftKeyUpdateRecovery.IsPending(ExpectedMainDirectory());
+
+    internal static bool CanStartSignIn(string directory)
+    {
+        if (!HasPendingRecovery()) return true;
+        string main = ExpectedMainDirectory();
+        return CanUseRegisteredSignIn(main, directory, LogonRegistration.ReadExecutable());
+    }
+
+    internal static bool CanUseRegisteredSignIn(string main, string directory, string registeredExecutable) =>
+        File.Exists(Path.Combine(main, SoftKeyUpdateRecovery.PendingFile))
+        && !File.Exists(Path.Combine(main, SoftKeyUpdateRecovery.LegacyPendingFile))
+        && string.Equals(Path.Combine(directory, "SoftKey.Logon.exe"), registeredExecutable, StringComparison.OrdinalIgnoreCase);
+
+    internal static string PendingSignInDirectory()
+    {
+        try
+        {
+            string main = ExpectedMainDirectory();
+            if (!File.Exists(Path.Combine(main, SoftKeyUpdateRecovery.PendingFile))) return null;
+            string executable = LogonRegistration.ReadExecutable();
+            if (string.IsNullOrEmpty(executable)) return null;
+            var journal = SoftKeyUpdateRecovery.Read(main);
+            string reserve = SoftKeyUpdateRecovery.SignInReserve(main, journal);
+            return journal.GuardSignIn && CanUseRegisteredSignIn(main, reserve, executable) ? reserve : null;
+        }
+        catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex)) { return null; }
+    }
+
+    static SingleInstance AcquireStartupConfigurationLock()
+    {
+        var instance = new SingleInstance(@"Global\SoftKey.Startup.Configuration.v1", waitMilliseconds: 30000);
+        if (instance.IsOwner) return instance;
+        instance.Dispose();
+        throw new TimeoutException("En ändring av SoftKeys startinställningar pågår.");
+    }
 
     static FileStream AcquireInstallLock(string main) => new(Path.Combine(main, ".install.lock"),
         FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
@@ -876,6 +914,7 @@ static class SoftKeyUpdateInstaller
                     if (!TryReadBackupVersion(marker, out long oldBuild) || oldBuild >= previousBuild) continue;
 
                     // Completed stages are flat. Keep recovery folders, links and unfamiliar files.
+                    DeleteUnusedSignInReserve(backup.FullName);
                     var entries = backup.GetFileSystemInfos();
                     if (!entries.All(IsKnownBackupFile)) continue;
                     foreach (var file in entries)
@@ -912,6 +951,24 @@ static class SoftKeyUpdateInstaller
             || (entry.Extension == ".backup"
                 && int.TryParse(entry.Name.AsSpan(0, entry.Name.Length - entry.Extension.Length),
                     NumberStyles.None, CultureInfo.InvariantCulture, out _)));
+
+    static void DeleteUnusedSignInReserve(string stage)
+    {
+        try
+        {
+            var reserve = new DirectoryInfo(Path.Combine(stage, SoftKeyUpdateRecovery.SignInReserveFolder));
+            if (!reserve.Exists || (reserve.Attributes & FileAttributes.ReparsePoint) != 0) return;
+            if (string.Equals(LogonRegistration.ReadExecutable(), Path.Combine(reserve.FullName, "SoftKey.Logon.exe"),
+                StringComparison.OrdinalIgnoreCase)) return;
+            var entries = reserve.GetFileSystemInfos();
+            if (!entries.All(file => file is FileInfo && (file.Attributes & FileAttributes.ReparsePoint) == 0
+                && (file.Name == SoftKeyUpdateRecovery.SignInSettingsFile
+                    || (SoftKeyUpdateArchive.ExpectedFiles.Contains(file.Name) && SoftKeyUpdateRecovery.IsSignInFile(file.Name))))) return;
+            foreach (var file in entries) file.Delete();
+            reserve.Delete();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 
     static void TryDeleteDirectory(string path, string expectedParent)
     {

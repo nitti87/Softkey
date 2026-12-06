@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Principal;
+using System.Threading;
 using System.Windows;
 using Microsoft.Win32;
 
@@ -16,14 +17,20 @@ static class LogonProgram
         using var identity = WindowsIdentity.GetCurrent();
         // Only Windows may start the real sign-in keyboard. UIAccess alone does not grant this context.
         if (!preview && !registeredLaunch) return 2;
-        if (registeredLaunch && !SoftKeyUpdateInstaller.WaitForPendingRecovery()) return 1;
         if (registeredLaunch && !DesktopContext.IsSecure)
         {
+            if (string.Equals(SoftKeyUpdateInstaller.PendingSignInDirectory(),
+                System.IO.Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase)) return 0;
             LockedDesktopBroker.Run();
             return 0;
         }
         if (!preview && !identity.IsSystem) return 2;
         if (preview && (identity.IsSystem || DesktopContext.IsSecure)) return 2;
+        // Keep a Winlogon launch alive if Windows used the previous path before seeing the registry switch.
+        if (registeredLaunch)
+            while (LogonRegistration.ReadState() != false && !SoftKeyUpdateInstaller.CanStartSignIn(AppContext.BaseDirectory))
+                Thread.Sleep(250);
+        if (registeredLaunch && LogonRegistration.ReadState() == false) return 0;
         if (!preview) StartupPriority.Apply();
         try
         {

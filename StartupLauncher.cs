@@ -75,7 +75,9 @@ static class StartupLauncher
         if (!existing)
         {
             installation.Validate(false, true);
-            if (!enabled() || !IsUnlockedDesktop() || !LaunchFromExplorer(installation, arguments)) return false;
+            if (!enabled() || !IsUnlockedDesktop()
+                || !(LaunchFromExplorer(installation, arguments)
+                    || (arguments.Length > 0 && LaunchWithoutExplorer(installation, arguments)))) return false;
         }
         var wait = Stopwatch.StartNew();
         while (wait.ElapsedMilliseconds < 10000 && IsUnlockedDesktop())
@@ -121,7 +123,22 @@ static class StartupLauncher
         using var instance = new SingleInstance(LaunchMutex(sid), waitMilliseconds: 11_000);
         if (!instance.IsOwner || !IsUnlockedDesktop()) return false;
         string arguments = FormattableString.Invariant($"{DesktopCrashRecovery.RestartArgument} {attempt}");
-        return TryLaunchDesktop(installation, sid, () => true, arguments: arguments);
+        try { return TryLaunchDesktop(installation, sid, () => true, arguments: arguments); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException
+            or System.IO.IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        { return false; }
+    }
+
+    static bool LaunchWithoutExplorer(StartupInstallation installation, string arguments)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        if (identity.IsSystem || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)
+            || !IsUnlockedDesktop()) return false;
+        using var process = Process.Start(new ProcessStartInfo(installation.MainExecutable)
+        {
+            Arguments = arguments, WorkingDirectory = installation.Root, UseShellExecute = true
+        });
+        return process != null;
     }
 
     // Only the signed-in user's broker calls this after a reported secure-keyboard visit.

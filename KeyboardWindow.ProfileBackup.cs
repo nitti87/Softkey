@@ -13,8 +13,39 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 sealed record ProfileSignInRestoreStep(ProfileBackupParts Part, string Label, Func<Task> ApplyAsync, bool Confirmed = false);
+sealed record ProfileRestoreSignInRequest(ProfileBackupParts Part, string Label, StartupRequest Request, bool Confirmed = false);
+sealed record ProfileRestoreCheckpoint(string Fingerprint, ProfileBackupParts Selected, ProfileBackupParts Completed,
+    ProfileBackupParts Active, ProfileRestoreSignInRequest[] SignIn, int AddedWords = 0, int RestoredSecrets = 0)
+{
+    public bool IsComplete => Completed == Selected && Active == ProfileBackupParts.None && SignIn.All(step => step.Confirmed);
 
-sealed record ProfileRestoreResult(string Summary, IReadOnlyList<ProfileSignInRestoreStep> SignInSteps)
+    public string Describe()
+    {
+        static string Parts(ProfileBackupParts selected)
+        {
+            var labels = new List<string>();
+            if (selected.HasFlag(ProfileBackupParts.Autoclick)) labels.Add("Autoklick");
+            if (selected.HasFlag(ProfileBackupParts.KeyboardAndDragKey)) labels.Add("Tangentbord och DragKey");
+            if (selected.HasFlag(ProfileBackupParts.StartupAndEdge)) labels.Add("Startup och Kantstart");
+            if (selected.HasFlag(ProfileBackupParts.Words)) labels.Add("Ordlista");
+            if (selected.HasFlag(ProfileBackupParts.SavedTexts)) labels.Add("Sparade poster");
+            return string.Join(", ", labels);
+        }
+
+        var lines = new List<string>();
+        if (Completed != ProfileBackupParts.None) lines.Add($"Sparat på skrivbordet – {Parts(Completed)}.");
+        if (Active != ProfileBackupParts.None) lines.Add($"Saknar bekräftelse – {Parts(Active)}.");
+        var waiting = Selected & ~(Completed | Active);
+        if (waiting != ProfileBackupParts.None) lines.Add($"Återstår – {Parts(waiting)}.");
+        var signIn = SignIn.Where(step => !step.Confirmed).Select(step => step.Label).ToArray();
+        if (signIn.Length > 0) lines.Add($"Återstår på inloggningsskärmen – {string.Join(", ", signIn)}.");
+        lines.Add("Välj samma säkerhetskopia och samma delar för att fortsätta.");
+        return string.Join("\n", lines);
+    }
+}
+
+sealed record ProfileRestoreResult(string Summary, IReadOnlyList<ProfileSignInRestoreStep> SignInSteps,
+    Action<int> RecordSignInConfirmation = null)
 {
     public ProfileBackupParts PendingSignInParts => SignInSteps.Where(step => !step.Confirmed)
         .Aggregate(ProfileBackupParts.None, (parts, step) => parts | step.Part);
@@ -23,12 +54,14 @@ sealed record ProfileRestoreResult(string Summary, IReadOnlyList<ProfileSignInRe
     public async Task<ProfileRestoreResult> VerifySignInAsync()
     {
         var result = new List<ProfileSignInRestoreStep>(SignInSteps.Count);
-        foreach (var step in SignInSteps)
+        for (int i = 0; i < SignInSteps.Count; i++)
         {
+            var step = SignInSteps[i];
             if (step.Confirmed) { result.Add(step); continue; }
             try
             {
                 await step.ApplyAsync();
+                RecordSignInConfirmation?.Invoke(i);
                 result.Add(step with { Confirmed = true });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
@@ -44,6 +77,7 @@ sealed record ProfileRestoreResult(string Summary, IReadOnlyList<ProfileSignInRe
 partial class KeyboardWindow
 {
     const string ProfileBackupFilter = "SoftKey-säkerhetskopia (*.softkey-profile.json)|*.softkey-profile.json";
+    const string RestoreCheckpointFile = "profile-restore-status.json";
     ProfileBackupWindow profileBackupWindow;
     bool profileFilePickerOpen;
     bool exportSecretsAuthorized;
@@ -90,7 +124,8 @@ partial class KeyboardWindow
             exportProfile: ExportProfileWithSelection,
             applyRestoreAsync: ApplyProfileBackupLiveAsync,
             authorizeExportAsync: AuthorizeSecretExportAsync,
-            revokeExportAuthorization: () => exportSecretsAuthorized = false)
+            revokeExportAuthorization: () => exportSecretsAuthorized = false,
+            interruptedRestore: ReadRestoreCheckpoint() is { IsComplete: false } interrupted ? interrupted.Describe() : null)
         {
             Owner = this,
             Topmost = cfg.AlwaysOnTop
@@ -252,12 +287,22 @@ partial class KeyboardWindow
         if (steps.Count == 0)
             throw new InvalidOperationException("Inga valda delar kunde läsas in från filen.");
 
-        var completed = ProfileBackupParts.None;
-        var signInSteps = new List<ProfileSignInRestoreStep>();
+        var selected = steps.Aggregate(ProfileBackupParts.None, (parts, part) => parts | part);
+        string fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(backup)));
+        var previous = ReadRestoreCheckpoint();
+        var checkpoint = previous is { IsComplete: false } && previous.Selected == selected && previous.Fingerprint == fingerprint
+            ? previous : new ProfileRestoreCheckpoint(fingerprint, selected, ProfileBackupParts.None, ProfileBackupParts.None, []);
+        var completed = checkpoint.Completed;
+        var signInRequests = checkpoint.SignIn.ToList();
         bool syncSignIn = BackupApplySignInOverride != null || (useInstalledLayout && BackupStartupServiceOverride == null);
-        int currentStep = 0;
-        int addedWords = 0;
-        int restoredSecrets = 0;
+        int currentStep = 0, addedWords = checkpoint.AddedWords, restoredSecrets = checkpoint.RestoredSecrets;
+
+        void Record(ProfileRestoreCheckpoint next)
+        {
+            if (!storage.Save(RestoreCheckpointFile, next, keepBackup: false, repairInvalid: true))
+                throw new InvalidOperationException("Kunde inte spara återställningens läge. Försök igen.");
+            checkpoint = next;
+        }
 
         async Task PauseStepAsync()
         {
@@ -268,6 +313,8 @@ partial class KeyboardWindow
         foreach (var part in steps)
         {
             currentStep++;
+            if (completed.HasFlag(part)) continue;
+            Record(checkpoint with { Active = part });
             switch (part)
             {
                 case ProfileBackupParts.Autoclick:
@@ -345,10 +392,20 @@ partial class KeyboardWindow
                     break;
             }
             completed |= part;
+            Record(checkpoint with { Completed = completed, Active = ProfileBackupParts.None,
+                SignIn = signInRequests.ToArray(), AddedWords = addedWords, RestoredSecrets = restoredSecrets });
         }
 
-        var result = new ProfileRestoreResult(BuildRestoreSummary(steps.Count, completed, addedWords, restoredSecrets), signInSteps);
-        if (signInSteps.Count > 0)
+        var signInSteps = signInRequests.Select(step => new ProfileSignInRestoreStep(step.Part, step.Label,
+            () => BackupApplySignInOverride?.Invoke(step.Request) ?? ApplyBackupSignInAsync(step.Request), step.Confirmed)).ToArray();
+        var result = new ProfileRestoreResult(BuildRestoreSummary(steps.Count, completed, addedWords, restoredSecrets), signInSteps,
+            confirmed =>
+            {
+                var requests = checkpoint.SignIn.ToArray();
+                requests[confirmed] = requests[confirmed] with { Confirmed = true };
+                Record(checkpoint with { SignIn = requests });
+            });
+        if (result.HasPendingSignIn)
         {
             cover?.ReportSignIn(completed);
             await Dispatcher.Yield(DispatcherPriority.Background);
@@ -359,8 +416,13 @@ partial class KeyboardWindow
         return result;
 
         void QueueSignInStep(ProfileBackupParts part, string label, StartupRequest request) =>
-            signInSteps.Add(new(part, label, () => BackupApplySignInOverride?.Invoke(request) ?? ApplyBackupSignInAsync(request)));
+            signInRequests.Add(new(part, label, request));
     }
+
+    ProfileRestoreCheckpoint ReadRestoreCheckpoint() =>
+        storage?.Load<ProfileRestoreCheckpoint>(RestoreCheckpointFile, null, useBackup: false) is
+            { Fingerprint.Length: 64, SignIn: not null } checkpoint && checkpoint.SignIn.All(step => step?.Request != null)
+            ? checkpoint : null;
 
     static Task ApplyBackupSignInAsync(StartupRequest request)
     {

@@ -154,6 +154,10 @@ function Initialize-DragKeySize {
 }
 try {
     if (Get-Process -Name SoftKey -ErrorAction SilentlyContinue) { throw 'Close SoftKey before updating.' }
+    if ((Test-Path -LiteralPath (Join-Path $mainRoot '.update-pending.json')) -or
+        (Test-Path -LiteralPath (Join-Path $mainRoot '.update-pending-v2.json'))) {
+        throw 'En tidigare SoftKey-uppdatering väntar på återställning vid Windows-start.'
+    }
     $at = $machine.OpenSubKey("$script:SoftKeyAccessibilityPath\ATs\$script:SoftKeyLogonAtName")
     try { $registeredExe = if ($at) { $at.GetValue('StartExe', '') } else { '' } }
     finally { if ($at) { $at.Dispose() } }

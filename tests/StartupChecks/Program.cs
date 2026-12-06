@@ -70,6 +70,7 @@ static class StartupChecks
                 SystemShortcutLogic();
                 DesktopRecovery();
                 InterruptedUpdateRecovery();
+                SignInReserveRecovery();
                 CornerLaunchGesture();
                 EdgeLaunchGeometry();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -102,6 +103,7 @@ static class StartupChecks
             if (args.Length == 1 && args[0] == "--word-list")
             {
                 ProfileBackupRoundTrip();
+                SavedTextReplicaRecovery();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 WordListRowActions();
                 SuggestionHeight();
@@ -615,6 +617,7 @@ static class StartupChecks
             var journal = SoftKeyUpdateRecovery.Prepare(main, logon, stage, separateSignIn: true, files);
             Check(!SoftKeyUpdateRecovery.IsPending(main), "a failed preparation leaves the current installation selected");
             SoftKeyUpdateRecovery.Begin(main, journal);
+            File.Move(Path.Combine(main, SoftKeyUpdateRecovery.PendingFile), Path.Combine(main, SoftKeyUpdateRecovery.LegacyPendingFile));
             File.WriteAllText(Destination(files[0]), next);
             File.Delete(Destination(files[^1]));
             File.WriteAllText(version, "42");
@@ -679,6 +682,90 @@ static class StartupChecks
         finally { directory.Delete(recursive: true); }
     }
 
+    static void SignInReserveRecovery()
+    {
+        var root = Directory.CreateTempSubdirectory("SoftKey-sign-in-reserve-");
+        try
+        {
+            foreach (bool separate in new[] { false, true })
+            {
+                var test = root.CreateSubdirectory(separate ? "separate" : "integrated");
+                string main = test.CreateSubdirectory("desktop").FullName;
+                string logon = separate ? test.CreateSubdirectory("logon").FullName : main;
+                string stage = Directory.CreateDirectory(Path.Combine(main, SoftKeyUpdateRecovery.StagePrefix + Guid.NewGuid().ToString("N"))).FullName;
+                var mainFiles = SoftKeyUpdateArchive.ExpectedFiles.Select(name => (Name: name, SignIn: false));
+                var signInFiles = SoftKeyUpdateArchive.ExpectedFiles.Where(SoftKeyUpdateRecovery.IsSignInFile).ToArray();
+                var files = separate ? mainFiles.Concat(signInFiles.Select(name => (Name: name, SignIn: true))) : mainFiles;
+                foreach (var file in files) File.WriteAllText(Path.Combine(file.SignIn ? logon : main, file.Name), file.Name);
+                File.WriteAllText(Path.Combine(logon, SoftKeyUpdateRecovery.SignInSettingsFile), """{"DwellMs":950}""");
+                var journal = SoftKeyUpdateRecovery.Prepare(main, logon, stage, separate, files, guardSignIn: true);
+                string reserve = SoftKeyUpdateRecovery.SignInReserve(main, journal);
+                string original = Path.Combine(logon, "SoftKey.Logon.exe");
+                string registered = original;
+                void Switch(string from, string to)
+                {
+                    if (registered != from && registered != to) throw new InvalidOperationException("Unexpected registration.");
+                    registered = to;
+                }
+                void Protect(bool active) => SoftKeyUpdateRecovery.SetSignInReserve(main, logon, journal, active, Switch, _ => { });
+
+                SoftKeyUpdateRecovery.Begin(main, journal);
+                Check(SoftKeyUpdateInstaller.CanUseRegisteredSignIn(main, logon, registered),
+                    "the original sign-in files can still load before replacement starts");
+                Protect(true);
+                File.WriteAllText(original, "mixed update");
+                Check(signInFiles.All(name => File.ReadAllText(Path.Combine(reserve, name)) == name)
+                    && File.ReadAllText(Path.Combine(reserve, SoftKeyUpdateRecovery.SignInSettingsFile)).Contains("950")
+                    && SoftKeyUpdateInstaller.CanUseRegisteredSignIn(main, reserve, registered)
+                    && !SoftKeyUpdateInstaller.CanUseRegisteredSignIn(main, logon, registered),
+                    "an interrupted update leaves all previous sign-in files and dwell settings on the registered path");
+                SoftKeyUpdateRecovery.Restore(main, logon, SoftKeyUpdateRecovery.Read(main), active =>
+                {
+                    if (!active && File.ReadAllText(original) != "SoftKey.Logon.exe") throw new InvalidOperationException("Mixed files selected.");
+                    Protect(active);
+                });
+                Check(registered == original && !SoftKeyUpdateRecovery.IsPending(main),
+                    "the original registration is restored only after the previous payload is complete");
+
+                SoftKeyUpdateRecovery.Begin(main, journal);
+                Protect(true);
+                SoftKeyUpdateRecovery.Commit(main, stage, 2, 1, finishSignIn: () => Protect(false));
+                Check(registered == original && !SoftKeyUpdateRecovery.IsPending(main),
+                    "a verified update selects the complete installation and clears the recovery journal");
+            }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    static void SavedTextReplicaRecovery()
+    {
+        var root = Directory.CreateTempSubdirectory("SoftKey-saved-text-recovery-");
+        try
+        {
+            var store = new SavedTextStore(new JsonFileStorage(root.FullName));
+            Guid deleted = Guid.NewGuid(), kept = Guid.NewGuid();
+            Check(store.Save(deleted, "Deleted test entry", SavedTextKind.Email, Encoding.UTF8.GetBytes("delete@example.com"))
+                && store.Save(kept, "Kept test entry", SavedTextKind.Phone, Encoding.UTF8.GetBytes("0123456789"))
+                && store.Remove(deleted), "saved text commits update both copies, including deletions");
+            string primary = Path.Combine(root.FullName, "saved-text.json");
+            string reserve = Path.Combine(root.FullName, "saved-text-recovery.json");
+            Check(!File.ReadAllText(reserve).Contains("Kept test entry"), "the reserve also encrypts saved text labels");
+            File.WriteAllText(primary, "{broken");
+            var reopened = new SavedTextStore(new JsonFileStorage(root.FullName));
+            var entries = reopened.Read();
+            Check(entries.Length == 1 && entries[0].Id == kept
+                && Encoding.UTF8.GetString(SavedTextStore.Open(entries[0])) == "0123456789",
+                "a damaged saved-text file recovers the latest encrypted entries without resurrecting deletions");
+            Check(reopened.Remove(kept) && reopened.Read().Length == 0,
+                "after recovery an edit can repair the damaged primary");
+            File.WriteAllText(primary, "{broken");
+            File.WriteAllText(reserve, "{also-broken");
+            Check(!reopened.Save(kept, "Test", SavedTextKind.Email, Encoding.UTF8.GetBytes("test@example.com"))
+                && File.ReadAllText(primary) == "{broken", "if both copies are damaged, a new entry cannot overwrite the user's data");
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     static void DesktopRecovery()
     {
         const uint abnormalExit = 0xc0000005;
@@ -694,18 +781,27 @@ static class StartupChecks
         Check(DesktopCrashRecovery.TryReadAttempt("2", out int attempt) && attempt == 2
             && !DesktopCrashRecovery.TryReadAttempt("3", out _) && !DesktopCrashRecovery.TryReadAttempt("-1", out _),
             "launch arguments cannot extend the allowed number of recovery attempts");
-        int transitionTicks = 0;
-        Check(DesktopCrashRecovery.WaitForInteractiveDesktop(() => ++transitionTicks >= 3, maxWaitMs: 1_000, stepMs: 250, sleep: _ => { })
-            && transitionTicks == 3
-            && !DesktopCrashRecovery.WaitForInteractiveDesktop(() => false, maxWaitMs: 500, stepMs: 250, sleep: _ => { }),
-            "crash recovery waits briefly across transient desktop transitions and stops when the desktop stays locked");
+        long elapsed = 0;
+        int launches = 0;
+        var states = new List<DesktopRecoveryState>();
+        Check(DesktopCrashRecovery.RecoverWhenReady(() => elapsed >= 120_000, () => ++launches == 2, states.Add,
+                delay => elapsed += delay)
+            && launches == 2 && states.SequenceEqual(new[] { DesktopRecoveryState.WaitingForDesktop,
+                DesktopRecoveryState.Restarting, DesktopRecoveryState.Restarted }),
+            "a long lock does not consume any launch attempts and transient launch failures are retried after unlock");
+        launches = 0;
+        states.Clear();
+        Check(!DesktopCrashRecovery.RecoverWhenReady(() => true, () => { launches++; return false; }, states.Add, _ => { })
+            && launches == 3 && states.Last() == DesktopRecoveryState.Exhausted,
+            "persistent launch failure has a bounded retry count and is reported in Driftstatus");
 
         var startupHang = new DesktopHangMonitor();
         startupHang.Observe(0, false, false);
         for (int now = 1_000; now < 46_000; now += 1000) startupHang.Observe(now, false, true);
-        Check(startupHang.Observe(46_000, false, true) && startupHang.ResponsiveLifetime(100_000) == 0,
+        Check(startupHang.Observe(46_000, false, true) && startupHang.ResponsiveLifetime() == 0,
             "a live process that never shows the keyboard offers recovery without resetting its retry limit");
-        Check(!startupHang.Observe(47_000, true, true) && startupHang.ResponsiveLifetime(48_000) == 1000,
+        Check(!startupHang.Observe(47_000, true, true) && !startupHang.Observe(48_000, true, true)
+            && startupHang.ResponsiveLifetime() == 1000,
             "a late startup heartbeat dismisses recovery and begins the responsive lifetime");
         Check(!startupHang.Observe(98_000, false, true), "sleep does not consume the recovery timeout");
 
@@ -718,6 +814,10 @@ static class StartupChecks
         for (int now = 123_000; now <= 151_000; now += 1000) hang.Observe(now, false, true);
         Check(!hang.Observe(152_000, false, false) && !hang.Observe(153_000, false, true),
             "the lock screen resets the hang interval before returning to the desktop");
+        Check(hang.ResponsiveLifetime() < 60_000, "a long hang or lock never makes an unstable run eligible for more restarts");
+        for (int now = 154_000; now <= 214_000; now += 1000) hang.Observe(now, true, true);
+        Check(hang.ResponsiveLifetime() == 60_000 && DesktopCrashRecovery.NextAttempt(abnormalExit, 2, hang.ResponsiveLifetime()) == 1,
+            "only a continuous minute of heartbeats replenishes the restart budget");
 
         using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
         string executable = Environment.ProcessPath;
@@ -5656,6 +5756,35 @@ static class StartupChecks
             backup.LoadFromPath(fourPartPath);
             Check(!resultCard.IsVisible && !backup.RetrySignInAsync().GetAwaiter().GetResult(),
                 "another backup file clears the previous Windows result and retry action");
+
+            var recoveryParts = ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.Words;
+            string interruptedPath = Path.Combine(profile.FullName, "interrupted" + ProfileBackup.Extension);
+            ProfileBackup.Create(recoveryParts, new Settings { DwellMs = 975 }, mockStartup.State, mockEdge,
+                new Dictionary<string, int> { ["avbrottsprov"] = 1 }).Write(interruptedPath);
+            keyboard.BackupApplyEdgeLaunchOverride = _ => false;
+            backup.LoadFromPath(interruptedPath);
+            var failed = backup.RestoreSelectedAsync();
+            while (!failed.IsCompleted) Pump(20);
+            Check(!failed.GetAwaiter().GetResult() && storage.Load("settings.json", new Settings()).DwellMs == 975
+                && !storage.Load("words.json", new Dictionary<string, int>()).ContainsKey("avbrottsprov"),
+                "an interruption records completed autoclick separately from the active and remaining profile steps");
+            backup.Close();
+            Call(keyboard, "OpenProfileBackup");
+            backup = Field<ProfileBackupWindow>(keyboard, "profileBackupWindow");
+            Check(Field<Border>(backup, "interruptedRestoreCard") is { IsVisible: true } recoveryCard
+                && Descendants<TextBlock>(recoveryCard).Any(text => text.Text.Contains("Sparat på skrivbordet – Autoklick")
+                    && text.Text.Contains("Saknar bekräftelse – Startup och Kantstart") && text.Text.Contains("Återstår – Ordlista")),
+                "reopening the backup dialog shows which settings were saved and which still need work");
+            keyboard.BackupApplyEdgeLaunchOverride = _ => true;
+            Field<Settings>(keyboard, "cfg").DwellMs = 1100;
+            backup.LoadFromPath(interruptedPath);
+            var resumed = backup.RestoreSelectedAsync();
+            while (!resumed.IsCompleted) Pump(20);
+            Check(resumed.GetAwaiter().GetResult()
+                && Field<Settings>(keyboard, "cfg").DwellMs == 1100
+                && storage.Load("words.json", new Dictionary<string, int>()).ContainsKey("avbrottsprov")
+                && !Field<Border>(backup, "interruptedRestoreCard").IsVisible,
+                "reselecting the same backup continues the remaining work without repeating a completed desktop step");
             backup.Close();
         }
         finally
@@ -6090,6 +6219,29 @@ static class StartupChecks
             && SoftKeyDriftStatus.UnlockItem(true, observedLock with { FailedTimeUtc = restored.TimeUtc }).State == "Startfel"
             && SoftKeyDriftStatus.UnlockItem(true, observedLock with { ConfirmedTimeUtc = restored.TimeUtc }).State == "Fungerar",
             "a new lock replaces stale success with pending, failed or newly confirmed startup");
+
+        string logonId = SoftKeyDriftStatus.CurrentLogonId();
+        Check(!string.IsNullOrWhiteSpace(logonId) && logonId == SoftKeyDriftStatus.CurrentLogonId(),
+            "driftstatus resolves a stable Windows logon session identifier from the process token");
+        string unlockProbeFolder = Path.Combine(Path.GetTempPath(), "SoftKey-unlock-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var unlockStorage = new JsonFileStorage(unlockProbeFolder);
+            SoftKeyDriftStatus.RecordLock(unlockStorage);
+            var lockedActivity = unlockStorage.Load<SoftKeyDriftStatus.UnlockActivity>("desktop-unlock-status.json", null);
+            Check(lockedActivity != null && lockedActivity.LogonId == logonId
+                && SoftKeyDriftStatus.UnlockItem(true, lockedActivity).State == "Ej bekräftad",
+                "locking the desktop records the current logon session unlock probe");
+            SoftKeyDriftStatus.RecordUnlockResult(unlockStorage, ready: true);
+            var confirmedActivity = unlockStorage.Load<SoftKeyDriftStatus.UnlockActivity>("desktop-unlock-status.json", null);
+            var confirmedUnlock = SoftKeyDriftStatus.UnlockItem(true, confirmedActivity);
+            Check(confirmedUnlock.State == "Fungerar" && confirmedUnlock.Good,
+                "unlocking in the same logon session confirms Start efter upplåsning");
+        }
+        finally
+        {
+            if (Directory.Exists(unlockProbeFolder)) Directory.Delete(unlockProbeFolder, true);
+        }
         var defaultSettings = new Settings();
         var autoclickOk = SoftKeyDriftStatus.AutoclickItem(defaultSettings, uiAccess: true, installedPath: true);
         Check(autoclickOk.State == "Aktivt" && autoclickOk.Good && !autoclickOk.Warning
