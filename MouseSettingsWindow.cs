@@ -20,6 +20,7 @@ class MouseSettingsWindow : Window
     const string PreviewInvalid = "Justera värdena";
     const string SignInHelp = "Den här inställningen sparas också för Windows-inloggningen.";
     const string FilterIconOutline = "M 3,4.5 H 17 L 11.8,10.6 V 16.2 L 8.2,14.6 V 10.6 Z";
+    const string CalibrationIconOutline = "M 10,2.5 V 5.5 M 10,14.5 V 17.5 M 2.5,10 H 5.5 M 14.5,10 H 17.5 M 14.5,10 A 4.5,4.5 0 1 1 5.5,10 A 4.5,4.5 0 1 1 14.5,10 M 10,8.6 A 1.4,1.4 0 1 1 9.99,8.6";
     static readonly ControlTemplate HelpTipTemplate = new(typeof(ToolTip))
     {
         VisualTree = new FrameworkElementFactory(typeof(ContentPresenter))
@@ -52,7 +53,7 @@ class MouseSettingsWindow : Window
     {
         Background = SoftKeyPopupDesign.DialogSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
         BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-        Padding = new Thickness(6, 3, 12, 3), MinHeight = 56, MinWidth = 145, VerticalAlignment = VerticalAlignment.Center
+        Padding = new Thickness(6, 3, 10, 3), MinHeight = 52, MinWidth = 136, VerticalAlignment = VerticalAlignment.Center
     };
     readonly TextBlock previewStatus = new()
     {
@@ -87,7 +88,7 @@ class MouseSettingsWindow : Window
     readonly Button ok = SoftKeyButtonDesign.Action("OK", true);
     bool signInTimingPending;
     HeadMouseCalibrationWindow calibration;
-    readonly Button calibrate = SoftKeyButtonDesign.Action("Kalibrera HeadMouse");
+    readonly Button calibrate = SoftKeyButtonDesign.Action("Kalibrera HeadMouse", contentAlignment: HorizontalAlignment.Stretch);
     readonly Button cancel = SoftKeyButtonDesign.Action("Avbryt");
     TextBox activeBox;   // rutan som SoftKey skriver i just nu (null = ingen)
     readonly Dictionary<TextBox, Rectangle> carets = new();   // vår egen markör för varje ruta
@@ -129,6 +130,7 @@ class MouseSettingsWindow : Window
         const string toleranceHelp = "Största avståndet från punkten där väntetiden började.";
         timing.Children.Add(Row("Rörelsetolerans", jitter, "px  (2–100)", jitterError, jitterSignInHelp, toleranceHelp));
         generalOptions.Children.Add(SoftKeySettingsDesign.Card(timing));
+        generalOptions.Children.Add(BuildCalibrationCard());
 
         // Flik 2: Rörelsefilter (direkt öppen utan Standard/Mjuk)
         enableMotionFilter = BuildMotionToggleCard();
@@ -162,13 +164,17 @@ class MouseSettingsWindow : Window
         calibrate.Click += (_, _) => OpenCalibration();
         Closing += (_, e) => { if (isSaving && Owner?.IsVisible == true) e.Cancel = true; };
         var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, content, BuildFooter());
-        Content = SoftKeyPopupDesign.Frame("Autoklick", panel, Close, () => { if (!isSaving) DragMove(); });
+        var titleIcon = DragKeyButton.CreateSymbol(DragKeySymbol.AutoClick);
+        titleIcon.Width = 17;
+        titleIcon.Height = 17;
+        Content = SoftKeyPopupDesign.Frame("Autoklick", panel, Close, () => { if (!isSaving) DragMove(); }, titleIcon);
         SoftKeyPopupDesign.ConfigureWindow(this, available =>
         {
             panel.Width = Math.Min(SoftKeySettingsDesign.Width, Math.Max(280, available.Width - 20));
             double maxPageHeight = Math.Max(80, available.Height - 230);
             generalPage.MaxHeight = motionPage.MaxHeight = maxPageHeight;
-            cancel.Width = apply.Width = ok.Width = Math.Min(90, (panel.Width - 44) / 3);
+            cancel.Width = ok.Width = Math.Min(82, (panel.Width - 44) / 3);
+            apply.Width = Math.Min(86, (panel.Width - 44) / 3);
         });
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
         tabs.SelectionChanged += (_, e) =>
@@ -310,6 +316,77 @@ class MouseSettingsWindow : Window
         RefreshApplyButton();
     }
 
+    Button BuildCalibrationCard()
+    {
+        const string subtitle = "Prova ut bästa väntetid och rörelsetolerans med ett kort test.";
+        calibrate.Width = calibrate.Height = double.NaN;
+        calibrate.MinHeight = 62;
+        calibrate.Margin = new Thickness(0, 9, 0, 0);
+        calibrate.Padding = new Thickness(12, 10, 12, 10);
+        calibrate.Focusable = false;
+        AutomationProperties.SetName(calibrate, "Kalibrera HeadMouse");
+        AutomationProperties.SetHelpText(calibrate, subtitle);
+
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var tile = new Border
+        {
+            Width = 38, Height = 38, CornerRadius = new CornerRadius(8),
+            Background = SoftKeyPopupDesign.ActionSurface,
+            Margin = new Thickness(0, 0, 13, 0), VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Child = new Viewbox
+            {
+                Width = 18, Height = 18, Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Child = new Path
+                {
+                    Data = Geometry.Parse(CalibrationIconOutline),
+                    Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 1.6,
+                    Width = 20, Height = 20,
+                    StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+                }
+            }
+        };
+        row.Children.Add(tile);
+
+        var text = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = "Kalibrera HeadMouse", FontSize = 13, FontWeight = FontWeights.SemiBold,
+                    Foreground = SoftKeyPopupDesign.PrimaryText, TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false
+                },
+                new TextBlock
+                {
+                    Text = subtitle, FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText,
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0), IsHitTestVisible = false
+                }
+            }
+        };
+        Grid.SetColumn(text, 1);
+        row.Children.Add(text);
+
+        var chevron = new TextBlock
+        {
+            Text = "›", FontSize = 16, FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.SecondaryText,
+            Margin = new Thickness(10, -1, 2, 0), VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        Grid.SetColumn(chevron, 2);
+        row.Children.Add(chevron);
+
+        calibrate.Content = row;
+        return calibrate;
+    }
+
     Grid BuildFooter()
     {
         var footer = new Grid();
@@ -319,20 +396,16 @@ class MouseSettingsWindow : Window
         footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var actions = SoftKeyButtonDesign.Row(cancel, apply, ok);
         actions.VerticalAlignment = VerticalAlignment.Center;
-        calibrate.Width = double.NaN;
-        calibrate.Height = 48;
-        calibrate.Padding = new Thickness(10, 4, 10, 4);
-        calibrate.Margin = new Thickness(8, 0, 0, 0);
-        var trial = new WrapPanel { Children = { BuildPreview(), calibrate } };
-        trial.HorizontalAlignment = HorizontalAlignment.Left;
-        footer.Children.Add(trial);
+        var previewCard = BuildPreview();
+        previewCard.HorizontalAlignment = HorizontalAlignment.Left;
+        footer.Children.Add(previewCard);
         Grid.SetColumn(actions, 1);
         footer.Children.Add(actions);
         footer.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
-            bool stack = e.NewSize.Width < 550;
-            Grid.SetColumnSpan(trial, stack ? 2 : 1);
+            bool stack = e.NewSize.Width < 410;
+            Grid.SetColumnSpan(previewCard, stack ? 2 : 1);
             Grid.SetColumn(actions, stack ? 0 : 1);
             Grid.SetColumnSpan(actions, stack ? 2 : 1);
             Grid.SetRow(actions, stack ? 1 : 0);
@@ -401,6 +474,7 @@ class MouseSettingsWindow : Window
         bool validMotion = TryReadMotion(out var filter, out var tuning, out _);
         previewDelay = validDelay && validTolerance && validMotion ? delay : 0;
         calibrate.IsEnabled = previewDelay > 0 && !isSaving;
+        calibrate.Opacity = calibrate.IsEnabled ? 1 : 0.55;
         previewTracker = new DwellTracker();
         previewTracker.SetMotionFilter(filter, tuning);
         ResetDwellPreview();
@@ -804,6 +878,7 @@ class MouseSettingsWindow : Window
     {
         isSaving = saving;
         calibrate.IsEnabled = !saving && previewDelay > 0;
+        calibrate.Opacity = calibrate.IsEnabled ? 1 : 0.55;
         tabs.IsEnabled = cancel.IsEnabled = ok.IsEnabled = autoClick.IsEnabled = repeat.IsEnabled = dwell.IsEnabled = jitter.IsEnabled = !saving;
         enableMotionFilter.IsEnabled = advancedMotion.IsEnabled = !saving;
         RefreshApplyButton();

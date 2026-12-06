@@ -15,25 +15,35 @@ partial class KeyboardWindow
     const int PbtApmResumeSuspend = 0x0007;
     const int PbtApmResumeAutomatic = 0x0012;
     const long MenuOpenCheckCooldownMs = 15_000;
+    const long MenuOpenDriftCooldownMs = 10_000;
     static readonly TimeSpan InitialUpdateDelay = TimeSpan.FromSeconds(2);
+    static readonly TimeSpan InitialDriftCheckDelay = TimeSpan.FromSeconds(4);
     static readonly TimeSpan PowerWakeRetryDelay = TimeSpan.FromSeconds(10);
     static readonly TimeSpan ConnectivityStatusInterval = TimeSpan.FromSeconds(2);
     static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromMinutes(2);
+    static readonly TimeSpan DriftCheckInterval = TimeSpan.FromMinutes(1);
     readonly CancellationTokenSource updateCancellation = new();
     Func<CancellationToken, Task<SoftKeyUpdates.Preview>> fetchUpdate;
     Func<SoftKeyUpdates.Preview, IProgress<SoftKeyUpdates.Progress>, CancellationToken, Task<string>> downloadUpdate;
     Func<bool> hasUpdateInternetAccess = SoftKeyUpdates.HasInternetAccess;
+    Func<Settings, SoftKeyDriftStatus.Snapshot> readDriftStatus;
     DispatcherTimer updateTimer;
     DispatcherTimer connectivityTimer;
+    DispatcherTimer driftStatusTimer;
     HwndSource updatePowerSource;
     bool updateCheckDeferred;
+    bool driftCheckDeferred;
     bool powerWakeRetryPending;
     bool updateOffline;
+    bool updateCancellationDisposed;
     long lastUpdateCheckTick = long.MinValue / 2;
+    long lastDriftCheckTick = long.MinValue / 2;
     SoftKeyUpdateWindow updateWindow;
     SoftKeyDriftStatusWindow driftStatusWindow;
     SoftKeyUpdates.Preview availableUpdate;
+    SoftKeyDriftStatus.Snapshot latestDriftSnapshot;
     Task<SoftKeyUpdates.Preview> pendingUpdateCheck;
+    Task<SoftKeyDriftStatus.Snapshot> pendingDriftCheck;
     CancellationTokenSource activeUpdateCheck;
     CancellationTokenSource activeUpdateDownload;
 
@@ -61,12 +71,34 @@ partial class KeyboardWindow
             updateTimer.Tick -= CheckForUpdateOnTimer;
             connectivityTimer.Stop();
             connectivityTimer.Tick -= RefreshUpdateConnectivityOnTimer;
-            updateCancellation.Cancel();
-            updateCancellation.Dispose();
+            DisposeUpdateCancellation();
         };
         connectivityTimer.Start();
         RefreshUpdateConnectivityOnTimer(null, EventArgs.Empty);
         ScheduleUpdateCheck(InitialUpdateDelay);
+    }
+
+    internal void EnableDriftStatusChecks(Func<Settings, SoftKeyDriftStatus.Snapshot> reader = null)
+    {
+        if (secureMode || driftStatusTimer != null) return;
+        readDriftStatus = reader ?? SoftKeyDriftStatus.Read;
+        driftStatusTimer = new DispatcherTimer(DispatcherPriority.Background);
+        driftStatusTimer.Tick += CheckDriftStatusOnTimer;
+        Closed += (_, _) =>
+        {
+            driftStatusTimer.Stop();
+            driftStatusTimer.Tick -= CheckDriftStatusOnTimer;
+            DisposeUpdateCancellation();
+        };
+        ScheduleDriftCheck(InitialDriftCheckDelay);
+    }
+
+    void DisposeUpdateCancellation()
+    {
+        if (updateCancellationDisposed) return;
+        updateCancellationDisposed = true;
+        updateCancellation.Cancel();
+        updateCancellation.Dispose();
     }
 
     void AttachUpdatePowerHookOnSourceInitialized(object sender, EventArgs e) => AttachUpdatePowerHook();
@@ -280,8 +312,81 @@ partial class KeyboardWindow
             Native.KeepOnTop(new WindowInteropHelper(driftStatusWindow).Handle);
             return;
         }
-        driftStatusWindow = new SoftKeyDriftStatusWindow { Owner = this, Topmost = cfg.AlwaysOnTop };
+        driftStatusWindow = new SoftKeyDriftStatusWindow(
+            initialSnapshot: latestDriftSnapshot,
+            refreshAsync: RefreshDriftStatusAsync,
+            openUpdate: OpenUpdateSettings,
+            openStartup: OpenStartupSettings) { Owner = this, Topmost = cfg.AlwaysOnTop };
         driftStatusWindow.Closed += (_, _) => driftStatusWindow = null;
         driftStatusWindow.Show();
+    }
+
+    internal void CheckDriftStatusOnMenuOpen()
+    {
+        if (driftStatusTimer == null || desktopSessionSuspended) return;
+        if (latestDriftSnapshot != null && Environment.TickCount64 - lastDriftCheckTick < MenuOpenDriftCooldownMs) return;
+        _ = RefreshDriftStatusAsync();
+    }
+
+    void ScheduleDriftCheck(TimeSpan delay)
+    {
+        if (driftStatusTimer == null) return;
+        driftCheckDeferred = desktopSessionSuspended;
+        if (driftCheckDeferred) return;
+        driftStatusTimer.Interval = delay;
+        driftStatusTimer.Start();
+    }
+
+    void ResumeDriftStatusChecks()
+    {
+        if (driftStatusTimer == null) return;
+        if (driftCheckDeferred || driftStatusTimer.IsEnabled)
+        {
+            driftStatusTimer.Stop();
+            ScheduleDriftCheck(InitialDriftCheckDelay);
+        }
+    }
+
+    async void CheckDriftStatusOnTimer(object sender, EventArgs e)
+    {
+        driftStatusTimer.Stop();
+        if (desktopSessionSuspended)
+        {
+            driftCheckDeferred = true;
+            return;
+        }
+        try { await RefreshDriftStatusAsync(); }
+        catch (OperationCanceledException) when (updateCancellationDisposed || updateCancellation.IsCancellationRequested) { }
+        catch (Exception ex) { Trace.TraceWarning("SoftKey drift status check failed ({0}).", ex.GetType().Name); }
+    }
+
+    internal Task<SoftKeyDriftStatus.Snapshot> RefreshDriftStatusAsync()
+    {
+        if (secureMode || updateCancellationDisposed || updateCancellation.IsCancellationRequested)
+            return Task.FromResult(latestDriftSnapshot);
+        if (pendingDriftCheck?.IsCompleted == false) return pendingDriftCheck;
+        driftStatusTimer?.Stop();
+        return pendingDriftCheck = ReadAndApplyDriftStatusAsync();
+    }
+
+    async Task<SoftKeyDriftStatus.Snapshot> ReadAndApplyDriftStatusAsync()
+    {
+        var settingsCopy = cfg.Clone();
+        var reader = readDriftStatus ?? SoftKeyDriftStatus.Read;
+        try
+        {
+            var snapshot = await Task.Run(() => reader(settingsCopy));
+            if (updateCancellationDisposed || updateCancellation.IsCancellationRequested) return latestDriftSnapshot;
+            latestDriftSnapshot = snapshot;
+            lastDriftCheckTick = Environment.TickCount64;
+            RefreshUpdateIndicator();
+            driftStatusWindow?.ApplySnapshot(snapshot);
+            return snapshot;
+        }
+        finally
+        {
+            if (!updateCancellationDisposed && !updateCancellation.IsCancellationRequested && driftStatusTimer != null)
+                ScheduleDriftCheck(DriftCheckInterval);
+        }
     }
 }

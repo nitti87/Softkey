@@ -74,6 +74,7 @@ partial class KeyboardWindow
         desktopLabelTimer?.Start();
         ScheduleDesktopTypingCheck();
         ResumeUpdateChecks();
+        ResumeDriftStatusChecks();
         SuppressCurrentDwell();
         desktopStartupDisplay?.Observe(true);
     }
@@ -105,6 +106,7 @@ partial class KeyboardWindow
             mouseWin?.ResetDwellPreview();
             dwellTimer.Stop(); StopTopmostEnforcement();
             desktopTypingTimer?.Stop(); desktopLabelTimer?.Stop();
+            driftStatusTimer?.Stop();
             StopWindowDragTracking(); CancelMouseActionCore(false);
             DisposeMenuDismissHook();
         }

@@ -103,6 +103,7 @@ partial class KeyboardWindow
         CancelMouseAction();
         mouseWin?.RefreshAutoClickState();
         UpdateDwellTimer();
+        if (driftStatusTimer != null) _ = RefreshDriftStatusAsync();
     }
 
     static async Task SaveSignInAutoclickTimingAsync(AutoclickTimingSettings timing)

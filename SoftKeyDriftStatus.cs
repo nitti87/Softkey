@@ -7,7 +7,9 @@ using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 enum UpdateStage { Download, Verification, Installation }
 enum UpdateOutcome { Running, Succeeded, Failed, Cancelled, Interrupted }
@@ -28,7 +30,13 @@ static class SoftKeyDriftStatus
     internal sealed record UnlockActivity(string LogonId, long LockTick, DateTimeOffset LockTimeUtc,
         DateTimeOffset? ConfirmedTimeUtc, DateTimeOffset? FailedTimeUtc = null);
     internal sealed record Item(string State, string Detail, bool Good = false, bool Warning = false);
-    internal sealed record Snapshot(long InstalledBuild, UpdateActivity Update, Item Unlock, Item SignIn);
+    internal sealed record Snapshot(
+        long InstalledBuild,
+        UpdateActivity Update,
+        Item Unlock,
+        Item SignIn,
+        Item AutoclickAndPrivilege = null,
+        DateTimeOffset? CheckedAtUtc = null);
 
     internal sealed class UpdateAttempt : IProgress<SoftKeyUpdates.Progress>
     {
@@ -104,7 +112,7 @@ static class SoftKeyDriftStatus
         return latest;
     }
 
-    internal static Snapshot Read()
+    internal static Snapshot Read(Settings settings = null)
     {
         string main = AppContext.BaseDirectory;
         long build;
@@ -138,8 +146,144 @@ static class SoftKeyDriftStatus
             catch (Exception ex) when (IsReadError(ex)) { }
         }
         catch (Exception ex) when (IsReadError(ex) || ex is COMException) { }
-        return new(build, update, unlock, signIn);
+        var autoclick = AutoclickItem(settings, ReadProcessUIAccess(), SoftKeyUpdates.CanInstall);
+        return new(build, update, unlock, signIn, autoclick, DateTimeOffset.UtcNow);
     }
+
+    internal static Item AutoclickItem(Settings settings, bool? uiAccess, bool installedPath)
+    {
+        string timing = settings != null
+            ? $"{settings.DwellMs} ms · {settings.JitterPx} px · {(settings.MotionFilter == DwellMotionFilter.Off ? "Filter av" : "Filter på")}"
+            : null;
+        if (uiAccess == null)
+            return new("Okänd", "Behörighetsläget kunde inte läsas.", Warning: true);
+        if (uiAccess == false && installedPath)
+            return new("Begränsad", "UIAccess saknas – kan inte styra administratörsfönster.", Warning: true);
+        if (uiAccess == false)
+            return new("Begränsad", timing != null ? $"Kör utan UIAccess · {timing}" : "Kör utan UIAccess.");
+        if (settings is { AutoClick: false })
+            return new("Autoklick av", $"UIAccess aktivt · {timing}");
+        return new("Aktivt", timing != null ? $"UIAccess aktivt · {timing}" : "UIAccess aktivt.", Good: true);
+    }
+
+    internal static Item UpdateSummary(UpdateActivity update)
+    {
+        if (update == null) return new("Ingen historik", "Inget uppdateringsförsök har registrerats.");
+        if (update.Outcome == UpdateOutcome.Succeeded) return new("Klar", $"SoftKey {update.BuildNumber} installerades.", Good: true);
+        string detail = update.Rollback switch
+        {
+            UpdateRollback.Restored => "Föregående version återställd.",
+            UpdateRollback.Pending => "Windows försöker återställa föregående version vid nästa omstart.",
+            UpdateRollback.Unknown => "Det finns inga uppgifter om återställningen.",
+            _ => update.Stage switch
+            {
+                UpdateStage.Download => "Uppdateringen stannade vid hämtningen.",
+                UpdateStage.Verification => "Uppdateringen stannade vid verifieringen.",
+                _ => "Uppdateringen stannade vid installationen."
+            }
+        };
+        return new(UpdateStatusText(update.Outcome), detail, Warning: update.Outcome != UpdateOutcome.Cancelled);
+    }
+
+    internal static string UpdateStatusText(UpdateOutcome outcome) => outcome switch
+    {
+        UpdateOutcome.Failed => "Misslyckades",
+        UpdateOutcome.Cancelled => "Avbröts",
+        UpdateOutcome.Interrupted => "Avbruten",
+        _ => "Pågår"
+    };
+
+    internal static Item UpdateStageItem(UpdateActivity update, UpdateStage stage)
+    {
+        if (stage < update.Stage || update.Outcome == UpdateOutcome.Succeeded) return new("Klar", "", Good: true);
+        if (stage > update.Stage) return new("Ej startad", "");
+        return new(UpdateStatusText(update.Outcome), "", Warning: update.Outcome != UpdateOutcome.Cancelled);
+    }
+
+    internal static Item UpdateRollbackItem(UpdateRollback rollback) => rollback switch
+    {
+        UpdateRollback.Restored => new("Klar", "", Good: true),
+        UpdateRollback.Pending => new("Väntar", "", Warning: true),
+        UpdateRollback.Unknown => new("Okänd", ""),
+        _ => new("Behövdes ej", "")
+    };
+
+    internal static int WarningCount(Snapshot snapshot)
+    {
+        if (snapshot == null) return 0;
+        int count = 0;
+        if (UpdateSummary(snapshot.Update).Warning) count++;
+        if (snapshot.Unlock?.Warning == true) count++;
+        if (snapshot.SignIn?.Warning == true) count++;
+        if (snapshot.AutoclickAndPrivilege?.Warning == true) count++;
+        return count;
+    }
+
+    internal static bool HasWarning(Snapshot snapshot) => WarningCount(snapshot) > 0;
+
+    internal static string CheckedTimeLabel(DateTimeOffset? checkedAtUtc)
+    {
+        if (checkedAtUtc is not { } time) return "nyss";
+        var local = time.ToLocalTime();
+        if (local.Date == DateTimeOffset.Now.Date)
+            return $"idag {local.ToString("HH:mm", CultureInfo.GetCultureInfo("sv-SE"))}";
+        return LocalTime(time);
+    }
+
+    internal static string FormatReport(Snapshot snapshot)
+    {
+        if (snapshot == null) return "";
+        var sb = new StringBuilder();
+        sb.AppendLine("SoftKey Driftstatus");
+        sb.AppendLine($"Bygge: {(snapshot.InstalledBuild > 0 ? snapshot.InstalledBuild.ToString(CultureInfo.InvariantCulture) : "Saknas")}");
+        sb.AppendLine($"Kontrollerad: {CheckedTimeLabel(snapshot.CheckedAtUtc)}");
+        var update = UpdateSummary(snapshot.Update);
+        sb.AppendLine($"Uppdatering: {update.State} – {update.Detail}");
+        if (snapshot.Unlock != null)
+            sb.AppendLine($"Start efter upplåsning: {snapshot.Unlock.State} – {snapshot.Unlock.Detail}");
+        if (snapshot.SignIn != null)
+            sb.AppendLine($"Inloggningskopian: {snapshot.SignIn.State} – {snapshot.SignIn.Detail}");
+        if (snapshot.AutoclickAndPrivilege != null)
+            sb.AppendLine($"Autoklick & behörighet: {snapshot.AutoclickAndPrivilege.State} – {snapshot.AutoclickAndPrivilege.Detail}");
+        if (snapshot.Update != null)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"Senaste uppdatering: SoftKey {snapshot.Update.BuildNumber} ({LocalTime(snapshot.Update.TimeUtc)})");
+            sb.AppendLine($"  Hämtning: {UpdateStageItem(snapshot.Update, UpdateStage.Download).State}");
+            sb.AppendLine($"  Verifiering: {UpdateStageItem(snapshot.Update, UpdateStage.Verification).State}");
+            sb.AppendLine($"  Installation: {UpdateStageItem(snapshot.Update, UpdateStage.Installation).State}");
+            sb.AppendLine($"  Återställning: {UpdateRollbackItem(snapshot.Update.Rollback).State}");
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    static bool? ReadProcessUIAccess()
+    {
+        try
+        {
+            if (!OpenProcessToken(GetCurrentProcess(), 0x0008, out var token)) return null;
+            using (token)
+            {
+                const int TokenUIAccess = 26;
+                return GetTokenInformation(token, TokenUIAccess, out uint uiAccess, sizeof(uint), out _)
+                    ? uiAccess != 0 : null;
+            }
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    [DllImport("kernel32.dll")]
+    static extern IntPtr GetCurrentProcess();
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out SafeAccessTokenHandle tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool GetTokenInformation(SafeAccessTokenHandle tokenHandle, int tokenInformationClass,
+        out uint tokenInformation, int tokenInformationLength, out int returnLength);
 
     internal static Item UnlockItem(bool enabled, UnlockActivity activity)
     {

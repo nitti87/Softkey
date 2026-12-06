@@ -150,6 +150,8 @@ partial class KeyboardWindow
     Border updateIndicator;
     Border updateMenuBadge;
     Button updateMenuAction;
+    Border driftMenuBadge;
+    Button driftMenuAction;
     Popup menuPopup;
     int openMenu = -1;
     IntPtr outsideClickHook;
@@ -243,17 +245,48 @@ partial class KeyboardWindow
         }
     };
 
+    static Border CreateDriftWarningMenuBadge() => new()
+    {
+        Background = ErrorSurface, BorderBrush = ErrorBorder, BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 1, 7, 2),
+        Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+        Child = new TextBlock
+        {
+            Text = "Kontrollera", FontSize = 11, FontWeight = FontWeights.SemiBold,
+            Foreground = ErrorText, VerticalAlignment = VerticalAlignment.Center
+        }
+    };
+
     void RefreshUpdateIndicator()
     {
         if (updateIndicator == null) return;
-        bool available = availableUpdate != null;
-        updateIndicator.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
-        menuHeaders[0].ToolTip = available ? "En SoftKey-uppdatering är tillgänglig" : null;
-        AutomationProperties.SetName(menuHeaders[0], available ? "Arkiv, uppdatering tillgänglig" : "Arkiv");
+        bool updateAvailable = availableUpdate != null;
+        bool driftWarning = SoftKeyDriftStatus.HasWarning(latestDriftSnapshot);
+        updateIndicator.Visibility = (updateAvailable || driftWarning) ? Visibility.Visible : Visibility.Collapsed;
+        updateIndicator.Background = driftWarning ? ErrorText : SoftKeyKeyDesign.SlateAccent;
+        menuHeaders[0].ToolTip = (driftWarning, updateAvailable) switch
+        {
+            (true, true) => "Driftstatus behöver kontrolleras och en uppdatering är tillgänglig",
+            (true, false) => "Driftstatus behöver kontrolleras",
+            (false, true) => "En SoftKey-uppdatering är tillgänglig",
+            _ => null
+        };
+        AutomationProperties.SetName(menuHeaders[0], (driftWarning, updateAvailable) switch
+        {
+            (true, true) => "Arkiv, driftstatus behöver kontrolleras och uppdatering tillgänglig",
+            (true, false) => "Arkiv, driftstatus behöver kontrolleras",
+            (false, true) => "Arkiv, uppdatering tillgänglig",
+            _ => "Arkiv"
+        });
         if (updateMenuBadge != null)
         {
-            updateMenuBadge.Visibility = updateIndicator.Visibility;
-            AutomationProperties.SetName(updateMenuAction, available ? "Uppdatering…, ny uppdatering tillgänglig" : "Uppdatering…");
+            updateMenuBadge.Visibility = updateAvailable ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(updateMenuAction, updateAvailable ? "Uppdatering…, ny uppdatering tillgänglig" : "Uppdatering…");
+        }
+        if (driftMenuBadge != null)
+        {
+            driftMenuBadge.Visibility = driftWarning ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(driftMenuAction, driftWarning ? "Driftstatus…, behöver kontrolleras" : "Driftstatus…");
         }
     }
 
@@ -341,7 +374,11 @@ partial class KeyboardWindow
         InvalidateIdleDwellPoint();
         RefreshOutsideClickHook();
         RefreshTopBar();
-        if (index == 0) CheckUpdateOnMenuOpen();
+        if (index == 0)
+        {
+            CheckUpdateOnMenuOpen();
+            CheckDriftStatusOnMenuOpen();
+        }
     }
 
     static CustomPopupPlacement[] CenterMenu(Size popupSize, Size targetSize, Point offset)
@@ -363,6 +400,8 @@ partial class KeyboardWindow
         menuPanel.Child = null;
         updateMenuBadge = null;
         updateMenuAction = null;
+        driftMenuBadge = null;
+        driftMenuAction = null;
         menuTextControls.Clear();
         InvalidateIdleDwellPoint();
         RefreshOutsideClickHook();
@@ -382,6 +421,8 @@ partial class KeyboardWindow
         var items = new StackPanel();
         updateMenuBadge = null;
         updateMenuAction = null;
+        driftMenuBadge = null;
+        driftMenuAction = null;
         if (index == 0)
         {
             updateMenuAction = MenuAction("Uppdatering…", OpenUpdateSettings, UpdateMenuIcon);
@@ -391,10 +432,16 @@ partial class KeyboardWindow
             {
                 Children = { updateMenuBadge, new TextBlock { Text = "Uppdatering…", VerticalAlignment = VerticalAlignment.Center } }
             };
+            driftMenuAction = MenuAction("Driftstatus…", OpenDriftStatus, SoftKeyDriftStatusWindow.MenuIcon);
+            driftMenuBadge = CreateDriftWarningMenuBadge();
+            DockPanel.SetDock(driftMenuBadge, Dock.Right);
+            driftMenuAction.Content = new DockPanel
+            {
+                Children = { driftMenuBadge, new TextBlock { Text = "Driftstatus…", VerticalAlignment = VerticalAlignment.Center } }
+            };
             RefreshUpdateIndicator();
             items.Children.Add(updateMenuAction);
-            items.Children.Add(MenuAction("Driftstatus…", OpenDriftStatus,
-                SoftKeyDriftStatusWindow.MenuIcon));
+            items.Children.Add(driftMenuAction);
             items.Children.Add(MenuAction("Startup…", OpenStartupSettings, StartupMenuIcon));
             items.Children.Add(MenuAction("Säkerhetskopia…", OpenProfileBackup, BackupMenuIcon));
             items.Children.Add(MenuSeparator());
@@ -588,6 +635,7 @@ partial class KeyboardWindow
             || IsPointInside(keyboardSettingsWin, screen)
             || IsPointInside(dragKeySettingsWin, screen)
             || IsPointInside(updateWindow, screen)
+            || IsPointInside(driftStatusWindow, screen)
             || (openMenu >= 0 && IsPointInside(menuPanel, screen));
     }
 

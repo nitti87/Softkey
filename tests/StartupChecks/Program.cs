@@ -5714,32 +5714,65 @@ static class StartupChecks
 
     static void HeadMouseCalibration()
     {
+        var previews = Path.GetFullPath("obj/HeadMouseCalibrationChecks");
+        Directory.CreateDirectory(previews);
+        var mouseCfg = new Settings();
+        var mouseDialog = new MouseSettingsWindow(mouseCfg, () => true);
+        ShowOffscreen(mouseDialog);
+        try
+        {
+            Pump(30);
+            var calButton = Field<Button>(mouseDialog, "calibrate");
+            var previewBox = Field<Border>(mouseDialog, "preview");
+            var cancelBtn = Field<Button>(mouseDialog, "cancel");
+            var okBtn = Field<Button>(mouseDialog, "ok");
+            var footerPreviewY = previewBox.TranslatePoint(default, mouseDialog).Y;
+            var footerOkY = okBtn.TranslatePoint(default, mouseDialog).Y;
+            Check(Math.Abs(footerPreviewY - footerOkY) <= 18 && cancelBtn.TranslatePoint(default, mouseDialog).X > previewBox.TranslatePoint(default, mouseDialog).X + previewBox.ActualWidth - 1,
+                "MouseSettingsWindow places Provklick and action buttons on a single calm footer row");
+            Check(calButton.TranslatePoint(default, mouseDialog).Y < previewBox.TranslatePoint(default, mouseDialog).Y,
+                "Kalibrera HeadMouse sits in the Tid och rörelse section above the footer");
+            Render(mouseDialog, Path.Combine(previews, "dialog-autoclick-updated.png"));
+        }
+        finally { if (mouseDialog.IsVisible) mouseDialog.Close(); }
+
         var current = new AutoclickTimingSettings(800, 25);
         AutoclickTimingSettings? chosen = null;
         var dialog = new HeadMouseCalibrationWindow(current, timing => chosen = timing);
         ShowOffscreen(dialog);
         var next = Field<Button>(dialog, "next");
+        var restart = Field<Button>(dialog, "restart");
         var target = Field<Grid>(dialog, "target");
         var lane = Field<Grid>(dialog, "lane");
         var now = 1000.0;
-        var previews = Path.GetFullPath("obj/HeadMouseCalibrationChecks");
-        Directory.CreateDirectory(previews);
         try
         {
             Check(!next.IsEnabled, "calibration waits until the exercise is complete");
-            Render(dialog, Path.Combine(previews, "headmouse-rest.png"));
-            Rest(missFirst: true);
+            Rest(missFirst: true, captureRestPreview: true);
+            var baselineRest = typeof(HeadMouseCalibrationWindow).GetField("scores", Fields).GetValue(dialog);
+            var baselineStates = string.Join(",", ((Array)typeof(HeadMouseCalibrationWindow).GetField("attemptStates", Fields).GetValue(dialog)).Cast<object>());
+            Check(baselineRest.ToString().Contains("Intentional = 4", StringComparison.Ordinal),
+                $"baseline rest records 4 of 5 intentional clicks after one missed attempt: {baselineRest} states=[{baselineStates}]");
             next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Pass();
+            Pass(capturePassPreview: true);
             next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(Equals(next.Content, "Prova förslaget") && !chosen.HasValue,
                 "a missed click offers a retest before editing the timing");
             next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(Field<AutoclickTimingSettings>(dialog, "running") == current with { JitterPx = 30 },
                 "the retest changes just the movement tolerance");
-            Rest(missFirst: false);
+            Rest(missFirst: false, captureRestPreview: false);
+            restart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var resetScores = typeof(HeadMouseCalibrationWindow).GetField("scores", Fields).GetValue(dialog);
+            Check(!next.IsEnabled && (int)typeof(HeadMouseCalibrationWindow).GetField("completed", Fields).GetValue(dialog) == 0
+                && resetScores.ToString().Contains("Intentional = 0", StringComparison.Ordinal),
+                "Gör om restarts the active calibration exercise and resets its score cleanly");
+            Rest(missFirst: false, captureRestPreview: false);
+            var retestRest = typeof(HeadMouseCalibrationWindow).GetField("scores", Fields).GetValue(dialog);
+            Check(retestRest.ToString().Contains("Intentional = 5", StringComparison.Ordinal),
+                "retest rest records 5 of 5 intentional clicks without accumulating restarted attempts: " + retestRest);
             next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Pass();
+            Pass(capturePassPreview: false);
             next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(Equals(next.Content, "Använd värdena") && !chosen.HasValue,
                 "a better measured result stays a suggestion until explicitly chosen");
@@ -5749,32 +5782,52 @@ static class StartupChecks
         }
         finally { if (dialog.IsVisible) dialog.Close(); }
 
-        void Rest(bool missFirst)
+        void Rest(bool missFirst, bool captureRestPreview)
         {
-            dialog.UpdateLayout();
-            var center = At(target, 0.5);
+            int[] observedColumns = new int[5];
+            double[] observedSizes = new double[5];
             for (int attempt = 0; attempt < 5; attempt++)
             {
+                dialog.UpdateLayout();
+                observedColumns[attempt] = Grid.GetColumn(target);
+                observedSizes[attempt] = target.Width;
+                var center = At(target, 0.5);
                 Call(dialog, "ObserveRest", center, now, true);
+                if (attempt == 2 && captureRestPreview)
+                {
+                    Call(dialog, "ObserveRest", center, now + 580, true);
+                    Render(dialog, Path.Combine(previews, "headmouse-rest.png"));
+                }
                 if (missFirst && attempt == 0) Call(dialog, "ObserveRest", center, now + 2500, false);
                 else Call(dialog, "ObserveRest", center, now + 801, true);
                 Call(dialog, "ObserveRest", center, now + 2600, false);
                 now += 3000;
             }
+            Check(observedColumns.Distinct().Count() == 3 && observedSizes[4] < observedSizes[0],
+                "rest targets alternate columns and include smaller precision targets");
             Check(next.IsEnabled, "five separate rests are counted with a fresh dwell on every attempt");
         }
 
-        void Pass()
+        void Pass(bool capturePassPreview)
         {
             dialog.UpdateLayout();
             for (int attempt = 0; attempt < 5; attempt++)
             {
-                Call(dialog, "ObservePass", At(lane, 0.12), now, true);
-                Call(dialog, "ObservePass", At(lane, 0.45), now + 120, true);
-                Call(dialog, "ObservePass", At(lane, 0.82), now + 220, true);
+                bool reverse = (attempt % 2) == 1;
+                double startX = reverse ? 0.88 : 0.12;
+                double midX = reverse ? 0.55 : 0.45;
+                double endX = reverse ? 0.18 : 0.82;
+                Call(dialog, "ObservePass", At(lane, startX), now, true);
+                Call(dialog, "ObservePass", At(lane, midX), now + 120, true);
+                if (attempt == 2 && capturePassPreview)
+                {
+                    Pump(20);
+                    Render(dialog, Path.Combine(previews, "headmouse-pass.png"));
+                }
+                Call(dialog, "ObservePass", At(lane, endX), now + 220, true);
                 now += 300;
             }
-            Check(next.IsEnabled, "five completed passes unlock the results");
+            Check(next.IsEnabled, "five completed alternating-direction passes unlock the results");
         }
 
         static Native.POINT At(FrameworkElement element, double part)
@@ -5803,26 +5856,143 @@ static class StartupChecks
             && SoftKeyDriftStatus.UnlockItem(true, observedLock with { FailedTimeUtc = restored.TimeUtc }).State == "Startfel"
             && SoftKeyDriftStatus.UnlockItem(true, observedLock with { ConfirmedTimeUtc = restored.TimeUtc }).State == "Fungerar",
             "a new lock replaces stale success with pending, failed or newly confirmed startup");
-        var dialog = new SoftKeyDriftStatusWindow();
+        var defaultSettings = new Settings();
+        var autoclickOk = SoftKeyDriftStatus.AutoclickItem(defaultSettings, uiAccess: true, installedPath: true);
+        Check(autoclickOk.State == "Aktivt" && autoclickOk.Good && !autoclickOk.Warning
+            && autoclickOk.Detail.Contains("800 ms · 25 px · Filter av", StringComparison.Ordinal),
+            "driftstatus reports active UIAccess and current HeadMouse timing");
+        var autoclickOff = SoftKeyDriftStatus.AutoclickItem(new Settings { AutoClick = false }, uiAccess: true, installedPath: true);
+        Check(autoclickOff.State == "Autoklick av" && !autoclickOff.Warning,
+            "driftstatus notes disabled AutoClick without raising a false error");
+        Check(SoftKeyDriftStatus.AutoclickItem(defaultSettings, uiAccess: false, installedPath: true).Warning
+            && !SoftKeyDriftStatus.AutoclickItem(defaultSettings, uiAccess: false, installedPath: false).Warning,
+            "missing UIAccess warns only on an installed SoftKey path");
+
+        var liveSnapshot = SoftKeyDriftStatus.Read(defaultSettings);
+        Check(liveSnapshot.AutoclickAndPrivilege != null && liveSnapshot.CheckedAtUtc.HasValue,
+            "live driftstatus read includes privilege info and check timestamp");
+
+        var succeeded = new UpdateActivity(142, DateTimeOffset.UtcNow, UpdateStage.Installation, UpdateOutcome.Succeeded);
+        var healthySnapshot = new SoftKeyDriftStatus.Snapshot(142, succeeded,
+            new("Fungerar", "Senast bekräftad idag 09:12", Good: true),
+            new("I synk", "Samma programfiler som SoftKey", Good: true),
+            autoclickOk, DateTimeOffset.UtcNow);
+        var warningSnapshot = new SoftKeyDriftStatus.Snapshot(77, restored,
+            new("Fungerar", "Senast bekräftad 00:48", Good: true),
+            new("Ur synk", "Programfilerna skiljer sig från skrivbordsinstallationen.", Warning: true),
+            autoclickOk, DateTimeOffset.UtcNow);
+        Check(!SoftKeyDriftStatus.HasWarning(healthySnapshot) && SoftKeyDriftStatus.WarningCount(healthySnapshot) == 0
+            && SoftKeyDriftStatus.HasWarning(warningSnapshot) && SoftKeyDriftStatus.WarningCount(warningSnapshot) == 2,
+            "driftstatus warning aggregation counts all failing areas");
+        string reportText = SoftKeyDriftStatus.FormatReport(warningSnapshot);
+        Check(reportText.Contains("SoftKey Driftstatus", StringComparison.Ordinal)
+            && reportText.Contains("Bygge: 77", StringComparison.Ordinal)
+            && reportText.Contains("Föregående version återställd.", StringComparison.Ordinal)
+            && reportText.Contains("Autoklick & behörighet:", StringComparison.Ordinal),
+            "driftstatus formats a concise readable diagnostic report");
+
+        string copiedText = null;
+        bool openedUpdate = false;
+        bool openedStartup = false;
+        var dialog = new SoftKeyDriftStatusWindow(
+            initialSnapshot: healthySnapshot,
+            refreshAsync: () => Task.FromResult(healthySnapshot),
+            openUpdate: () => openedUpdate = true,
+            openStartup: () => openedStartup = true,
+            copyToClipboard: text => copiedText = text);
         ShowOffscreen(dialog);
         try
         {
-            for (int i = 0; i < 50 && !Field<Button>(dialog, "reload").IsEnabled; i++) Pump(20);
-            typeof(SoftKeyDriftStatusWindow).GetField("snapshot", Fields).SetValue(dialog,
-                new SoftKeyDriftStatus.Snapshot(77, restored,
-                    new("Fungerar", "Senast bekräftad 00:48", Good: true),
-                    new("I synk", "Samma programfiler som SoftKey.", Good: true)));
-            Check(Field<Button>(dialog, "reload").IsEnabled, "driftstatus loads the Windows snapshot off the UI thread");
-            Call(dialog, "RenderStatus");
+            Pump(40);
+            var initialButtons = Descendants<Button>(dialog.Content as DependencyObject).ToList();
+            Check(!initialButtons.Any(b => Equals(b.Content, "Uppdatera status") || Equals(b.Content, "Uppdatera")),
+                "driftstatus removes the manual refresh button in favor of automatic monitoring");
+            Check(!initialButtons.Any(b => Equals(b.Content, "Öppna Startup…")),
+                "healthy driftstatus omits repair shortcut buttons");
+            var healthyTexts = Descendants<TextBlock>(dialog.Content as DependencyObject).Select(t => t.Text).ToList();
+            Check(healthyTexts.Contains("Allt fungerar som det ska") && healthyTexts.Contains("Bygge 142"),
+                "healthy driftstatus renders the overview hero card and build badge");
+            Render(dialog, Path.Combine(output, "driftstatus-overview-ok.png"));
+
+            var copyBtn = Field<Button>(dialog, "copyButton");
+            copyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(20);
+            Check(copiedText == SoftKeyDriftStatus.FormatReport(healthySnapshot) && Equals(copyBtn.Content, "✓ Kopierad"),
+                "copy button copies the driftstatus summary and confirms visually");
+
+            dialog.ApplySnapshot(warningSnapshot);
+            Pump(20);
+            var warningTexts = Descendants<TextBlock>(dialog.Content as DependencyObject).Select(t => t.Text).ToList();
+            Check(warningTexts.Contains("2 punkter behöver kontrolleras")
+                && Descendants<Button>(dialog.Content as DependencyObject).Any(b => Equals(b.Content, "Öppna Startup…")),
+                "in-place snapshot updates surface warnings and contextual Startup action");
             Render(dialog, Path.Combine(output, "driftstatus-overview.png"));
+
             Descendants<Button>(dialog.Content as DependencyObject)
                 .Single(button => AutomationProperties.GetName(button).StartsWith("Uppdatering,", StringComparison.Ordinal))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(Descendants<TextBlock>(dialog.Content as DependencyObject).Select(text => text.Text)
-                .Contains("Föregående version återställd."), "driftstatus details display the actual recovery result");
+            Pump(20);
+            var detailTexts = Descendants<TextBlock>(dialog.Content as DependencyObject).Select(text => text.Text).ToList();
+            var openUpdateBtn = Descendants<Button>(dialog.Content as DependencyObject).Single(b => Equals(b.Content, "Öppna Uppdatering…"));
+            Check(detailTexts.Contains("Föregående version återställd."), "driftstatus details display the actual recovery result");
             Render(dialog, Path.Combine(output, "driftstatus-details.png"));
+            openUpdateBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(openedUpdate && !openedStartup && !dialog.IsVisible,
+                "warning detail quick action closes driftstatus and opens Uppdatering");
         }
-        finally { dialog.Close(); }
+        finally { if (dialog.IsVisible) dialog.Close(); }
+
+        string kbFolder = Path.Combine(Path.GetTempPath(), "SoftKey-drift-kb-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var keyboard = new KeyboardWindow(new JsonFileStorage(kbFolder));
+            Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
+            try
+            {
+                ShowOffscreen(keyboard);
+                var current = warningSnapshot;
+                keyboard.EnableDriftStatusChecks(_ => current);
+                var refreshTask = keyboard.RefreshDriftStatusAsync();
+                for (int i = 0; i < 100 && !refreshTask.IsCompleted; i++) Pump(15);
+                var indicator = Field<Border>(keyboard, "updateIndicator");
+                Check(indicator.Visibility == Visibility.Visible && indicator.Background == SoftKeyPopupDesign.ErrorText,
+                    "drift warning lights up Arkiv indicator in warning color");
+
+                typeof(KeyboardWindow).GetField("availableUpdate", Fields).SetValue(keyboard,
+                    new SoftKeyUpdates.Preview(143, "0123456789abcdef0123456789abcdef01234567", "2026-12-06T12:00:00Z", "",
+                        new SoftKeyUpdates.Asset(1, "SoftKey-143.zip", "uploaded", 1024, "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")));
+                Call(keyboard, "RefreshUpdateIndicator");
+                Check(indicator.Background == SoftKeyPopupDesign.ErrorText,
+                    "drift warning dot takes priority over update dot on Arkiv");
+
+                var arkivItems = (StackPanel)Call(keyboard, "BuildMenuPanel", 0);
+                var driftMenuItem = Field<Button>(keyboard, "driftMenuAction");
+                var driftBadge = Field<Border>(keyboard, "driftMenuBadge");
+                Check(arkivItems.Children.Contains(driftMenuItem) && driftBadge.Visibility == Visibility.Visible,
+                    "Arkiv menu shows the warning badge on Driftstatus");
+                Call(keyboard, "CloseMenu");
+
+                current = healthySnapshot;
+                refreshTask = keyboard.RefreshDriftStatusAsync();
+                for (int i = 0; i < 100 && !refreshTask.IsCompleted; i++) Pump(15);
+                Check(indicator.Visibility == Visibility.Visible && indicator.Background == SoftKeyKeyDesign.SlateAccent,
+                    "clearing drift warning restores the slate update dot on Arkiv");
+
+                Call(keyboard, "OpenDriftStatus");
+                Pump(30);
+                var openDriftWin = Field<SoftKeyDriftStatusWindow>(keyboard, "driftStatusWindow");
+                Check(openDriftWin != null && openDriftWin.IsVisible, "OpenDriftStatus opens the Driftstatus dialog");
+                openDriftWin.Left = openDriftWin.Top = -10000;
+                Pump(10);
+                var isPointInside = typeof(KeyboardWindow).GetMethod("IsPointInside", BindingFlags.Static | BindingFlags.NonPublic);
+                var center = openDriftWin.PointToScreen(new Point(openDriftWin.ActualWidth / 2, openDriftWin.ActualHeight / 2));
+                Check((bool)isPointInside.Invoke(null, new object[] { openDriftWin, center }),
+                    "driftstatus window bounds are reachable for Autoklick hit testing");
+                openDriftWin.Close();
+            }
+            finally { keyboard.EnablePreviewClose(); keyboard.Close(); }
+        }
+        finally { if (Directory.Exists(kbFolder)) Directory.Delete(kbFolder, true); }
     }
 
     static void UpdateUiChecks(string output)
