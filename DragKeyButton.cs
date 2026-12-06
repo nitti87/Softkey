@@ -13,11 +13,11 @@ enum DragKeySymbol
 // Compact vector-only buttons; names and state remain available to assistive tools.
 sealed class DragKeyButton : Button
 {
+    const double DesktopIconSize = 22, SmallDesktopIconSize = 21;
     public static readonly CornerRadius FaceCornerRadius = new(5);
     static readonly CornerRadius SignInFaceCornerRadius = new(8);
     static readonly ControlTemplate ButtonTemplate = CreateTemplate(FaceCornerRadius);
     static readonly ControlTemplate SignInButtonTemplate = CreateTemplate(SignInFaceCornerRadius);
-    static readonly ScaleTransform SmallIconScale = new(0.85, 0.85);
     static readonly DependencyProperty FaceInsetProperty = DependencyProperty.Register(
         nameof(FaceInset), typeof(Thickness), typeof(DragKeyButton), new PropertyMetadata(new Thickness()));
     readonly bool signIn;
@@ -66,7 +66,7 @@ sealed class DragKeyButton : Button
             artwork.Style = style;
         }
         else artwork.Source = DragKeySymbols.Image(symbol);
-        double length = signIn ? 18 : 22;
+        double length = signIn ? 18 : DesktopIconSize;
         return new Viewbox
         {
             Width = length, Height = length, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -76,8 +76,10 @@ sealed class DragKeyButton : Button
 
     public static void SetIconSize(Viewbox icon, bool small)
     {
-        icon.LayoutTransform = small ? SmallIconScale : Transform.Identity;
-        icon.Child.InvalidateVisual();
+        icon.Width = icon.Height = small ? SmallDesktopIconSize : DesktopIconSize;
+        var artwork = (DragKeyIconImage)icon.Child;
+        artwork.PreferCompactArtwork = small;
+        artwork.InvalidateVisual();
     }
 
     public void FitTarget(DragKeySize size, bool vertical)
@@ -99,7 +101,8 @@ sealed class DragKeyButton : Button
         if (this.symbol == symbol) return;
         this.symbol = symbol;
         var artwork = CreateSymbol(symbol, followsButtonState: true, signIn: signIn);
-        artwork.LayoutTransform = ((Viewbox)Content).LayoutTransform;
+        if (((Viewbox)Content).Child is DragKeyIconImage { PreferCompactArtwork: true })
+            SetIconSize(artwork, small: true);
         Content = artwork;
     }
 

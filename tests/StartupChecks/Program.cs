@@ -4129,12 +4129,12 @@ static class StartupChecks
             RadioButton PlacementChoice(string name) => Descendants<RadioButton>(dialog).Single(button =>
                 button.GroupName == "DragKeyPlacement" && System.Windows.Automation.AutomationProperties.GetName(button) == name);
             var initialButtonSize = leftIcon.RenderSize;
-            static bool Scaled(FrameworkElement icon, double scale) => icon.LayoutTransform.Value.M11 == scale
-                && icon.LayoutTransform.Value.M22 == scale;
+            static bool UsesIconSize(Viewbox icon, bool small) => icon.Child is DragKeyIconImage artwork
+                && artwork.PreferCompactArtwork == small && icon.Width == (small ? 21 : 22) && icon.Height == icon.Width;
             Check(Descendants<RadioButton>(dialog).Count(button => button.GroupName == "DragKeySize") == 2
                 && Descendants<RadioButton>(dialog).Count(button => button.GroupName == "DragKeyPlacement") == 4
                 && SizeChoice("Normal").IsChecked == true && PlacementChoice("Vänster").IsChecked == true
-                && Scaled((Viewbox)leftIcon.Content, 1), "older profiles start with the current normal size and left placement");
+                && UsesIconSize((Viewbox)leftIcon.Content, false), "older profiles start with the current normal size and left placement");
             var sizeApply = Command(dialog, "Verkställ");
             sizeApply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(!sizeApply.IsEnabled && dialog.IsVisible, "DragKey Apply begins disabled and does not close or save the clean dialog");
@@ -4161,10 +4161,10 @@ static class StartupChecks
             var previewIcons = Descendants<Viewbox>(previewStage).ToArray();
             Check(SizeChoice("Normal").IsChecked == false
                 && previewIcons.Length >= 8
-                && previewIcons.All(icon => Scaled(icon, 0.85)),
-                "the two radio choices are exclusive and the small preview scales both axes to 85 percent");
+                && previewIcons.All(icon => UsesIconSize(icon, true)),
+                "the two radio choices are exclusive and the small preview uses the compact glyphs at 21 DIP");
             Command(dialog, "Avbryt").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            Check(!storage.Load("settings.json", new Settings()).SmallDragKeyIcons && Scaled((Viewbox)leftIcon.Content, 1),
+            Check(!storage.Load("settings.json", new Settings()).SmallDragKeyIcons && UsesIconSize((Viewbox)leftIcon.Content, false),
                 "cancelling the size choice keeps the stored and live sizes");
             dialog = Open();
             Check(dialog.IsVisible && Descendants<SoftKeyCheckBox>(dialog).Count() == 2
@@ -4219,8 +4219,8 @@ static class StartupChecks
             Check(settings.SmallDragKeyIcons && leftIcon.ActualWidth < initialButtonSize.Width && leftIcon.ActualHeight < initialButtonSize.Height
                 && toolbar.Surface.Width == compact.SideWidth && toolbar.Surface.Height == compact.SideHeight(true, true)
                 && liveGrid.Margin == new Thickness(4, 3, 4, 4)
-                && liveGrid.Children.OfType<DragKeyButton>().All(button => Scaled((Viewbox)button.Content, 0.85)),
-                "applying Small reduces the side-docked panel and its buttons and persists the 85 percent artwork scale");
+                && liveGrid.Children.OfType<DragKeyButton>().All(button => UsesIconSize((Viewbox)button.Content, true)),
+                "applying Small reduces the side-docked panel and its buttons while using larger compact artwork");
             var cells = liveGrid.Children.OfType<Button>().Where(button => button.IsVisible)
                 .Select(button => (Border)button.Template.FindName("Frame", button))
                 .Select(face => face.TranslatePoint(default, toolbar.Surface)).ToArray();
@@ -4228,7 +4228,7 @@ static class StartupChecks
                 "all eleven buttons are laid out in two columns on the side");
             Check(power.TranslatePoint(new Point(0, power.ActualHeight), toolbar.Surface).Y <= toolbar.Surface.ActualHeight,
                 "all three drag buttons and the final power button fit in the vertical dock");
-            Check(DragKeyIconsFit(toolbar), "the artwork has the same clearance in the compact side dock");
+            Check(DragKeyIconsFit(toolbar), "the larger artwork stays centered and clear of the compact side-dock button edges");
             var auto = Field<DragKeyButton>(toolbar, "autoClick");
             var autoFace = (Border)auto.Template.FindName("Frame", auto);
             var pointInCellInset = new Point(0.5, auto.ActualHeight / 2);
@@ -4252,8 +4252,9 @@ static class StartupChecks
             bool nextDestination = !Field<bool>(toolbar, "keyboardMovesToTop");
             toolbar.SetKeyboardMoveDestination(nextDestination);
             preview.SetKeyboardMoveDestination(nextDestination);
-            Check(Scaled((Viewbox)Field<DragKeyButton>(toolbar, "moveKeyboardEdge").Content, 0.85)
-                && previewGrid.Children.OfType<Border>().All(icon => icon.CornerRadius == DragKeyButton.FaceCornerRadius && Scaled((Viewbox)icon.Child, 0.85)),
+            Check(UsesIconSize((Viewbox)Field<DragKeyButton>(toolbar, "moveKeyboardEdge").Content, true)
+                && previewGrid.Children.OfType<Border>().All(icon => icon.CornerRadius == DragKeyButton.FaceCornerRadius
+                    && UsesIconSize((Viewbox)icon.Child, true)),
                 "the dock preview uses rounded faces and retains the selected icon size");
             Render(keyboard, Path.Combine(output, "dragkey-all-buttons.png"));
             Call(keyboard, "SetDragKeyPlacement", DragKeyPlacement.Right);
@@ -4332,7 +4333,7 @@ static class StartupChecks
             SizeChoice("Normal").IsChecked = true;
             Choice(DragKeyWindow.RightDragLabel).IsChecked = false;
             Command(dialog, "Avbryt").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            Check(leftIcon.IsVisible && rightIcon.IsVisible && middleIcon.IsVisible && Scaled((Viewbox)leftIcon.Content, 0.85),
+            Check(leftIcon.IsVisible && rightIcon.IsVisible && middleIcon.IsVisible && UsesIconSize((Viewbox)leftIcon.Content, true),
                 "cancel leaves the saved button selection and size in place");
             dialog = Open();
             SizeChoice("Normal").IsChecked = true;
@@ -4342,7 +4343,7 @@ static class StartupChecks
             Call(keyboard, "PerformDwell", DwellTarget.RightDrag);
             settings = storage.Load("settings.json", new Settings());
             Check(!settings.RightDragEnabled && settings.MiddleDragEnabled && leftIcon.IsVisible && !rightIcon.IsVisible && middleIcon.IsVisible
-                && mouse.Selected == MouseAction.Left && !settings.SmallDragKeyIcons && Scaled((Viewbox)leftIcon.Content, 1)
+                && mouse.Selected == MouseAction.Left && !settings.SmallDragKeyIcons && UsesIconSize((Viewbox)leftIcon.Content, false)
                 && leftIcon.RenderSize == initialButtonSize && toolbar.Surface.Width == DragKeySize.Normal.SideWidth
                 && liveGrid.Margin == new Thickness(3, 1, 3, 3),
                 "disabling right drag hides and disarms only that button, and Normal restores the original toolbar size");
@@ -4427,14 +4428,15 @@ static class StartupChecks
         foreach (var button in grid.Children.OfType<DragKeyButton>().Where(button => button.IsVisible))
         {
             var face = (Border)button.Template.FindName("Frame", button);
-            var icon = (Image)((Viewbox)button.Content).Child;
-            var drawing = (DrawingGroup)((DrawingImage)icon.Source).Drawing;
+            var icon = (DragKeyIconImage)((Viewbox)button.Content).Child;
+            var drawing = (DrawingGroup)icon.Artwork.Drawing;
             var ink = icon.TransformToAncestor(face).TransformBounds(drawing.Children[1].Bounds);
             var safeArea = new Rect(face.RenderSize);
-            safeArea.Inflate(-3, -3);
+            double clearance = icon.PreferCompactArtwork ? 2.5 : 3;
+            safeArea.Inflate(-clearance, -clearance);
             double span = Math.Max(ink.Width, ink.Height);
             firstSpan ??= span;
-            if (!safeArea.Contains(ink) || span is < 14 or > 19 || Math.Abs(span - firstSpan.Value) > 0.8
+            if (!safeArea.Contains(ink) || span is < 17 or > 19 || Math.Abs(span - firstSpan.Value) > 0.8
                 || Math.Abs(ink.Left + ink.Width / 2 - face.ActualWidth / 2) > 0.8
                 || Math.Abs(ink.Top + ink.Height / 2 - face.ActualHeight / 2) > 0.8) return false;
         }

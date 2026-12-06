@@ -80,6 +80,14 @@ static class DragKeySymbols
             void Path(string data, Brush fill = null, Pen stroke = null)
                 => drawing.DrawGeometry(fill, stroke, Geometry.Parse(data));
 
+            void CompactDetail(Brush brush, Rect bounds)
+            {
+                var edges = new GuidelineSet([bounds.Left, bounds.Right], [bounds.Top, bounds.Bottom]);
+                drawing.PushGuidelineSet(edges);
+                drawing.DrawRectangle(brush, null, bounds);
+                drawing.Pop();
+            }
+
             switch (symbol)
             {
                 case DragKeySymbol.AutoClick:
@@ -126,6 +134,27 @@ static class DragKeySymbols
 
                 case DragKeySymbol.DoubleClick:
                 {
+                    if (compact)
+                    {
+                        var back = new Rect(2.5, 3.5, 13, 18);
+                        var front = new Rect(12.5, 6.5, 13, 18);
+                        var frontMouse = MouseBody(front.X, front.Y, front.Width, front.Height, 2.4, 5);
+                        void DrawClickMouse(Rect bounds, Geometry mouse)
+                        {
+                            drawing.DrawGeometry(cardSurface, null, mouse);
+                            drawing.PushClip(mouse);
+                            CompactDetail(clickBrush, new Rect(bounds.X, bounds.Y, bounds.Width, 6.5));
+                            drawing.Pop();
+                            drawing.DrawGeometry(null, outline, mouse);
+                        }
+
+                        drawing.PushClip(CutoutAround(frontMouse, 2.4));
+                        DrawClickMouse(back, MouseBody(back.X, back.Y, back.Width, back.Height, 2.4, 5));
+                        drawing.Pop();
+                        DrawClickMouse(front, frontMouse);
+                        break;
+                    }
+
                     const double top = 4.2, h = 19.8, w = 14.4, backX = 2.6, frontX = 10.6;
                     double splitY = top + h * 0.48;
                     foreach (double x in new[] { backX, frontX })
@@ -161,6 +190,19 @@ static class DragKeySymbols
 
                 case DragKeySymbol.Keyboard:
                 {
+                    if (compact)
+                    {
+                        drawing.DrawRoundedRectangle(charcoal, null, new Rect(2.6, 6, 22.8, 16), 2.7, 2.7);
+                        for (int col = 0; col < 3; col++)
+                        {
+                            double x = 5.2 + col * 6.6;
+                            CompactDetail(cardSurface, new Rect(x, 8.7, 4.4, 2.7));
+                            CompactDetail(cardSurface, new Rect(x, 13.2, 4.4, 2.7));
+                        }
+                        CompactDetail(iceSlate, new Rect(7, 17.7, 14, 2.2));
+                        break;
+                    }
+
                     const double top = 6.2, h = 15.6, keyW = 3.7, keyH = 2.6, pitch = 4.9;
                     const int cols = 4;
                     double startX = 14 - ((cols - 1) * pitch + keyW) / 2;
@@ -219,8 +261,21 @@ static class DragKeySymbols
 
                 case DragKeySymbol.Undock:
                 {
+                    if (compact)
+                    {
+                        var dockedWindow = new RectangleGeometry(new Rect(2.6, 4.5, 17, 14), 2.4, 2.4);
+                        var toolbar = new RectangleGeometry(new Rect(10, 15, 15.3, 8.2), 2.1, 2.1);
+                        drawing.PushClip(CutoutAround(toolbar, 2.6));
+                        drawing.DrawGeometry(cardSurface, outline, dockedWindow);
+                        Path("M 5.8,9 H 16.4", stroke: innerStroke);
+                        drawing.Pop();
+                        drawing.DrawGeometry(accent, outline, toolbar);
+                        CompactDetail(cardSurface, new Rect(13.1, 18, 9.1, 2.2));
+                        break;
+                    }
+
                     var miniToolbar = new RectangleGeometry(new Rect(10.6, 15.4, 14.8, 7.6), 2.0, 2.0);
-                    drawing.PushClip(CutoutAround(miniToolbar, compact ? 1.65 : 1.4));
+                    drawing.PushClip(CutoutAround(miniToolbar, 1.4));
                     var kb = new RectangleGeometry(new Rect(2.6, 4.8, 17.6, 13.8), 2.2, 2.2);
                     drawing.DrawGeometry(cardSurface, null, kb);
                     drawing.PushClip(kb);
@@ -229,7 +284,7 @@ static class DragKeySymbols
                     drawing.DrawGeometry(null, outline, kb);
                     drawing.Pop();
 
-                    drawing.DrawGeometry(accent, Line(ink, compact ? 1.65 : 1.45), miniToolbar);
+                    drawing.DrawGeometry(accent, Line(ink, 1.45), miniToolbar);
                     for (int i = 0; i < 3; i++)
                         drawing.DrawRoundedRectangle(cardSurface, null, new Rect(12.6 + i * 4.0, 17.6, 2.8, 3.2), 0.65, 0.65);
                     break;
@@ -259,27 +314,26 @@ static class DragKeySymbols
 sealed class DragKeyIconImage(DragKeySymbol symbol) : System.Windows.Controls.Image
 {
     internal const double CompactPixelLimit = 20.5;
+    internal bool PreferCompactArtwork { get; set; }
     internal bool UsesCompactArtwork { get; private set; }
+    internal DrawingImage Artwork => DragKeySymbols.Image(symbol,
+        paused: ReferenceEquals(Source, DragKeySymbols.Image(symbol, paused: true)), compact: UsesCompactArtwork);
 
     protected override void OnRender(DrawingContext drawing)
     {
         if (Source == null) return;
-        var source = PresentationSource.FromVisual(this);
-        if (source?.RootVisual is not Visual root || source.CompositionTarget == null)
-        {
-            base.OnRender(drawing);
-            return;
-        }
-
         var local = new Rect(RenderSize);
-        var physical = TransformToAncestor(root).TransformBounds(local);
-        physical.Transform(source.CompositionTarget.TransformToDevice);
-        UsesCompactArtwork = Math.Min(physical.Width, physical.Height) < CompactPixelLimit;
-        bool paused = ReferenceEquals(Source, DragKeySymbols.Image(symbol, paused: true));
-        var image = DragKeySymbols.Image(symbol, paused, UsesCompactArtwork);
+        var physical = local;
+        var source = PresentationSource.FromVisual(this);
+        if (source?.RootVisual is Visual root && source.CompositionTarget != null)
+        {
+            physical = TransformToAncestor(root).TransformBounds(local);
+            physical.Transform(source.CompositionTarget.TransformToDevice);
+        }
+        UsesCompactArtwork = PreferCompactArtwork || Math.Min(physical.Width, physical.Height) < CompactPixelLimit;
         var guides = new GuidelineSet(new[] { local.Left, local.Right }, new[] { local.Top, local.Bottom });
         drawing.PushGuidelineSet(guides);
-        drawing.DrawImage(image, local);
+        drawing.DrawImage(Artwork, local);
         drawing.Pop();
     }
 

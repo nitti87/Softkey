@@ -91,10 +91,10 @@ sealed class DragKeyDockPreview : Border
         UpdateSymbol(windowHeader, hidden ? DragKeySymbol.WindowHeaderHidden : DragKeySymbol.WindowHeader);
     }
 
-    static void UpdateSymbol(Border button, DragKeySymbol symbol)
+    void UpdateSymbol(Border button, DragKeySymbol symbol)
     {
         var artwork = DragKeyButton.CreateSymbol(symbol);
-        artwork.LayoutTransform = ((Viewbox)button.Child).LayoutTransform;
+        if (isSmall) DragKeyButton.SetIconSize(artwork, small: true);
         button.Child = artwork;
     }
 
