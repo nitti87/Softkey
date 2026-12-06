@@ -108,23 +108,74 @@ static class EdgeLaunch
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or InvalidOperationException) { return false; }
     }
 
-    internal static bool EnsureRunning()
+    internal static bool EnsureRunning() => EnsureRunning(CancellationToken.None);
+
+    internal static bool EnsureRunning(CancellationToken cancel)
     {
         var root = AppContext.BaseDirectory;
-        if (!IsEnabled(root)) return false;
+        if (!IsEnabled(root) || cancel.IsCancellationRequested) return false;
         try
         {
             using var identity = WindowsIdentity.GetCurrent();
-            using var check = new SingleInstance(MutexName(identity.User.Value));
-            if (!check.IsOwner) return true;
-            var installation = new StartupInstallation(root, root);
-            installation.Validate(false, true);
-            using var process = Process.Start(new ProcessStartInfo(installation.HelperExecutable)
-                { Arguments = Argument, UseShellExecute = true, WorkingDirectory = root, WindowStyle = ProcessWindowStyle.Hidden });
-            return process != null;
+            string sid = identity.User.Value;
+            string mutexName = MutexName(sid);
+            bool IsLauncherRunning()
+            {
+                using var probe = new SingleInstance(mutexName, waitMilliseconds: 0);
+                return !probe.IsOwner;
+            }
+
+            Process started = null;
+            try
+            {
+                return EnsureRunningCore(IsLauncherRunning, () =>
+                {
+                    var installation = new StartupInstallation(root, root);
+                    installation.Validate(false, true);
+                    started = Process.Start(new ProcessStartInfo(installation.HelperExecutable)
+                        { Arguments = Argument, UseShellExecute = true, WorkingDirectory = root, WindowStyle = ProcessWindowStyle.Hidden });
+                    return started != null;
+                }, cancel, hasExited: () =>
+                {
+                    try { return started?.HasExited == true; }
+                    catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException) { return false; }
+                });
+            }
+            finally
+            {
+                started?.Dispose();
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException
-            or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+            or InvalidOperationException or Win32Exception) { return false; }
+    }
+
+    internal static bool EnsureRunningCore(
+        Func<bool> isRunning,
+        Func<bool> startProcess,
+        CancellationToken cancel = default,
+        int maxWaitMs = 3000,
+        int pollMs = 50,
+        Action<int> sleep = null,
+        Func<bool> hasExited = null)
+    {
+        if (isRunning()) return true;
+        if (cancel.IsCancellationRequested || !startProcess()) return false;
+        var pause = sleep ?? Thread.Sleep;
+        var wait = Stopwatch.StartNew();
+        long simulatedElapsed = 0;
+        while (!cancel.IsCancellationRequested)
+        {
+            if (isRunning()) return true;
+            if (hasExited?.Invoke() == true) return isRunning();
+            long elapsed = Math.Max(wait.ElapsedMilliseconds, simulatedElapsed);
+            long remaining = maxWaitMs - elapsed;
+            if (remaining <= 0) break;
+            int step = (int)Math.Min(Math.Max(1, pollMs), remaining);
+            pause(step);
+            simulatedElapsed += step;
+        }
+        return isRunning();
     }
 
     // Hold this signal until file replacement has finished. The signed worker exits cooperatively.

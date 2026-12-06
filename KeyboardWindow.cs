@@ -71,6 +71,7 @@ partial class KeyboardWindow : Window
     internal void EnablePreviewClose() => closeConfirmed = true;
     internal void SetInputGuard(Func<bool> guard) => inputDesktopActive = guard;
     internal void CloseForDesktopTransition() { closeConfirmed = true; Close(); }
+    internal Settings CurrentSettingsSnapshot() => cfg.Clone();
 
     public KeyboardWindow(JsonFileStorage storage, bool secureMode, Settings startupSettings, bool useInstalledLayout = false)
     {

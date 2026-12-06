@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Security.Principal;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -43,25 +45,97 @@ static class Program
             using var identity = WindowsIdentity.GetCurrent();
             using var ready = DesktopStartupReady.Create(identity.User.Value);
             using var heartbeat = DesktopCrashRecovery.StartWatching(recoveryAttempt);
+            using var appShutdown = new CancellationTokenSource();
             var pulse = heartbeat == null ? null : new DispatcherTimer(DispatcherPriority.Background)
                 { Interval = TimeSpan.FromSeconds(1) };
             if (pulse != null) pulse.Tick += (_, _) => heartbeat.Set();
-            var app = new Application();
-            var window = new KeyboardWindow();
-            SoftKeyResilience.Attach(app, "desktop", window.RecoverFromTransientError);
-            window.EnableUpdateChecks();
-            window.EnableDriftStatusChecks();
-            window.EnableDesktopSessionTracking(startupReady: () =>
+            heartbeat?.Set();
+            pulse?.Start();
+
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            KeyboardWindow window = null;
+            SoftKeyResilience.Attach(app, "desktop", () => window?.RecoverFromTransientError());
+            app.SessionEnding += (_, _) => appShutdown.Cancel();
+
+            var splash = new SoftKeyStartupSplashWindow(SoftKeyUpdates.CurrentBuildNumber);
+            bool edgeLaunchHandledInSplash = false;
+
+            void InitializeKeyboard(KeyboardWindow kb)
             {
-                ready?.Set();
-                _ = Task.Run(EdgeLaunch.EnsureRunning);
-                heartbeat?.Set();
-                pulse?.Start();
-                LogonDiagnostics.Record("desktop-keyboard-shown");
-                _ = Task.Run(SoftKeyUpdates.PruneInstalledPackageCache);
-            });
-            try { Environment.ExitCode = app.Run(window); }
-            finally { pulse?.Stop(); }
+                kb.EnableUpdateChecks();
+                kb.EnableDesktopSessionTracking(startupReady: () =>
+                {
+                    ready?.Set();
+                    if (!edgeLaunchHandledInSplash) _ = Task.Run(() => EdgeLaunch.EnsureRunning());
+                    heartbeat?.Set();
+                    pulse?.Start();
+                    LogonDiagnostics.Record("desktop-keyboard-shown");
+                    _ = Task.Run(SoftKeyUpdates.PruneInstalledPackageCache);
+                });
+            }
+
+            splash.Loaded += async (_, _) =>
+            {
+                SoftKeyStartupResult result = null;
+                try
+                {
+                    var runner = new SoftKeyStartupRunner();
+                    result = await runner.RunAsync(
+                        splash,
+                        preloadSettings: () =>
+                        {
+                            var preloaded = SoftKeyStorage.Default.Load("settings.json", new Settings());
+                            preloaded.Normalize();
+                            _ = splash.Dispatcher.BeginInvoke(new Action(() =>
+                                splash.ConfigureDwell(preloaded.DwellMs, preloaded.JitterPx)));
+                        },
+                        createKeyboardWindow: () =>
+                        {
+                            window = new KeyboardWindow();
+                            InitializeKeyboard(window);
+                            return window;
+                        },
+                        ensureEdgeLaunch: cancel =>
+                        {
+                            if (!KeyboardLayoutSettings.IsInstalled) return true;
+                            bool started = EdgeLaunch.EnsureRunning(cancel);
+                            if (started) edgeLaunchHandledInSplash = true;
+                            return started;
+                        },
+                        readDriftStatus: (kb, _) => kb != null ? SoftKeyDriftStatus.Read(kb.CurrentSettingsSnapshot()) : null,
+                        shutdownToken: appShutdown.Token,
+                        isSessionLocked: () => LockSession.IsLocked == true);
+                }
+                catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+                {
+                    Trace.TraceWarning("SoftKey startup splash failed ({0}).", ex.GetType().Name);
+                }
+                finally
+                {
+                    if (LockSession.IsLocked == true || appShutdown.IsCancellationRequested)
+                    {
+                        splash.AllowCloseAndClose();
+                        app.Shutdown();
+                    }
+                    else
+                    {
+                        window ??= new KeyboardWindow();
+                        InitializeKeyboard(window);
+                        window.EnableDriftStatusChecks(initialSnapshot: result?.InitialDrift);
+                        app.MainWindow = window;
+                        app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                        window.Show();
+                        splash.AllowCloseAndClose();
+                    }
+                }
+            };
+
+            try { Environment.ExitCode = app.Run(splash); }
+            finally
+            {
+                appShutdown.Cancel();
+                pulse?.Stop();
+            }
         }
     }
 

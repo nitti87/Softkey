@@ -78,7 +78,9 @@ partial class KeyboardWindow
         ScheduleUpdateCheck(InitialUpdateDelay);
     }
 
-    internal void EnableDriftStatusChecks(Func<Settings, SoftKeyDriftStatus.Snapshot> reader = null)
+    internal void EnableDriftStatusChecks(
+        Func<Settings, SoftKeyDriftStatus.Snapshot> reader = null,
+        SoftKeyDriftStatus.Snapshot initialSnapshot = null)
     {
         if (secureMode || driftStatusTimer != null) return;
         readDriftStatus = reader ?? SoftKeyDriftStatus.Read;
@@ -90,7 +92,17 @@ partial class KeyboardWindow
             driftStatusTimer.Tick -= CheckDriftStatusOnTimer;
             DisposeUpdateCancellation();
         };
-        ScheduleDriftCheck(InitialDriftCheckDelay);
+        if (initialSnapshot != null)
+        {
+            latestDriftSnapshot = initialSnapshot;
+            lastDriftCheckTick = Environment.TickCount64;
+            RefreshUpdateIndicator();
+            ScheduleDriftCheck(DriftCheckInterval);
+        }
+        else
+        {
+            ScheduleDriftCheck(InitialDriftCheckDelay);
+        }
     }
 
     void DisposeUpdateCancellation()
@@ -343,7 +355,8 @@ partial class KeyboardWindow
         if (driftCheckDeferred || driftStatusTimer.IsEnabled)
         {
             driftStatusTimer.Stop();
-            ScheduleDriftCheck(InitialDriftCheckDelay);
+            bool recentSnapshot = latestDriftSnapshot != null && Environment.TickCount64 - lastDriftCheckTick < 30_000;
+            ScheduleDriftCheck(recentSnapshot ? DriftCheckInterval : InitialDriftCheckDelay);
         }
     }
 

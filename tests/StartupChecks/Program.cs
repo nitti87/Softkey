@@ -1799,6 +1799,7 @@ static class StartupChecks
         SpecificSuggestionSetting(output);
         PhoneNumberDialog(output);
         UpdateUiChecks(output);
+        StartupSplashAndEdgeLaunchChecks(output);
         if (desktopOnly) DesktopInput(output);
         if (!desktopOnly)
         {
@@ -6987,6 +6988,252 @@ static class StartupChecks
                 && LogicalTreeHelper.FindLogicalNode(parsed, "UpdateDetail") is TextBlock
                 && LogicalTreeHelper.FindLogicalNode(parsed, "UpdateBar") is ProgressBar,
                 "installation progress XAML preserves UpdateStatus, UpdateDetail and UpdateBar");
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    static void StartupSplashAndEdgeLaunchChecks(string output)
+    {
+        // 1. EdgeLaunch.EnsureRunningCore race fix checks
+        int alreadyRunningStarts = 0;
+        Check(EdgeLaunch.EnsureRunningCore(() => true, () => { alreadyRunningStarts++; return true; },
+            CancellationToken.None, maxWaitMs: 200, pollMs: 20, sleep: _ => { }) && alreadyRunningStarts == 0,
+            "EnsureRunningCore returns immediately without launching when corner launcher is already active");
+
+        int pollCount = 0;
+        int delayedStarts = 0;
+        bool becameActive = EdgeLaunch.EnsureRunningCore(
+            isRunning: () => ++pollCount >= 4,
+            startProcess: () => { delayedStarts++; return true; },
+            CancellationToken.None, maxWaitMs: 500, pollMs: 20, sleep: _ => { });
+        Check(becameActive && delayedStarts == 1 && pollCount == 4,
+            "EnsureRunningCore waits until the launched corner process acquires its mutex");
+
+        int failedWaitSleeps = 0;
+        bool timedOutLaunch = EdgeLaunch.EnsureRunningCore(
+            isRunning: () => false,
+            startProcess: () => true,
+            CancellationToken.None, maxWaitMs: 60, pollMs: 20, sleep: _ => failedWaitSleeps++);
+        Check(!timedOutLaunch && failedWaitSleeps > 0,
+            "EnsureRunningCore returns false cleanly after maxWaitMs when process never takes its mutex");
+
+        using (var cts = new CancellationTokenSource())
+        {
+            int cancelSleeps = 0;
+            bool cancelledResult = EdgeLaunch.EnsureRunningCore(
+                isRunning: () => false,
+                startProcess: () => true,
+                cts.Token, maxWaitMs: 1000, pollMs: 20, sleep: _ => { cancelSleeps++; cts.Cancel(); });
+            Check(!cancelledResult && cancelSleeps == 1,
+                "EnsureRunningCore stops polling immediately when cancelled");
+        }
+
+        // 2. KeyboardWindow initial drift snapshot checks
+        string folder = Path.Combine(Path.GetTempPath(), "SoftKey-splash-checks-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var storage = new JsonFileStorage(folder);
+            var cleanSnapshot = new SoftKeyDriftStatus.Snapshot(
+                91,
+                new UpdateActivity(91, DateTimeOffset.UtcNow, UpdateStage.Installation, UpdateOutcome.Succeeded),
+                new SoftKeyDriftStatus.Item("Fungerar", "Senast bekräftad nyss", Good: true),
+                new SoftKeyDriftStatus.Item("I synk", "Samma programfiler som SoftKey.", Good: true),
+                new SoftKeyDriftStatus.Item("Aktivt", "UIAccess aktivt", Good: true),
+                DateTimeOffset.UtcNow,
+                new SoftKeyDriftStatus.Item("Aktiv", "Redo", Good: true));
+
+            var cleanKeyboard = new KeyboardWindow(storage);
+            Field<DispatcherTimer>(cleanKeyboard, "dwellTimer").Stop();
+            cleanKeyboard.EnablePreviewClose();
+            try
+            {
+                ShowOffscreen(cleanKeyboard);
+                cleanKeyboard.EnableDriftStatusChecks(_ => cleanSnapshot, initialSnapshot: cleanSnapshot);
+                Pump();
+                var indicator = Field<Border>(cleanKeyboard, "updateIndicator");
+                Check(ReferenceEquals(Field<SoftKeyDriftStatus.Snapshot>(cleanKeyboard, "latestDriftSnapshot"), cleanSnapshot)
+                    && indicator.Visibility == Visibility.Collapsed,
+                    "clean initial drift snapshot keeps Arkiv indicator collapsed");
+            }
+            finally { cleanKeyboard.Close(); }
+
+            var warnSnapshot = cleanSnapshot with
+            {
+                EdgeLaunch = new SoftKeyDriftStatus.Item("Vilande", "Svarar inte", Warning: true)
+            };
+            var warnKeyboard = new KeyboardWindow(storage);
+            Field<DispatcherTimer>(warnKeyboard, "dwellTimer").Stop();
+            warnKeyboard.EnablePreviewClose();
+            try
+            {
+                ShowOffscreen(warnKeyboard);
+                warnKeyboard.EnableDriftStatusChecks(_ => warnSnapshot, initialSnapshot: warnSnapshot);
+                Pump();
+                var indicator = Field<Border>(warnKeyboard, "updateIndicator");
+                Check(indicator.Visibility == Visibility.Visible && indicator.Background == SoftKeyPopupDesign.ErrorText,
+                    "warning initial drift snapshot shows red error dot on Arkiv");
+            }
+            finally { warnKeyboard.Close(); }
+
+            // 3. SoftKeyStartupSplashWindow visual states & close guard
+            var splash = new SoftKeyStartupSplashWindow(91);
+            try
+            {
+                ShowOffscreen(splash);
+                splash.Close();
+                Pump();
+                Check(splash.IsVisible, "splash blocks accidental Close until AllowCloseAndClose is called");
+
+                splash.SetStepState(0, StartupStepState.Done);
+                splash.SetStepState(1, StartupStepState.Done);
+                splash.SetStepState(2, StartupStepState.Running);
+                splash.SetStepState(3, StartupStepState.Waiting);
+                splash.SetProgress(65, "Startar reservstart med mus…", "Steg 3 av 4 · Bekräftar bakgrundstjänsten");
+                Pump();
+                Render(splash, Path.Combine(output, "startup-splash-loading.png"));
+
+                splash.SetStepState(2, StartupStepState.Slow);
+                splash.SetProgress(65, "Reservstart tar längre tid…", "Backup-plan aktiv · Övriga delar är startklara", lag: true);
+                splash.ShowLagBackup("Reservstart med mus", 3);
+                Pump();
+                Check(Field<Border>(splash, "lagCallout").Visibility == Visibility.Visible
+                    && Field<DockPanel>(splash, "lagFooterRow").Visibility == Visibility.Visible
+                    && Field<Button>(splash, "openNowButton").IsVisible,
+                    "lag state shows backup-plan callout and dwellable Öppna SoftKey nu button");
+                Render(splash, Path.Combine(output, "startup-splash-lag.png"));
+
+                splash.HideLagBackup();
+                for (int i = 0; i < 4; i++) splash.SetStepState(i, StartupStepState.Done);
+                splash.SetProgress(100, "SoftKey är redo", "Alla 4 kontroller slutförda · Tangentbordet öppnas",
+                    "Allt verifierat · Öppnar tangentbordet…", ready: true);
+                Pump();
+                Check(Field<Border>(splash, "lagCallout").Visibility == Visibility.Collapsed
+                    && Math.Abs(Field<ProgressBar>(splash, "progressBar").Value - 100) <= 0.1,
+                    "ready state hides lag callout and fills progress bar to 100 %");
+                Render(splash, Path.Combine(output, "startup-splash-ready.png"));
+            }
+            finally { splash.AllowCloseAndClose(); }
+
+            T WaitDispatcherTask<T>(Task<T> task)
+            {
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (!task.IsCompleted && DateTime.UtcNow < deadline)
+                {
+                    Pump();
+                    Thread.Sleep(15);
+                }
+                Check(task.IsCompleted, "startup runner task finishes within test deadline");
+                return task.GetAwaiter().GetResult();
+            }
+
+            // 4. SoftKeyStartupRunner normal run
+            var normalSplash = new SoftKeyStartupSplashWindow(91);
+            try
+            {
+                ShowOffscreen(normalSplash);
+                var normalRunner = new SoftKeyStartupRunner(
+                    TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(200),
+                    TimeSpan.FromMilliseconds(900), TimeSpan.Zero);
+                bool preloaded = false;
+                KeyboardWindow builtWindow = null;
+                var normalResult = WaitDispatcherTask(normalRunner.RunAsync(
+                    normalSplash,
+                    preloadSettings: () => preloaded = true,
+                    createKeyboardWindow: () =>
+                    {
+                        builtWindow = new KeyboardWindow(storage);
+                        Field<DispatcherTimer>(builtWindow, "dwellTimer").Stop();
+                        builtWindow.EnablePreviewClose();
+                        return builtWindow;
+                    },
+                    ensureEdgeLaunch: _ => true,
+                    readDriftStatus: (_, _) => cleanSnapshot));
+                try
+                {
+                    Check(preloaded && normalResult.Window == builtWindow
+                        && ReferenceEquals(normalResult.InitialDrift, cleanSnapshot)
+                        && !normalResult.UsedBackupPlan,
+                        "normal startup runner executes all 4 steps and returns initial drift snapshot without backup plan");
+                }
+                finally { builtWindow?.Close(); }
+            }
+            finally { normalSplash.AllowCloseAndClose(); }
+
+            // 5. SoftKeyStartupRunner lag + automatic fallback timeout
+            var lagSplash = new SoftKeyStartupSplashWindow(91);
+            try
+            {
+                ShowOffscreen(lagSplash);
+                var lagRunner = new SoftKeyStartupRunner(
+                    TimeSpan.FromMilliseconds(350), TimeSpan.FromMilliseconds(40),
+                    TimeSpan.FromMilliseconds(5000), TimeSpan.Zero);
+                KeyboardWindow builtWindow = null;
+                bool sawLagUi = false;
+                var lagCalloutBorder = Field<Border>(lagSplash, "lagCallout");
+                lagCalloutBorder.IsVisibleChanged += (_, _) => { if (lagCalloutBorder.IsVisible) sawLagUi = true; };
+                var lagResult = WaitDispatcherTask(lagRunner.RunAsync(
+                    lagSplash,
+                    preloadSettings: () => { },
+                    createKeyboardWindow: () =>
+                    {
+                        builtWindow = new KeyboardWindow(storage);
+                        Field<DispatcherTimer>(builtWindow, "dwellTimer").Stop();
+                        builtWindow.EnablePreviewClose();
+                        return builtWindow;
+                    },
+                    ensureEdgeLaunch: ct =>
+                    {
+                        ct.WaitHandle.WaitOne(800);
+                        return false;
+                    },
+                    readDriftStatus: (_, _) => cleanSnapshot));
+                try
+                {
+                    Check(lagResult.UsedBackupPlan && lagResult.Window == builtWindow && sawLagUi,
+                        $"slow EdgeLaunch triggers lag backup UI (sawLag={sawLagUi}), times out cleanly (backup={lagResult.UsedBackupPlan}), and still opens SoftKey");
+                }
+                finally { builtWindow?.Close(); }
+            }
+            finally { lagSplash.AllowCloseAndClose(); }
+
+            // 6. SoftKeyStartupRunner instant "Öppna SoftKey nu" early exit
+            var earlySplash = new SoftKeyStartupSplashWindow(91);
+            try
+            {
+                ShowOffscreen(earlySplash);
+                var earlyRunner = new SoftKeyStartupRunner(
+                    TimeSpan.FromMilliseconds(2000), TimeSpan.FromMilliseconds(30),
+                    TimeSpan.FromMilliseconds(4000), TimeSpan.Zero);
+                KeyboardWindow builtWindow = null;
+                bool skippedDrift = true;
+                var earlyResult = WaitDispatcherTask(earlyRunner.RunAsync(
+                    earlySplash,
+                    preloadSettings: () => { },
+                    createKeyboardWindow: () =>
+                    {
+                        builtWindow = new KeyboardWindow(storage);
+                        Field<DispatcherTimer>(builtWindow, "dwellTimer").Stop();
+                        builtWindow.EnablePreviewClose();
+                        return builtWindow;
+                    },
+                    ensureEdgeLaunch: ct =>
+                    {
+                        earlySplash.Dispatcher.BeginInvoke(new Action(() => earlySplash.TriggerOpenNow()));
+                        ct.WaitHandle.WaitOne(1500);
+                        return false;
+                    },
+                    readDriftStatus: (_, _) => { skippedDrift = false; return cleanSnapshot; }));
+                try
+                {
+                    Check(earlyResult.UsedBackupPlan && earlyResult.InitialDrift == null && skippedDrift && earlyResult.Window == builtWindow,
+                        "clicking Öppna SoftKey nu exits slow startup step immediately and opens SoftKey");
+                }
+                finally { builtWindow?.Close(); }
+            }
+            finally { earlySplash.AllowCloseAndClose(); }
         }
         finally
         {
