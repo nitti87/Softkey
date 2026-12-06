@@ -5474,30 +5474,30 @@ static class StartupChecks
             Render(mouse, Path.Combine(output, "dialog-autoclick-complete.png"));
             Check(!mouse.UpdateDwellPreview(new Native.POINT { X = area.Left, Y = area.Top }, 1700) && arc.Data.IsEmpty() && !checkmark.IsVisible,
                 "leaving the preview clears the trial");
-            var mouseTabs = Field<TabControl>(mouse, "tabs");
-            var generalTab = (TabItem)mouseTabs.Items[0];
-            var motionTab = (TabItem)mouseTabs.Items[1];
-            Border MouseTabMark(TabItem tab) => (Border)tab.Template.FindName("SelectionMark", tab);
-            Check(mouseTabs.SelectedIndex == 0 && Equals(generalTab.Header, "Grundval") && Equals(motionTab.Header, "Rörelsefilter")
-                && Math.Abs(generalTab.ActualWidth - motionTab.ActualWidth) <= 1
-                && MouseTabMark(generalTab).IsVisible && !MouseTabMark(motionTab).IsVisible,
-                "autoclick opens on Grundval with SoftKey's shared tab strip and a dedicated Rörelsefilter tab");
+            Check(Descendants<TabControl>(mouse).Count() == 0 && Descendants<RadioButton>(mouse).Count() == 0,
+                "autoclick presents one unified two-column studio view without tabs or radio presets");
             var enableMotion = Field<SoftKeyCheckBox>(mouse, "enableMotionFilter");
             var advanced = Field<StackPanel>(mouse, "advancedMotion");
             var recent = Field<TextBox>(mouse, "recentDistance");
             var periodField = Field<TextBox>(mouse, "recentPeriod");
             var directionalField = Field<TextBox>(mouse, "directionalDistance");
             var gapField = Field<TextBox>(mouse, "directionalGap");
-            Check(!advanced.IsVisible && Descendants<RadioButton>(mouse).Count() == 0,
-                "autoclick has no Standard or Mjuk radio presets and keeps Rörelsefilter on its own tab");
-            mouseTabs.SelectedIndex = 1;
-            FinishTabTransition();
+            var dwell = Field<TextBox>(mouse, "dwell");
+            var dwellSlider = Field<Slider>(mouse, "dwellSlider");
+            var quickPreset = Descendants<Button>(mouse).Single(button => Equals(button.Content, "Snabb · 600"));
+            var defaultPreset = Descendants<Button>(mouse).Single(button => Equals(button.Content, "Standard · 800"));
+            quickPreset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(dwell.Text == "600" && dwellSlider.Value == 600 && mouseApply.IsEnabled,
+                "clicking a timing preset updates the editable pill, slider and Apply state");
+            defaultPreset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(dwell.Text == "800" && dwellSlider.Value == 800 && !mouseApply.IsEnabled,
+                "restoring the saved timing preset disables Apply again");
             Check(enableMotion.IsVisible && enableMotion.IsChecked == false && !advanced.IsVisible,
                 "Rörelsefilter starts off by default so the SofType jitter box runs unobstructed");
             enableMotion.IsChecked = true;
             Check(mouseApply.IsEnabled && advanced.IsVisible
                 && recent.Text == "6" && periodField.Text == "200" && directionalField.Text == "4" && gapField.Text == "180",
-                "enabling Rörelsefilter opens the custom values directly without Standard or Mjuk presets");
+                "enabling Rörelsefilter reveals the custom fine-tuning fields in place");
             recent.Text = "10";
             directionalField.Text = "6";
             Check(mouseApply.IsEnabled && cfg.MotionFilter == DwellMotionFilter.Off,
@@ -5514,9 +5514,6 @@ static class StartupChecks
             enableMotion.IsChecked = false;
             Check(!mouseApply.IsEnabled && !advanced.IsVisible, "turning Rörelsefilter back off returns to the saved state");
 
-            mouseTabs.SelectedIndex = 0;
-            FinishTabTransition();
-            var dwell = Field<TextBox>(mouse, "dwell");
             dwell.Text = "0800";
             Check(!mouseApply.IsEnabled, "equivalent numeric formatting is not a new Autoclick value");
             Call(mouse, "Select", dwell); dwell.Clear();
@@ -5528,8 +5525,6 @@ static class StartupChecks
                 "invalid numbers leave both field errors in the open autoclick dialog");
             dwell.Text = "650";
             Field<TextBox>(mouse, "jitter").Text = "15";
-            mouseTabs.SelectedIndex = 1;
-            FinishTabTransition();
             enableMotion.IsChecked = true;
             recent.Text = "1";
             Check(!(bool)Call(mouse, "Apply") && changes == 0 && Field<TextBlock>(mouse, "motionError").IsVisible,
@@ -5573,36 +5568,20 @@ static class StartupChecks
         {
             ShowOffscreen(sharedMouse);
             const string signInHelp = "Den här inställningen sparas också för Windows-inloggningen.";
-            var helpIcons = Descendants<Border>(sharedMouse).Where(border =>
-                border.ToolTip is ToolTip { Content: Border { Child: TextBlock hint } } && hint.Text == signInHelp).ToArray();
             var delayInput = Field<TextBox>(sharedMouse, "dwell");
             var toleranceInput = Field<TextBox>(sharedMouse, "jitter");
-            bool BesideField(Border icon, TextBox field) => icon.IsVisible && ToolTipService.GetIsEnabled(icon)
-                && icon.TranslatePoint(new Point(icon.ActualWidth, 0), sharedMouse).X <= field.TranslatePoint(default, sharedMouse).X
-                && AutomationProperties.GetHelpText(field).Contains(signInHelp);
-            Check(helpIcons.Length == 3 && BesideField(helpIcons[0], delayInput) && BesideField(helpIcons[1], toleranceInput)
-                && helpIcons[2] == Field<Border>(sharedMouse, "motionFilterSignInHelp")
-                && Math.Abs(helpIcons[0].TranslatePoint(default, sharedMouse).X - helpIcons[1].TranslatePoint(default, sharedMouse).X) < 1
-                && Descendants<TextBlock>(sharedMouse).All(block => !block.Text.Contains("Windows-inloggning")),
-                "the three autoclick help icons have hover tips and the numeric fields have accessible descriptions");
+            var sharedMotionToggle = Field<SoftKeyCheckBox>(sharedMouse, "enableMotionFilter");
+            var syncLabel = Descendants<TextBlock>(sharedMouse).SingleOrDefault(block =>
+                block.Text == "Tid och tolerans synkas med Windows-inloggningen");
+            Check(syncLabel is { IsVisible: true }
+                && !Descendants<Border>(sharedMouse).Any(border => border.ToolTip is ToolTip)
+                && AutomationProperties.GetHelpText(delayInput).Contains(signInHelp)
+                && AutomationProperties.GetHelpText(toleranceInput).Contains(signInHelp)
+                && AutomationProperties.GetHelpText(sharedMotionToggle).Contains(signInHelp),
+                "the studio console shows a serene Windows sign-in sync note in the footer and keeps accessible help text");
             Render(sharedMouse, Path.Combine(output, "dialog-autoclick-signin-help.png"));
-            var helpTip = (ToolTip)helpIcons[0].ToolTip;
-            try
-            {
-                helpTip.PlacementTarget = helpIcons[0];
-                helpTip.IsOpen = true;
-                Pump(200);
-                Check(PresentationSource.FromVisual(helpTip) != null && helpTip.ActualWidth > 0 && helpTip.ActualHeight > 0,
-                    "the rounded help tip opens as a visible popup");
-                Render(helpTip, Path.Combine(output, "dialog-autoclick-signin-hover.png"));
-            }
-            finally { helpTip.IsOpen = false; }
             Field<TextBox>(sharedMouse, "dwell").Text = "750";
             Field<TextBox>(sharedMouse, "jitter").Text = "35";
-            Field<TabControl>(sharedMouse, "tabs").SelectedIndex = 1;
-            FinishTabTransition();
-            var sharedMotionToggle = Field<SoftKeyCheckBox>(sharedMouse, "enableMotionFilter");
-            Check(helpIcons[2].IsVisible, "the motion-filter sign-in help icon is visible on the Rörelsefilter tab");
             sharedMotionToggle.IsChecked = false;
             var expectedTiming = new AutoclickTimingSettings(750, 35, DwellMotionFilter.Off);
             var applyTiming = Field<Button>(sharedMouse, "apply");
@@ -5717,22 +5696,35 @@ static class StartupChecks
         var previews = Path.GetFullPath("obj/HeadMouseCalibrationChecks");
         Directory.CreateDirectory(previews);
         var mouseCfg = new Settings();
-        var mouseDialog = new MouseSettingsWindow(mouseCfg, () => true);
+        var mouseDialog = new MouseSettingsWindow(mouseCfg, () => true, _ => Task.CompletedTask);
         ShowOffscreen(mouseDialog);
         try
         {
             Pump(30);
             var calButton = Field<Button>(mouseDialog, "calibrate");
             var previewBox = Field<Border>(mouseDialog, "preview");
+            var dwellBox = Field<TextBox>(mouseDialog, "dwell");
             var cancelBtn = Field<Button>(mouseDialog, "cancel");
+            var applyBtn = Field<Button>(mouseDialog, "apply");
             var okBtn = Field<Button>(mouseDialog, "ok");
-            var footerPreviewY = previewBox.TranslatePoint(default, mouseDialog).Y;
-            var footerOkY = okBtn.TranslatePoint(default, mouseDialog).Y;
-            Check(Math.Abs(footerPreviewY - footerOkY) <= 18 && cancelBtn.TranslatePoint(default, mouseDialog).X > previewBox.TranslatePoint(default, mouseDialog).X + previewBox.ActualWidth - 1,
-                "MouseSettingsWindow places Provklick and action buttons on a single calm footer row");
-            Check(calButton.TranslatePoint(default, mouseDialog).Y < previewBox.TranslatePoint(default, mouseDialog).Y,
-                "Kalibrera HeadMouse sits in the Tid och rörelse section above the footer");
+            Check(previewBox.TranslatePoint(default, mouseDialog).X > dwellBox.TranslatePoint(new Point(dwellBox.ActualWidth, 0), mouseDialog).X,
+                "MouseSettingsWindow places the live test stage in the right studio column beside timing controls");
+            Check(calButton.TranslatePoint(default, mouseDialog).Y >= previewBox.TranslatePoint(new Point(0, previewBox.ActualHeight), mouseDialog).Y - 1,
+                "Kalibrera HeadMouse sits directly below the live test stage");
+            var cancelY = cancelBtn.TranslatePoint(default, mouseDialog).Y;
+            var applyY = applyBtn.TranslatePoint(default, mouseDialog).Y;
+            var okY = okBtn.TranslatePoint(default, mouseDialog).Y;
+            Check(Math.Abs(cancelY - applyY) <= 1 && Math.Abs(applyY - okY) <= 1
+                && cancelBtn.TranslatePoint(default, mouseDialog).X < applyBtn.TranslatePoint(default, mouseDialog).X
+                && applyBtn.TranslatePoint(default, mouseDialog).X < okBtn.TranslatePoint(default, mouseDialog).X,
+                "MouseSettingsWindow places Avbryt, Verkställ and OK on a single calm footer row");
             Render(mouseDialog, Path.Combine(previews, "dialog-autoclick-updated.png"));
+
+            Field<SoftKeyCheckBox>(mouseDialog, "enableMotionFilter").IsChecked = true;
+            Pump(30);
+            Check(Field<StackPanel>(mouseDialog, "advancedMotion").IsVisible,
+                "Enabling Rörelsefilter expands fine-tuning controls cleanly below Rörelsetolerans");
+            Render(mouseDialog, Path.Combine(previews, "dialog-autoclick-filter-on.png"));
         }
         finally { if (mouseDialog.IsVisible) mouseDialog.Close(); }
 

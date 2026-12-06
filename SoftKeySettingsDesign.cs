@@ -126,12 +126,11 @@ static class SoftKeySettingsDesign
         });
     }
 
-    public static FrameworkElement SliderRow(string label, Slider slider, int value, int minimum, int maximum,
-        int step, string unit, Slider scaleWith = null)
+    internal static void ConfigureSlider(Slider slider, string label, int value, int minimum, int maximum, int step)
     {
         slider.Minimum = minimum;
         slider.Maximum = maximum;
-        slider.Value = value;
+        slider.Value = Math.Clamp(value, minimum, maximum);
         slider.SmallChange = step;
         slider.LargeChange = step;
         slider.TickFrequency = step;
@@ -145,6 +144,25 @@ static class SoftKeySettingsDesign
         slider.Resources["SliderThumbHover"] = SoftKeyPopupDesign.ActionSurface;
         slider.Resources["SliderThumbPressed"] = SoftKeyPopupDesign.ActionHover;
         AutomationProperties.SetName(slider, label);
+    }
+
+    internal static Button CreateStepButton(string text, string help, Action onClick)
+    {
+        var button = SoftKeyButtonDesign.Action(text);
+        button.Width = button.Height = 36;
+        button.FontSize = 16;
+        button.FontWeight = FontWeights.SemiBold;
+        button.Margin = new Thickness(0);
+        button.ToolTip = help;
+        AutomationProperties.SetName(button, help);
+        button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    public static FrameworkElement SliderRow(string label, Slider slider, int value, int minimum, int maximum,
+        int step, string unit, Slider scaleWith = null)
+    {
+        ConfigureSlider(slider, label, value, minimum, maximum, step);
 
         var amount = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText };
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
@@ -161,8 +179,8 @@ static class SoftKeySettingsDesign
         {
             Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
         });
-        var stepDown = StepButton("−", "Minska " + label.ToLowerInvariant(), -1);
-        var stepUp = StepButton("+", "Öka " + label.ToLowerInvariant(), 1);
+        var stepDown = CreateStepButton("−", "Minska " + label.ToLowerInvariant(), () => slider.Value -= step);
+        var stepUp = CreateStepButton("+", "Öka " + label.ToLowerInvariant(), () => slider.Value += step);
         void ShowValue()
         {
             int chosen = (int)slider.Value;
@@ -176,19 +194,6 @@ static class SoftKeySettingsDesign
         slider.ValueChanged += (_, _) => ShowValue();
         if (scaleWith != null) scaleWith.ValueChanged += (_, _) => ShowValue();
         ShowValue();
-
-        Button StepButton(string text, string help, int amount)
-        {
-            var button = SoftKeyButtonDesign.Action(text);
-            button.Width = button.Height = 36;
-            button.FontSize = 16;
-            button.FontWeight = FontWeights.SemiBold;
-            button.Margin = new Thickness(0);
-            button.ToolTip = help;
-            AutomationProperties.SetName(button, help);
-            button.Click += (_, _) => slider.Value += amount * step;
-            return button;
-        }
 
         var rail = new DockPanel();
         DockPanel.SetDock(stepDown, Dock.Left);

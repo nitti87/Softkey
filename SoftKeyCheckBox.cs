@@ -15,6 +15,7 @@ class SoftKeyCheckBox : CheckBox
     static readonly ControlTemplate MenuTemplate = CreateTemplate(menu: true);
     static readonly ControlTemplate OptionTemplate = CreateTemplate(menu: false);
     static readonly ControlTemplate SettingsRowTemplate = CreateTemplate(menu: false, settingsRow: true);
+    static readonly ControlTemplate InlineSwitchTemplate = CreateTemplate(menu: false, settingsRow: true, inlineSwitch: true);
     static readonly ControlTemplate RadioRowTemplate = CreateTemplate(menu: false, settingsRow: true, radio: true);
 
     static Brush Rgb(byte r, byte g, byte b)
@@ -61,6 +62,14 @@ class SoftKeyCheckBox : CheckBox
         Content = content, Template = SettingsRowTemplate,
         Padding = new Thickness(10, 10, 10, 10), MinHeight = 56, FontSize = 13,
         Margin = new Thickness(0, 4, 0, 4),
+        HorizontalContentAlignment = HorizontalAlignment.Stretch
+    };
+
+    public static SoftKeyCheckBox InlineSwitch(UIElement content, double horizontalPadding = 6, double verticalPadding = 5) => new()
+    {
+        Content = content, Template = InlineSwitchTemplate,
+        Padding = new Thickness(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding),
+        MinHeight = 36, FontSize = 13,
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
 
@@ -191,7 +200,7 @@ class SoftKeyCheckBox : CheckBox
         return template;
     }
 
-    static ControlTemplate CreateTemplate(bool menu, bool settingsRow = false, bool radio = false)
+    static ControlTemplate CreateTemplate(bool menu, bool settingsRow = false, bool radio = false, bool inlineSwitch = false)
     {
         var template = new ControlTemplate(radio ? typeof(RadioButton) : typeof(SoftKeyCheckBox));
         Binding TemplateBinding(string property) => new(property)
@@ -205,9 +214,9 @@ class SoftKeyCheckBox : CheckBox
         root.Name = "Root";
         var rowBackground = SoftKeyHoverTransition.BackgroundProperty;
         var rowBorder = SoftKeyHoverTransition.BorderBrushProperty;
-        root.SetValue(rowBackground, SoftKeyPopupDesign.CardSurface);
-        root.SetValue(rowBorder, SoftKeyPopupDesign.CardBorder);
-        root.SetValue(Border.CornerRadiusProperty, new CornerRadius(SoftKeyPopupDesign.CardCornerRadius));
+        root.SetValue(rowBackground, inlineSwitch ? Brushes.Transparent : SoftKeyPopupDesign.CardSurface);
+        root.SetValue(rowBorder, inlineSwitch ? Brushes.Transparent : SoftKeyPopupDesign.CardBorder);
+        root.SetValue(Border.CornerRadiusProperty, new CornerRadius(inlineSwitch ? 8 : SoftKeyPopupDesign.CardCornerRadius));
         root.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         root.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
         root.SetBinding(Border.PaddingProperty, TemplateBinding("Padding"));
@@ -222,7 +231,7 @@ class SoftKeyCheckBox : CheckBox
         box.SetValue(FrameworkElement.HeightProperty, toggleSwitch ? 22.0 : 20.0);
         box.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         box.SetValue(FrameworkElement.MarginProperty, settingsRow
-            ? new Thickness(12, 0, 0, 0)
+            ? new Thickness(inlineSwitch ? 8 : 12, 0, 0, 0)
             : new Thickness(0, 0, 10, 0));
         box.SetValue(Border.CornerRadiusProperty, new CornerRadius(toggleSwitch ? 11 : radio ? 10 : 5));
         box.SetValue(Border.BorderThicknessProperty, new Thickness(1));

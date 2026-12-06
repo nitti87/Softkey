@@ -136,7 +136,7 @@ static class SoftKeyButtonDesign
         return style;
     }
 
-    static ControlTemplate ButtonTemplate(double radius, HorizontalAlignment contentAlignment = HorizontalAlignment.Center)
+    internal static ControlTemplate ButtonTemplate(double radius, HorizontalAlignment contentAlignment = HorizontalAlignment.Center)
     {
         var template = new ControlTemplate(typeof(Button));
         System.Windows.Data.Binding TemplateBinding(string path) => new(path)
