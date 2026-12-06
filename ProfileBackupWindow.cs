@@ -147,7 +147,7 @@ sealed class ProfileBackupWindow : Window
     readonly Func<Window, string> chooseExportPath;
     readonly Func<Window, string> chooseImportPath;
     readonly Action<string, ProfileBackupParts, SecureString> exportProfile;
-    readonly Func<ProfileBackup, ProfileBackupParts, SecureString, ProfileRestoreProgressWindow, Task<string>> applyRestoreAsync;
+    readonly Func<ProfileBackup, ProfileBackupParts, SecureString, ProfileRestoreProgressWindow, Task<ProfileRestoreResult>> applyRestoreAsync;
     readonly Func<Window, ProfileBackupParts, Task<string>> authorizeExportAsync;
     readonly Action revokeExportAuthorization;
 
@@ -210,8 +210,17 @@ sealed class ProfileBackupWindow : Window
     readonly Button exportActionButton = SoftKeyButtonDesign.Action("Spara kopia…", primary: true);
     readonly Button restoreActionButton = SoftKeyButtonDesign.Action("Återställ valda", primary: true);
     readonly Button closeButton = SoftKeyButtonDesign.Action("OK");
+    readonly Button retrySignIn = SoftKeyButtonDesign.Action("Försök igen");
+    readonly StackPanel signInResults = new();
+    readonly TextBlock signInResultSummary = new()
+    {
+        FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = SoftKeyPopupDesign.SecondaryText,
+        Margin = new Thickness(0, 3, 0, 7)
+    };
+    Border signInResultCard;
 
     ProfileBackup selected;
+    ProfileRestoreResult restoreResult;
     ProfileRestoreProgressWindow activeCover;
     bool busy;
 
@@ -225,7 +234,7 @@ sealed class ProfileBackupWindow : Window
         Func<Window, string> chooseExportPath,
         Func<Window, string> chooseImportPath,
         Action<string, ProfileBackupParts, SecureString> exportProfile,
-        Func<ProfileBackup, ProfileBackupParts, SecureString, ProfileRestoreProgressWindow, Task<string>> applyRestoreAsync,
+        Func<ProfileBackup, ProfileBackupParts, SecureString, ProfileRestoreProgressWindow, Task<ProfileRestoreResult>> applyRestoreAsync,
         Func<Window, ProfileBackupParts, Task<string>> authorizeExportAsync = null,
         Action revokeExportAuthorization = null)
     {
@@ -414,6 +423,7 @@ sealed class ProfileBackupWindow : Window
             }
         };
         restoreActionButton.Click += async (_, _) => await RestoreSelectedAsync();
+        retrySignIn.Click += async (_, _) => await RetrySignInAsync();
 
         RefreshCurrentSummaries();
         RefreshRestoreRowsFromSelected();
@@ -555,6 +565,8 @@ sealed class ProfileBackupWindow : Window
     internal void LoadFromPath(string path)
     {
         selected = null;
+        restoreResult = null;
+        RenderSignInResult();
         tabs.SelectedIndex = 1;
         try
         {
@@ -609,17 +621,16 @@ sealed class ProfileBackupWindow : Window
 
         SetBusy(true);
         ClearError();
+        restoreResult = null;
+        RenderSignInResult();
         var cover = new ProfileRestoreProgressWindow(this, parts);
         activeCover = cover;
-        bool succeeded = false;
-        string summaryMessage = null;
         using var restoreSecret = parts.HasFlag(ProfileBackupParts.SavedTexts) ? restorePasswordBox.SecurePassword : null;
         try
         {
             cover.Show();
             await Dispatcher.Yield(DispatcherPriority.Background);
-            summaryMessage = await applyRestoreAsync(selected, parts, restoreSecret, cover);
-            succeeded = true;
+            restoreResult = await applyRestoreAsync(selected, parts, restoreSecret, cover);
         }
         catch (CryptographicException)
         {
@@ -636,13 +647,67 @@ sealed class ProfileBackupWindow : Window
             SetBusy(false);
         }
 
-        if (succeeded)
+        if (restoreResult != null)
         {
             restorePasswordField.Clear();
             RefreshCurrentSummaries();
-            ShowSuccess(string.IsNullOrWhiteSpace(summaryMessage) ? "Valda delar har återställts." : summaryMessage);
+            ShowRestoreResult();
         }
-        return succeeded;
+        return restoreResult is { HasPendingSignIn: false };
+    }
+
+    internal async Task<bool> RetrySignInAsync()
+    {
+        if (busy || restoreResult is not { HasPendingSignIn: true }) return false;
+        SetBusy(true);
+        ClearError();
+        signInResultSummary.Text = "Bekräfta i Windows om du får frågan.";
+        status.Text = "Kontrollerar Windows-inloggningen…";
+        try { restoreResult = await restoreResult.VerifySignInAsync(); }
+        finally { SetBusy(false); }
+        ShowRestoreResult();
+        return !restoreResult.HasPendingSignIn;
+    }
+
+    void ShowRestoreResult()
+    {
+        RenderSignInResult();
+        if (restoreResult.HasPendingSignIn)
+        {
+            status.Foreground = SoftKeyPopupDesign.ErrorText;
+            status.FontWeight = FontWeights.Medium;
+            status.Text = "Skrivbordet är återställt. Inloggningen behöver bekräftas.";
+            signInResultCard.BringIntoView();
+        }
+        else ShowSuccess(restoreResult.Summary);
+    }
+
+    void RenderSignInResult()
+    {
+        signInResultCard.Visibility = restoreResult is { SignInSteps.Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        signInResults.Children.Clear();
+        if (signInResultCard.Visibility == Visibility.Collapsed) return;
+
+        bool pending = restoreResult.HasPendingSignIn;
+        signInResultCard.BorderBrush = pending ? SoftKeyPopupDesign.ErrorBorder : SoftKeyPopupDesign.CardBorder;
+        signInResultSummary.Text = pending ? "Skrivbordet är återställt. Du kan försöka igen med delarna nedan som väntar på bekräftelse."
+            : "Windows har bekräftat alla inställningar som skulle sparas för inloggningen.";
+        retrySignIn.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var step in restoreResult.SignInSteps)
+        {
+            var state = new TextBlock
+            {
+                Text = step.Confirmed ? "Bekräftad" : "Ej bekräftad",
+                Foreground = step.Confirmed ? ValidChipText : SoftKeyPopupDesign.ErrorText,
+                FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 0, 0, 0)
+            };
+            DockPanel.SetDock(state, Dock.Right);
+            signInResults.Children.Add(new DockPanel
+            {
+                Margin = new Thickness(0, 3, 0, 0),
+                Children = { state, new TextBlock { Text = step.Label, TextWrapping = TextWrapping.Wrap } }
+            });
+        }
     }
 
     StackPanel BuildExportPage(out Border secretsCard, out Border passwordPanel)
@@ -711,7 +776,22 @@ sealed class ProfileBackupWindow : Window
 
         secretsCard = null;
         passwordPanel = BuildRestorePasswordPanel();
-        var stack = new StackPanel { Children = { fileCard, header } };
+        retrySignIn.MinWidth = 116;
+        retrySignIn.Width = double.NaN;
+        retrySignIn.HorizontalAlignment = HorizontalAlignment.Right;
+        retrySignIn.Margin = new Thickness(0, 8, 0, 0);
+        AutomationProperties.SetLiveSetting(signInResultSummary, AutomationLiveSetting.Polite);
+        signInResultCard = SoftKeySettingsDesign.Card(new StackPanel
+        {
+            Children =
+            {
+                new TextBlock { Text = "Windows-inloggning", FontSize = 13.5, FontWeight = FontWeights.SemiBold },
+                signInResultSummary, signInResults, retrySignIn
+            }
+        });
+        signInResultCard.Visibility = Visibility.Collapsed;
+        signInResultCard.Margin = new Thickness(0, 0, 0, 12);
+        var stack = new StackPanel { Children = { fileCard, signInResultCard, header } };
         foreach (var (part, title, glyph) in CategoryDefinitions)
         {
             bool isSecrets = part == ProfileBackupParts.SavedTexts;
@@ -975,6 +1055,8 @@ sealed class ProfileBackupWindow : Window
         restoreCountPillText.Text = selected == null ? "Ingen fil vald" : $"{restoreCount} delar valda";
         restoreActionButton.IsEnabled = !busy && selected != null && restoreCount > 0;
         restoreActionButton.Opacity = restoreActionButton.IsEnabled ? 1.0 : 0.55;
+        retrySignIn.IsEnabled = !busy;
+        retrySignIn.Opacity = busy ? 0.55 : 1.0;
 
         if (!busy && errorCard.Visibility != Visibility.Visible)
         {

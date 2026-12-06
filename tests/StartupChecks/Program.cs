@@ -5416,6 +5416,55 @@ static class StartupChecks
                 && new SavedTextStore(storage).Read().Any(entry => entry.Name == "Hemtelefon"
                     && Encoding.Unicode.GetString(SavedTextStore.Open(entry)) == "+46701234567"),
                 "restoring selected backup categories immediately updates live Autoclick, Keyboard, DragKey, Startup, Kantstart, Words and SavedTexts without restart");
+
+            var requests = new List<StartupRequest>();
+            bool allowTiming = false, allowLayout = false;
+            keyboard.BackupApplySignInOverride = request =>
+            {
+                requests.Add(request);
+                if (request.AutoclickTiming.HasValue && !allowTiming)
+                    throw new OperationCanceledException();
+                if (request.KeyboardLayout.HasValue && !allowLayout)
+                    throw new InvalidOperationException("Windows could not verify the layout.");
+                return Task.CompletedTask;
+            };
+            const ProfileBackupParts signInParts = ProfileBackupParts.Autoclick | ProfileBackupParts.KeyboardAndDragKey | ProfileBackupParts.Words;
+            string partialPath = Path.Combine(profile.FullName, "sign-in" + ProfileBackup.Extension);
+            ProfileBackup.Create(signInParts, new Settings { DwellMs = 960, ShareKeyboardLayoutAtSignIn = true },
+                null, null, new Dictionary<string, int> { ["provord"] = 1 }).Write(partialPath);
+            backup.LoadFromPath(partialPath);
+            var partialRestore = backup.RestoreSelectedAsync();
+            while (!partialRestore.IsCompleted) Pump(20);
+            var resultCard = Field<Border>(backup, "signInResultCard");
+            var retry = Field<Button>(backup, "retrySignIn");
+            string[] Statuses() => Descendants<TextBlock>(Field<StackPanel>(backup, "signInResults"))
+                .Select(text => text.Text).Where(text => text is "Bekräftad" or "Ej bekräftad").ToArray();
+            Check(!partialRestore.GetAwaiter().GetResult() && requests.Count == 3
+                && requests[0].AutoclickTiming?.DwellMs == 960 && requests[1].SmallDragKeyIcons == false
+                && requests[2].KeyboardLayout.HasValue && resultCard.IsVisible && retry.IsVisible
+                && Statuses().SequenceEqual(new[] { "Ej bekräftad", "Bekräftad", "Ej bekräftad" })
+                && Field<TextBlock>(backup, "status").Text.StartsWith("Skrivbordet är återställt")
+                && storage.Load("settings.json", new Settings()).DwellMs == 960
+                && storage.Load("words.json", new Dictionary<string, int>()).ContainsKey("provord"),
+                "partial restore reports each unconfirmed sign-in setting while keeping the restored desktop and words");
+            if (output != null) Render(backup, Path.Combine(output, "profile-restore-sign-in-partial.png"));
+
+            allowTiming = true;
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            while (backup.IsRestoring) Pump(20);
+            Check(requests.Count == 5 && ReferenceEquals(requests[0], requests[3]) && ReferenceEquals(requests[2], requests[4])
+                && Statuses().SequenceEqual(new[] { "Bekräftad", "Bekräftad", "Ej bekräftad" })
+                && retry.IsVisible, "retry only requests unconfirmed Windows settings and keeps the remaining failure visible");
+
+            allowLayout = true;
+            var finished = backup.RetrySignInAsync();
+            while (!finished.IsCompleted) Pump(20);
+            Check(finished.GetAwaiter().GetResult() && requests.Count == 6 && ReferenceEquals(requests[2], requests[5])
+                && Statuses().SequenceEqual(new[] { "Bekräftad", "Bekräftad", "Bekräftad" }) && !retry.IsVisible,
+                "success after retry confirms all settings without resending the ones that were already saved");
+            backup.LoadFromPath(fourPartPath);
+            Check(!resultCard.IsVisible && !backup.RetrySignInAsync().GetAwaiter().GetResult(),
+                "another backup file clears the previous Windows result and retry action");
             backup.Close();
         }
         finally

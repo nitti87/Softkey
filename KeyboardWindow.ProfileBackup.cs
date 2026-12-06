@@ -1,13 +1,45 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Security;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Win32;
+
+sealed record ProfileSignInRestoreStep(ProfileBackupParts Part, string Label, Func<Task> ApplyAsync, bool Confirmed = false);
+
+sealed record ProfileRestoreResult(string Summary, IReadOnlyList<ProfileSignInRestoreStep> SignInSteps)
+{
+    public ProfileBackupParts PendingSignInParts => SignInSteps.Where(step => !step.Confirmed)
+        .Aggregate(ProfileBackupParts.None, (parts, step) => parts | step.Part);
+    public bool HasPendingSignIn => PendingSignInParts != ProfileBackupParts.None;
+
+    public async Task<ProfileRestoreResult> VerifySignInAsync()
+    {
+        var result = new List<ProfileSignInRestoreStep>(SignInSteps.Count);
+        foreach (var step in SignInSteps)
+        {
+            if (step.Confirmed) { result.Add(step); continue; }
+            try
+            {
+                await step.ApplyAsync();
+                result.Add(step with { Confirmed = true });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                or Win32Exception or SecurityException or CryptographicException or JsonException or OperationCanceledException)
+            {
+                result.Add(step);
+            }
+        }
+        return this with { SignInSteps = result };
+    }
+}
 
 partial class KeyboardWindow
 {
@@ -20,6 +52,7 @@ partial class KeyboardWindow
     internal ISoftKeyStartupService BackupStartupServiceOverride { get; set; }
     internal Func<EdgeLaunchConfiguration> BackupReadEdgeLaunchOverride { get; set; }
     internal Func<EdgeLaunchConfiguration, bool> BackupApplyEdgeLaunchOverride { get; set; }
+    internal Func<StartupRequest, Task> BackupApplySignInOverride { get; set; }
     internal int BackupStepVisualDelayMs { get; set; } = 120;
 
     void OpenProfileBackup()
@@ -189,7 +222,7 @@ partial class KeyboardWindow
         }
     }
 
-    async Task<string> ApplyProfileBackupLiveAsync(
+    async Task<ProfileRestoreResult> ApplyProfileBackupLiveAsync(
         ProfileBackup backup,
         ProfileBackupParts selectedParts,
         SecureString password,
@@ -220,6 +253,8 @@ partial class KeyboardWindow
             throw new InvalidOperationException("Inga valda delar kunde läsas in från filen.");
 
         var completed = ProfileBackupParts.None;
+        var signInSteps = new List<ProfileSignInRestoreStep>();
+        bool syncSignIn = BackupApplySignInOverride != null || (useInstalledLayout && BackupStartupServiceOverride == null);
         int currentStep = 0;
         int addedWords = 0;
         int restoredSecrets = 0;
@@ -236,39 +271,34 @@ partial class KeyboardWindow
             switch (part)
             {
                 case ProfileBackupParts.Autoclick:
-                    bool syncSignInTiming = useInstalledLayout && BackupStartupServiceOverride == null;
                     cover?.ReportStep(currentStep, steps.Count, part, completed,
-                        $"Tillämpar autoklick ({backup.Autoclick.DwellMs} ms, {backup.Autoclick.JitterPx} px) och rörelsefilter…",
-                        showWindowsHint: syncSignInTiming);
+                        $"Tillämpar autoklick ({backup.Autoclick.DwellMs} ms, {backup.Autoclick.JitterPx} px) och rörelsefilter…");
                     await PauseStepAsync();
                     backup.Autoclick.ApplyTo(cfg);
                     ApplyAutoclickSettings();
                     RefreshDragKey();
                     if (!WriteCurrentSettings())
                         throw new InvalidOperationException("Kunde inte spara autoklicksinställningarna.");
-                    if (syncSignInTiming)
-                    {
-                        try { await StartupClient.ApplyAutoclickTimingAsync(AutoclickTimingSettings.From(cfg)); }
-                        catch { }
-                    }
+                    if (syncSignIn)
+                        QueueSignInStep(part, "Autoklick",
+                            new StartupRequest { AutoclickTiming = AutoclickTimingSettings.From(cfg) });
                     break;
 
                 case ProfileBackupParts.KeyboardAndDragKey:
-                    bool syncSignInLayout = useInstalledLayout && BackupStartupServiceOverride == null && backup.Keyboard.ShareKeyboardLayoutAtSignIn;
                     cover?.ReportStep(currentStep, steps.Count, part, completed,
-                        "Uppdaterar tangentbordets layout, storlek, placering och DragKey…",
-                        showWindowsHint: syncSignInLayout);
+                        "Uppdaterar tangentbordets layout, storlek, placering och DragKey…");
                     await PauseStepAsync();
                     ApplyRestoredKeyboardAndDragKeyLive(backup.Keyboard);
                     if (!WriteCurrentSettings())
                         throw new InvalidOperationException("Kunde inte spara tangentbordsinställningarna.");
-                    if (useInstalledLayout && BackupStartupServiceOverride == null)
+                    if (syncSignIn)
                     {
-                        try { await StartupClient.ApplyDragKeySizeAsync(cfg.SmallDragKeyIcons); } catch { }
+                        QueueSignInStep(part, "DragKeys storlek", new StartupRequest { SmallDragKeyIcons = cfg.SmallDragKeyIcons });
                         if (cfg.ShareKeyboardLayoutAtSignIn)
-                        {
-                            try { await StartupClient.ApplyKeyboardLayoutAsync(KeyboardLayoutSettings.From(cfg), CurrentKeyboardArea()); } catch { }
-                        }
+                            QueueSignInStep(part, "Tangentbordets layout och storlek", new StartupRequest
+                            {
+                                KeyboardLayout = KeyboardLayoutSettings.From(cfg), KeyboardArea = CurrentKeyboardArea()
+                            });
                     }
                     break;
 
@@ -317,10 +347,26 @@ partial class KeyboardWindow
             completed |= part;
         }
 
-        string summary = BuildRestoreSummary(steps.Count, completed, addedWords, restoredSecrets);
-        cover?.ReportCompleted(steps.Count, completed, summary);
+        var result = new ProfileRestoreResult(BuildRestoreSummary(steps.Count, completed, addedWords, restoredSecrets), signInSteps);
+        if (signInSteps.Count > 0)
+        {
+            cover?.ReportSignIn(completed);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            result = await result.VerifySignInAsync();
+        }
+        cover?.ReportCompleted(steps.Count, completed, result);
         if (BackupStepVisualDelayMs > 0) await Task.Delay(BackupStepVisualDelayMs);
-        return summary;
+        return result;
+
+        void QueueSignInStep(ProfileBackupParts part, string label, StartupRequest request) =>
+            signInSteps.Add(new(part, label, () => BackupApplySignInOverride?.Invoke(request) ?? ApplyBackupSignInAsync(request)));
+    }
+
+    static Task ApplyBackupSignInAsync(StartupRequest request)
+    {
+        if (request.AutoclickTiming is { } timing) return StartupClient.ApplyAutoclickTimingAsync(timing);
+        if (request.SmallDragKeyIcons is { } small) return StartupClient.ApplyDragKeySizeAsync(small);
+        return StartupClient.ApplyKeyboardLayoutAsync(request.KeyboardLayout.Value, request.KeyboardArea);
     }
 
     void ApplyRestoredKeyboardAndDragKeyLive(KeyboardBackupSection kb)

@@ -30,6 +30,7 @@ sealed class ProfileRestoreProgressWindow : Window
         FontSize = 15,
         FontWeight = FontWeights.SemiBold,
         Foreground = SoftKeyPopupDesign.PrimaryText,
+        TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center
     };
     readonly TextBlock stepCounterText = new()
@@ -225,32 +226,49 @@ sealed class ProfileRestoreProgressWindow : Window
         PositionCover();
     }
 
-    internal void ReportCompleted(int totalSteps, ProfileBackupParts completedParts, string summary)
+    internal void ReportSignIn(ProfileBackupParts completedParts)
     {
-        titleText.Text = "Säkerhetskopian är återställd";
-        stepCounterText.Text = totalSteps > 0 ? $"{totalSteps} av {totalSteps} klara" : "Klar";
-        detailText.Text = summary;
-        windowsPromptHint.Visibility = Visibility.Collapsed;
-        progressBar.IsIndeterminate = false;
-        progressBar.Value = 100;
+        titleText.Text = "Sparar för Windows-inloggningen…";
+        stepCounterText.Text = "";
+        detailText.Text = "Kontrollerar att Windows har sparat inställningarna.";
+        windowsPromptHint.Visibility = Visibility.Visible;
+        progressBar.IsIndeterminate = true;
         UpdateChipStates(ProfileBackupParts.None, completedParts);
         PositionCover();
     }
 
-    void UpdateChipStates(ProfileBackupParts activePart, ProfileBackupParts completedParts)
+    internal void ReportCompleted(int totalSteps, ProfileBackupParts completedParts, ProfileRestoreResult result)
+    {
+        var pending = result.PendingSignInParts;
+        bool partial = pending != ProfileBackupParts.None;
+        titleText.Text = partial ? "Säkerhetskopian är delvis återställd" : "Säkerhetskopian är återställd";
+        stepCounterText.Text = partial ? "Inloggning kvar" : $"{totalSteps} av {totalSteps} klara";
+        detailText.Text = partial ? "Se vilka inloggningsinställningar Windows behöver bekräfta." : result.Summary;
+        windowsPromptHint.Visibility = Visibility.Collapsed;
+        progressBar.IsIndeterminate = false;
+        progressBar.Value = 100;
+        UpdateChipStates(ProfileBackupParts.None, completedParts, pending);
+        PositionCover();
+    }
+
+    void UpdateChipStates(ProfileBackupParts activePart, ProfileBackupParts completedParts,
+        ProfileBackupParts pendingSignInParts = ProfileBackupParts.None)
     {
         foreach (var (part, shortLabel) in OrderedParts)
         {
             if (!chips.TryGetValue(part, out var entry)) continue;
             bool done = completedParts.HasFlag(part);
             bool active = !done && activePart == part;
-            entry.Label.Text = (done ? "✓ " : active ? "● " : "○ ") + shortLabel;
+            bool pending = pendingSignInParts.HasFlag(part);
+            entry.Label.Text = (pending ? "! " : done ? "✓ " : active ? "● " : "○ ") + shortLabel;
             entry.Label.FontWeight = done || active ? FontWeights.SemiBold : FontWeights.Normal;
-            entry.Label.Foreground = done || active ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.SecondaryText;
-            entry.Chip.Background = done ? SoftKeyPopupDesign.ActionSurface
+            entry.Label.Foreground = pending ? SoftKeyPopupDesign.ErrorText
+                : done || active ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.SecondaryText;
+            entry.Chip.Background = pending ? SoftKeyPopupDesign.ErrorSurface : done ? SoftKeyPopupDesign.ActionSurface
                 : active ? SoftKeyPopupDesign.CardSurface
                 : SoftKeyPopupDesign.DialogSurface;
-            entry.Chip.BorderBrush = done || active ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder;
+            entry.Chip.BorderBrush = pending ? SoftKeyPopupDesign.ErrorBorder
+                : done || active ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder;
         }
     }
 
