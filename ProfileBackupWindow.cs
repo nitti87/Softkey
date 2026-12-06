@@ -316,19 +316,16 @@ sealed class ProfileBackupWindow : Window
         var bodyStack = new StackPanel { Children = { tabs, scroll } };
 
         exportActionButton.Width = 118;
-        exportActionButton.Height = 31;
         exportActionButton.FontWeight = FontWeights.SemiBold;
         exportActionButton.Focusable = false;
 
         restoreActionButton.Width = 118;
-        restoreActionButton.Height = 31;
         restoreActionButton.FontWeight = FontWeights.SemiBold;
         restoreActionButton.Focusable = false;
         restoreActionButton.Visibility = Visibility.Collapsed;
 
         closeButton.IsCancel = true;
         closeButton.Focusable = false;
-        closeButton.Height = 31;
         closeButton.Click += (_, _) => { if (!busy) Close(); };
 
         var rightButtons = new StackPanel

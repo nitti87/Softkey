@@ -452,7 +452,7 @@ static class SavedSuggestionPickerDesign
     {
         var button = SoftKeyButtonDesign.Action("", primary: false);
         button.Width = 34;
-        button.Height = 30;
+        button.Height = 34;
         button.Margin = new Thickness(0);
         button.Padding = new Thickness(0);
         button.Focusable = false;

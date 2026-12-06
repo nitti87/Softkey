@@ -23,7 +23,7 @@ static class SoftKeyButtonDesign
     {
         var button = new Button
         {
-            Content = text, Width = 90, Height = 30, FontSize = 12, FontWeight = FontWeights.SemiBold,
+            Content = text, Width = 90, Height = 34, FontSize = 12, FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(6, 3, 6, 3),
             Background = DestructiveFace, Foreground = SoftKeyPopupDesign.OnAccentText,
             BorderBrush = DestructiveBorder, BorderThickness = new Thickness(1),
@@ -57,7 +57,7 @@ static class SoftKeyButtonDesign
     {
         var button = new Button
         {
-            Content = text, Width = 90, Height = 30, FontSize = 12,
+            Content = text, Width = 90, Height = 34, FontSize = 12,
             Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(6, 3, 6, 3),
             Background = primary ? SoftKeyKeyDesign.EnterFace : SoftKeyPopupDesign.CardSurface,
             Foreground = primary ? SoftKeyPopupDesign.OnAccentText : SoftKeyPopupDesign.PrimaryText,
