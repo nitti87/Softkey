@@ -54,9 +54,20 @@ static class StartupChecks
                 Console.WriteLine($"All {checks} sign-in start view checks passed.");
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--system-shortcuts")
+            {
+                SystemShortcutLogic();
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                SystemShortcutInterface();
+                app.Shutdown();
+                Console.WriteLine($"All {checks} system shortcut checks passed.");
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--desktop-recovery")
             {
                 DesktopContextName();
+                SystemShortcutLogic();
                 DesktopRecovery();
                 InterruptedUpdateRecovery();
                 CornerLaunchGesture();
@@ -71,6 +82,7 @@ static class StartupChecks
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
                 SignInStartViewDialog();
                 ConfiguredSignInStartView();
+                SystemShortcutInterface();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} desktop recovery checks passed.");
                 return 0;
@@ -179,6 +191,7 @@ static class StartupChecks
             ResponsiveWordFeedback();
             SessionState();
             SecureAttentionLogic();
+            SystemShortcutLogic();
             Interface(Path.GetFullPath(args.Length > 0 ? args[0] : "obj/UIAccessTest"));
             Console.WriteLine($"All {checks} startup checks passed.");
             return 0;
@@ -1667,6 +1680,7 @@ static class StartupChecks
             SignInShell(output);
             SignInKeyboardMatch(output);
             SecureAttentionInterface(output);
+            SystemShortcutInterface();
         }
         app.Shutdown();
     }
@@ -1969,6 +1983,173 @@ static class StartupChecks
         Check(SecureAttention.IsChord(delete, new[] { control, alt })
             && !SecureAttention.IsChord(delete, new[] { control }) && !SecureAttention.IsChord(delete, new[] { control, altGr }),
             "the special chord requires Ctrl plus Alt and does not confuse AltGr or ordinary Ctrl+Delete");
+    }
+
+    static void SystemShortcutLogic()
+    {
+        var keys = KeyboardLayout.Rows.SelectMany(r => r).ToArray();
+        var leftWin = keys.First(k => k.Label == "Win" && k.Scan == 0x5B);
+        var rightWin = keys.First(k => k.Label == "Win" && k.Scan == 0x5C);
+        var leftControl = keys.First(k => k.Label == "Ctl" && !k.Ext);
+        var rightControl = keys.First(k => k.Label == "Ctl" && k.Ext);
+        var leftShift = keys.First(k => k.Label == "Sft" && k.Scan == 0x2A);
+        var rightShift = keys.First(k => k.Label == "Sft" && k.Scan == 0x36);
+        var alt = keys.First(k => k.Label == "Alt");
+        var altGr = keys.First(k => k.Label == "AltGr");
+        var lKey = keys.First(k => k.Scan == 0x26);
+        var eKey = keys.First(k => k.Scan == 0x12);
+        var dKey = keys.First(k => k.Scan == 0x20);
+        var escKey = keys.First(k => k.Scan == 0x01);
+
+        Check(SystemShortcuts.Match(lKey, new[] { leftWin }) == SystemShortcut.LockWorkstation
+            && SystemShortcuts.Match(lKey, new[] { rightWin }) == SystemShortcut.LockWorkstation,
+            "Win+L matches both left and right Windows keys");
+        Check(SystemShortcuts.Match(escKey, new[] { leftControl, leftShift }) == SystemShortcut.TaskManager
+            && SystemShortcuts.Match(escKey, new[] { rightControl, rightShift }) == SystemShortcut.TaskManager,
+            "Ctrl+Shift+Esc matches both left and right Control and Shift keys");
+        Check(SystemShortcuts.Match(lKey, new[] { leftControl, leftWin }) == SystemShortcut.None
+            && SystemShortcuts.Match(lKey, new[] { alt, leftWin }) == SystemShortcut.None
+            && SystemShortcuts.Match(lKey, new[] { leftShift, leftWin }) == SystemShortcut.None
+            && SystemShortcuts.Match(lKey, new[] { altGr, leftWin }) == SystemShortcut.None
+            && SystemShortcuts.Match(escKey, new[] { alt, leftControl, leftShift }) == SystemShortcut.None
+            && SystemShortcuts.Match(escKey, new[] { leftWin, leftControl, leftShift }) == SystemShortcut.None,
+            "extra modifiers do not trigger Win+L or Ctrl+Shift+Esc system shortcuts");
+        Check(SystemShortcuts.Match(lKey, Array.Empty<KeyDef>()) == SystemShortcut.None
+            && SystemShortcuts.Match(escKey, Array.Empty<KeyDef>()) == SystemShortcut.None
+            && SystemShortcuts.Match(escKey, new[] { leftControl }) == SystemShortcut.None
+            && SystemShortcuts.Match(eKey, new[] { leftWin }) == SystemShortcut.None
+            && SystemShortcuts.Match(dKey, new[] { leftWin }) == SystemShortcut.None,
+            "ordinary keys and standard Win/Ctrl shortcuts flow through ordinary input");
+    }
+
+    static void SystemShortcutInterface()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "SoftKey-sys-shortcut-check-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var storage = new JsonFileStorage(folder);
+        storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false, DragKeyPlacement = DragKeyPlacement.Top });
+        var previousGuard = Native.AdditionalInputGuard;
+        Native.AdditionalInputGuard = () => false;
+        var keys = KeyboardLayout.Rows.SelectMany(r => r).ToArray();
+        var leftWin = keys.First(k => k.Label == "Win" && k.Scan == 0x5B);
+        var rightWin = keys.First(k => k.Label == "Win" && k.Scan == 0x5C);
+        var leftControl = keys.First(k => k.Label == "Ctl" && !k.Ext);
+        var leftShift = keys.First(k => k.Label == "Sft" && k.Scan == 0x2A);
+        var lKey = keys.First(k => k.Scan == 0x26);
+        var eKey = keys.First(k => k.Scan == 0x12);
+        var escKey = keys.First(k => k.Scan == 0x01);
+        try
+        {
+            var window = new KeyboardWindow(storage, false,
+                new Settings { AutoClick = false, AlwaysOnTop = false, DragKeyPlacement = DragKeyPlacement.Top });
+            int lockCalls = 0, taskMgrCalls = 0, ordinaryKeys = 0;
+            bool lockResult = true, taskMgrResult = true, releaseAllowed = true;
+            var held = Field<HashSet<KeyDef>>(window, "held");
+            var locked = Field<HashSet<KeyDef>>(window, "lockedModifiers");
+            window.GetType().GetField("lockWorkstation", Fields).SetValue(window, (Func<bool>)(() =>
+            {
+                Check(held.Count == 0 && locked.Count == 0, "Win+L releases held and locked modifiers before locking the workstation");
+                lockCalls++;
+                return lockResult;
+            }));
+            window.GetType().GetField("openTaskManager", Fields).SetValue(window, (Func<bool>)(() =>
+            {
+                Check(held.Count == 0 && locked.Count == 0, "Ctrl+Shift+Esc releases modifiers before opening Task Manager");
+                taskMgrCalls++;
+                return taskMgrResult;
+            }));
+            window.GetType().GetField("modifierInput", Fields).SetValue(window, (Func<KeyDef, bool, bool>)((_, up) => !up || releaseAllowed));
+            window.GetType().GetField("keyInput", Fields).SetValue(window, (Func<KeyDef, bool>)(_ => { ordinaryKeys++; return true; }));
+            window.SetInputGuard(() => true);
+            try
+            {
+                ShowOffscreen(window);
+                var status = Field<TextBlock>(window, "statusText");
+
+                // One-shot Win + L
+                Call(window, "Press", leftWin);
+                Call(window, "Press", lKey);
+                Check(lockCalls == 1 && ordinaryKeys == 0 && held.Count == 0 && status.Text == "Redo",
+                    "one-shot Win+L locks the workstation without sending l or disturbing the status row");
+
+                // Locked Win (pressed twice) + L, using right Win key
+                Call(window, "Press", rightWin);
+                Call(window, "Press", rightWin);
+                Check(locked.Contains(rightWin), "pressing Win twice locks the Win modifier");
+                Call(window, "Press", lKey);
+                Check(lockCalls == 2 && ordinaryKeys == 0 && held.Count == 0 && locked.Count == 0 && status.Text == "Redo",
+                    "locked right Win+L unlocks Win and locks the workstation");
+
+                // Ctrl + Shift + Esc
+                Call(window, "Press", leftControl);
+                Call(window, "Press", leftShift);
+                Call(window, "Press", escKey);
+                Check(taskMgrCalls == 1 && ordinaryKeys == 0 && held.Count == 0 && status.Text == "Redo",
+                    "Ctrl+Shift+Esc launches Task Manager and clears its modifiers");
+
+                // Other Win shortcuts keep flowing through ordinary SendInput
+                Call(window, "Press", leftWin);
+                Call(window, "Press", eKey);
+                Check(ordinaryKeys == 1 && lockCalls == 2 && taskMgrCalls == 1 && held.Count == 0,
+                    "ordinary Win+E passes through SendInput while Win+L and Ctrl+Shift+Esc use dedicated handlers");
+
+                // Failure status messages
+                lockResult = false;
+                Call(window, "Press", leftWin);
+                Call(window, "Press", lKey);
+                Check(lockCalls == 3 && status.Text == "Windows kunde inte låsa skärmen.",
+                    "a failed workstation lock surfaces a clear Swedish status message");
+
+                taskMgrResult = false;
+                Call(window, "Press", leftControl);
+                Call(window, "Press", leftShift);
+                Call(window, "Press", escKey);
+                Check(taskMgrCalls == 2 && status.Text == "Windows kunde inte öppna Aktivitetshanteraren.",
+                    "a failed Task Manager launch surfaces a clear Swedish status message");
+                lockResult = true; taskMgrResult = true;
+
+                // Modifier release rejection blocks execution
+                Call(window, "Press", leftWin);
+                releaseAllowed = false;
+                Call(window, "Press", lKey);
+                Check(lockCalls == 3 && held.Count == 1,
+                    "Win+L does not invoke workstation lock if releasing held modifiers fails");
+                releaseAllowed = true;
+                Call(window, "ReleaseHeldModifiers");
+
+                // Inactive desktop blocks execution
+                window.SetInputGuard(() => false);
+                Call(window, "Press", leftWin);
+                Call(window, "Press", lKey);
+                Check(lockCalls == 3, "Win+L is suppressed when the desktop is no longer the active input desktop");
+                window.SetInputGuard(() => true);
+                Call(window, "ReleaseHeldModifiers");
+            }
+            finally { window.GetType().GetField("closeConfirmed", Fields).SetValue(window, true); window.Close(); }
+
+            // Sign-in / restricted mode must ignore desktop system shortcuts
+            var signInWindow = new KeyboardWindow(null, true,
+                new Settings { AutoClick = false, AlwaysOnTop = false, DragKeyPlacement = DragKeyPlacement.Top });
+            int restrictedLockCalls = 0, restrictedTaskMgrCalls = 0;
+            signInWindow.GetType().GetField("lockWorkstation", Fields).SetValue(signInWindow, (Func<bool>)(() => { restrictedLockCalls++; return true; }));
+            signInWindow.GetType().GetField("openTaskManager", Fields).SetValue(signInWindow, (Func<bool>)(() => { restrictedTaskMgrCalls++; return true; }));
+            signInWindow.GetType().GetField("modifierInput", Fields).SetValue(signInWindow, (Func<KeyDef, bool, bool>)((_, _) => true));
+            signInWindow.GetType().GetField("keyInput", Fields).SetValue(signInWindow, (Func<KeyDef, bool>)(_ => true));
+            signInWindow.SetInputGuard(() => true);
+            try
+            {
+                ShowOffscreen(signInWindow);
+                Call(signInWindow, "Press", leftWin);
+                Call(signInWindow, "Press", lKey);
+                Call(signInWindow, "Press", leftControl);
+                Call(signInWindow, "Press", leftShift);
+                Call(signInWindow, "Press", escKey);
+                Check(restrictedLockCalls == 0 && restrictedTaskMgrCalls == 0,
+                    "Win+L and Ctrl+Shift+Esc are ignored in sign-in mode");
+            }
+            finally { signInWindow.GetType().GetField("closeConfirmed", Fields).SetValue(signInWindow, true); signInWindow.Close(); }
+        }
+        finally { Native.AdditionalInputGuard = previousGuard; Directory.Delete(folder, true); }
     }
 
     static void SecureAttentionInterface(string output)

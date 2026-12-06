@@ -70,6 +70,7 @@ static class Native
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool AdjustWindowRectExForDpi(ref RECT rect, int style, bool menu, int extendedStyle, uint dpi);
     [DllImport("user32.dll", EntryPoint = "IsIconic")] public static extern bool IsMinimized(IntPtr window);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool LockWorkStation();
 
     public static int HitTestAt(POINT point, IntPtr window)
     {
@@ -472,6 +473,12 @@ static class Native
         INPUT key = KeyInput(scan, ext, vk);
         return SendPairs(new[] { key, ReleasedKey(key) });
     }
+
+    public static bool LockDesktop() => CanSendInput() && LockWorkStation();
+
+    // Sends a harmless virtual key (VK_NONAME) before releasing Win so releasing Win
+    // after a handled Win-chord never triggers the Start menu.
+    public static void MaskWinKey() => PressKey(0, false, 0xFC);
 
     public static bool ReplaceWord(int backspaces, string word)
     {

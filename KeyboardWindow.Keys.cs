@@ -77,6 +77,11 @@ partial class KeyboardWindow
         var pinWindow = verifyingPassword ? Native.WindowsHelloInputWindow() : IntPtr.Zero;
         if (verifyingPassword && (!EnteringWindowsHello || !IsPasswordPromptKey(k) || pinWindow == IntPtr.Zero)) return;
         if (SecureAttention.IsChord(k, held)) { RequestSecureAttention(); return; }
+        if (!secureMode && !verifyingPassword)
+        {
+            var systemShortcut = SystemShortcuts.Match(k, held);
+            if (systemShortcut != SystemShortcut.None) { ExecuteSystemShortcut(k, systemShortcut); return; }
+        }
         // Modifier feedback follows its actual one-shot or locked state.
         if (!k.Mod) FlashKey(k);
         // Håll både tangentbordet och en öppen meny ovanpå när en tangent trycks.
