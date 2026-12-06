@@ -1,17 +1,19 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 
 // A noninteractive outline of the existing toolbar design, not a second set of buttons.
 sealed class DragKeyDockPreview : Border
 {
-    readonly UniformGrid symbols = new();
+    readonly DragKeyButtonGrid symbols = new();
     readonly Border panelSurface;
     readonly Border rightDrag = PreviewButton(DragKeySymbol.RightDrag), middleDrag = PreviewButton(DragKeySymbol.MiddleDrag);
     readonly Border windowHeader = PreviewButton(DragKeySymbol.WindowHeader);
     readonly Border moveKeyboardEdge = PreviewButton(DragKeySymbol.KeyboardToTop);
     readonly bool autoClickOnly;
     DragKeySize size = DragKeySize.Normal;
+    bool isSmall;
+    int buttonGap = Settings.DefaultDragKeyButtonGap;
+    int groupGap = Settings.DefaultDragKeyGroupGap;
     bool keyboardMovesToTop = true;
     bool headerHidden;
 
@@ -25,8 +27,10 @@ sealed class DragKeyDockPreview : Border
         if (autoClickOnly) size = DragKeySize.SignInNormal;
         else
         {
+            var keyboardToggle = PreviewButton(DragKeySymbol.Keyboard);
+            symbols.WindowControlsStart = keyboardToggle;
             foreach (var icon in new[] { PreviewButton(DragKeySymbol.RightClick), PreviewButton(DragKeySymbol.DoubleClick),
-                PreviewButton(DragKeySymbol.LeftDrag), rightDrag, middleDrag, PreviewButton(DragKeySymbol.Keyboard), windowHeader,
+                PreviewButton(DragKeySymbol.LeftDrag), rightDrag, middleDrag, keyboardToggle, windowHeader,
                 moveKeyboardEdge, PreviewButton(DragKeySymbol.Undock), PreviewButton(DragKeySymbol.Power) })
                 symbols.Children.Add(icon);
         }
@@ -58,9 +62,19 @@ sealed class DragKeyDockPreview : Border
     public void SetSmallSize(bool small)
     {
         if (autoClickOnly) return;
-        size = DragKeySize.FromSetting(small);
+        isSmall = small;
+        size = DragKeySize.FromSetting(isSmall, buttonGap, groupGap);
         foreach (Border symbol in symbols.Children)
             DragKeyButton.SetIconSize((Viewbox)symbol.Child, small);
+    }
+
+    public void SetSpacing(int newButtonGap, int newGroupGap)
+    {
+        if (autoClickOnly) return;
+        buttonGap = System.Math.Clamp(newButtonGap, Settings.MinDragKeyButtonGap, Settings.MaxDragKeyButtonGap);
+        groupGap = System.Math.Clamp(newGroupGap, Settings.MinDragKeyGroupGap, Settings.MaxDragKeyGroupGap);
+        symbols.GroupGap = groupGap;
+        size = DragKeySize.FromSetting(isSmall, buttonGap, groupGap);
     }
 
     public void SetKeyboardMoveDestination(bool toTop)

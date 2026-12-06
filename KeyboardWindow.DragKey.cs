@@ -86,17 +86,24 @@ partial class KeyboardWindow
         }
     }
 
-    async Task<bool> SaveDragKeySettings(bool right, bool middle, bool smallIcons)
+    async Task<bool> SaveDragKeySettings(DragKeyPlacement placement, bool right, bool middle, bool smallIcons, int buttonGap, int groupGap)
     {
         if (secureMode || desktopSessionSuspended) return false;
-        var previous = (cfg.RightDragEnabled, cfg.MiddleDragEnabled, cfg.SmallDragKeyIcons);
-        (cfg.RightDragEnabled, cfg.MiddleDragEnabled, cfg.SmallDragKeyIcons) = (right, middle, smallIcons);
+        var previous = (cfg.DragKeyPlacement, cfg.RightDragEnabled, cfg.MiddleDragEnabled, cfg.SmallDragKeyIcons,
+            cfg.DragKeyButtonGap, cfg.DragKeyGroupGap);
+        (cfg.RightDragEnabled, cfg.MiddleDragEnabled, cfg.SmallDragKeyIcons, cfg.DragKeyButtonGap, cfg.DragKeyGroupGap)
+            = (right, middle, smallIcons, buttonGap, groupGap);
+        ApplyDragKeyPlacementFromSettings(placement);
+        ApplyDragKeyButtons();
         if (!SaveSettings())
         {
-            (cfg.RightDragEnabled, cfg.MiddleDragEnabled, cfg.SmallDragKeyIcons) = previous;
+            (cfg.RightDragEnabled, cfg.MiddleDragEnabled, cfg.SmallDragKeyIcons, cfg.DragKeyButtonGap, cfg.DragKeyGroupGap)
+                = (previous.RightDragEnabled, previous.MiddleDragEnabled, previous.SmallDragKeyIcons,
+                    previous.DragKeyButtonGap, previous.DragKeyGroupGap);
+            ApplyDragKeyPlacementFromSettings(previous.DragKeyPlacement);
+            ApplyDragKeyButtons();
             return false;
         }
-        ApplyDragKeyButtons();
         if (useInstalledLayout)
         {
             try { await StartupClient.ApplyDragKeySizeAsync(smallIcons); }
@@ -118,8 +125,10 @@ partial class KeyboardWindow
         if (!secureMode)
         {
             dragKeyWin?.SetDragOptions(cfg.RightDragEnabled, cfg.MiddleDragEnabled);
+            dragKeyWin?.SetSpacing(cfg.DragKeyButtonGap, cfg.DragKeyGroupGap);
             dragKeyDockPreview?.SetDragOptions(cfg.RightDragEnabled, cfg.MiddleDragEnabled);
             dragKeyDockPreview?.SetSmallSize(cfg.SmallDragKeyIcons);
+            dragKeyDockPreview?.SetSpacing(cfg.DragKeyButtonGap, cfg.DragKeyGroupGap);
         }
         dragKeyWin?.SetSmallSize(cfg.SmallDragKeyIcons);
         if (IsDragKeyDocked)

@@ -11,6 +11,7 @@ sealed class DwellTracker
     const int RearmDelayMs = 120;
     const int MaxRearmSampleGapMs = 200;
     const int BrakingSettleMs = 120;
+    const int MaxPointerSampleGapMs = 350;
     const int MinSettleTolerancePx = 2;
     int anchorX, anchorY;
     double since;
@@ -27,6 +28,7 @@ sealed class DwellTracker
     double? outsideClickAreaSince;
     double? outsideSameTargetAreaSince;
     double lastOutsideSample;
+    double? lastPointerSample;
     bool initialized, repeating;
 
     public int VisitVersion { get; private set; }
@@ -58,6 +60,16 @@ sealed class DwellTracker
         control = null;
         repeating = false;
         VisitVersion++;
+    }
+
+    internal bool ResetIfPointerSamplesPaused(double now)
+    {
+        double? previous = lastPointerSample;
+        lastPointerSample = now;
+        if (previous == null || now - previous.Value <= MaxPointerSampleGapMs) return false;
+
+        Reset();
+        return true;
     }
 
     static bool MovedBeyond(int x, int y, int fromX, int fromY, int tolerance)

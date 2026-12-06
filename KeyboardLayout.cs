@@ -67,6 +67,19 @@ static class KeyboardLayout
         }
     };
 
+    public static readonly KeyDef[][] DesktopRows = BuildDesktopRows();
+
+    static KeyDef[][] BuildDesktopRows()
+    {
+        var rows = Rows.ToArray();
+        var numberRow = Rows[1];
+        var backspace = numberRow[^2];
+        var pause = numberRow[^1];
+        rows[0] = [.. Rows[0], pause];
+        rows[1] = [.. numberRow[..^2], backspace with { W = backspace.W + pause.W }];
+        return rows;
+    }
+
     public static readonly KeyDef[] NavigationKeys =
     {
         K("Ins", 0x52, 1.2, extended: true), K("Del", 0x53, 1.2, extended: true), K("Hme", 0x47, 1.2, extended: true),

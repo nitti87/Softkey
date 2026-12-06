@@ -17,7 +17,7 @@ partial class KeyboardWindow
     bool hasFloatingDragKeyPosition;
 
     bool IsDragKeyDocked => dragKeyDockHost?.Child != null;
-    DragKeySize ToolbarSize => secureMode ? DragKeySize.SignInNormal : DragKeySize.FromSetting(cfg.SmallDragKeyIcons);
+    DragKeySize ToolbarSize => secureMode ? DragKeySize.SignInNormal : DragKeySize.FromSetting(cfg.SmallDragKeyIcons, cfg.DragKeyButtonGap, cfg.DragKeyGroupGap);
     double SignInToolbarScale => DragKeySize.SignInScale(secureMode && cfg.SmallDragKeyIcons);
     double ToolbarDockScale => dragKeyScale * SignInToolbarScale;
     // Keep the stored keyboard frame independent of the toolbar's display size.
@@ -197,6 +197,25 @@ partial class KeyboardWindow
         finally { changingDragKeyDock = false; }
         SaveSettings();
         SuppressCurrentDwell();
+    }
+
+    void ApplyDragKeyPlacementFromSettings(DragKeyPlacement placement)
+    {
+        if (desktopSessionSuspended || !Enum.IsDefined(placement) || changingDragKeyDock || cfg.DragKeyPlacement == placement) return;
+        var previous = cfg.DragKeyPlacement;
+        CaptureWindowPositions();
+        changingDragKeyDock = true;
+        try
+        {
+            cfg.DragKeyPlacement = placement;
+            if (secureMode) UpdateKeyboardMinimumSize();
+            if (previous != DragKeyPlacement.Floating && placement == DragKeyPlacement.Floating)
+                hasFloatingDragKeyPosition = false;
+            UpdateDragKeyPresentation();
+            cfg.WindowWidth = Width - DockWidth(placement);
+            cfg.WindowHeight = Height + hiddenHeaderHeight - DockHeight(placement);
+        }
+        finally { changingDragKeyDock = false; }
     }
 
     void UpdateDragKeyPresentation()

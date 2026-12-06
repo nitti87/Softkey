@@ -29,6 +29,8 @@ class Settings
     public const int MinJitterPx = 2, DefaultJitterPx = 25, MaxJitterPx = 100;
     public const int MinKeyGap = 3, DefaultKeyGap = 4, MaxKeyGap = 12;
     public const int MinKeyFontSizePercent = 75, DefaultKeyFontSizePercent = 100, MaxKeyFontSizePercent = 125;
+    public const int MinDragKeyButtonGap = 0, DefaultDragKeyButtonGap = 4, MaxDragKeyButtonGap = 10;
+    public const int MinDragKeyGroupGap = 0, DefaultDragKeyGroupGap = 6, MaxDragKeyGroupGap = 20;
 
     public bool AutoClick { get; set; } = true;
     public int DwellMs { get; set; } = DefaultDwellMs;  // tid pekaren ska vara stilla innan klick
@@ -41,6 +43,8 @@ class Settings
     public bool RightDragEnabled { get; set; }
     public bool MiddleDragEnabled { get; set; }
     public bool SmallDragKeyIcons { get; set; } // Compact toolbar; keep the saved field name for existing profiles.
+    public int DragKeyButtonGap { get; set; } = DefaultDragKeyButtonGap;
+    public int DragKeyGroupGap { get; set; } = DefaultDragKeyGroupGap;
     public bool SpecificSuggestionsEnabled { get; set; } = true;
     public int HorizontalKeyGap { get; set; } = DefaultKeyGap;
     public int VerticalKeyGap { get; set; } = DefaultKeyGap;
@@ -70,6 +74,8 @@ class Settings
         HorizontalKeyGap = Math.Clamp(HorizontalKeyGap, MinKeyGap, MaxKeyGap);
         VerticalKeyGap = Math.Clamp(VerticalKeyGap, MinKeyGap, MaxKeyGap);
         KeyFontSizePercent = Math.Clamp(KeyFontSizePercent, MinKeyFontSizePercent, MaxKeyFontSizePercent);
+        DragKeyButtonGap = Math.Clamp(DragKeyButtonGap, MinDragKeyButtonGap, MaxDragKeyButtonGap);
+        DragKeyGroupGap = Math.Clamp(DragKeyGroupGap, MinDragKeyGroupGap, MaxDragKeyGroupGap);
         if (KeyboardArea is { IsValid: false }) KeyboardArea = null;
         if (!Enum.IsDefined(DragKeyPlacement)) DragKeyPlacement = DragKeyPlacement.Top;
         DragKeyTopPosition = NormalizeDockPosition(DragKeyTopPosition);

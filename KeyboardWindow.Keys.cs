@@ -374,11 +374,14 @@ partial class KeyboardWindow
 
     void RefreshSuggestionButtons()
     {
+        const double wordLineHeight = 17, wordRowHeight = 44;
+        bool email = ShowingEmailSuggestions;
         double width = suggestionViewport.ActualWidth, height = suggestionViewport.ActualHeight;
         double scale = VisualTreeHelper.GetDpi(suggestionViewport).DpiScaleY;
         double insetPixels = Math.Round(scale);
         double inset = insetPixels / scale;
-        double minimumRowPixels = Math.Max(Math.Ceiling(26 * scale), Math.Floor(height * scale / sugg.Length) - 2 * insetPixels);
+        double minimumRowPixels = Math.Max(Math.Ceiling((email ? 26 : wordRowHeight) * scale),
+            Math.Floor(height * scale / sugg.Length) - 2 * insetPixels);
         double top = 0;
         bool roomLeft = width > 0 && height > 0;
         var available = new Size(width, double.PositiveInfinity);
@@ -387,13 +390,21 @@ partial class KeyboardWindow
             var button = sugg[i];
             var label = (TextBlock)button.Content;
             string word = roomLeft && i < suggestionCandidates.Length ? suggestionCandidates[i] : "";
+            label.LineHeight = email ? double.NaN : wordLineHeight;
+            label.LineStackingStrategy = email ? LineStackingStrategy.MaxHeight : LineStackingStrategy.BlockLineHeight;
+            label.TextTrimming = email ? TextTrimming.None : TextTrimming.CharacterEllipsis;
             label.Text = word;
             if (word.Length > 0)
             {
-                // Measure the label itself because a collapsed button can still have an outdated layout.
                 label.FontSize = button.FontSize;
-                label.Measure(available);
-                double row = Math.Max(minimumRowPixels, Math.Ceiling(label.DesiredSize.Height * scale - 0.000001)) / scale;
+                double rowPixels = minimumRowPixels;
+                if (email)
+                {
+                    // Measure the label itself because a collapsed button can still have an outdated layout.
+                    label.Measure(available);
+                    rowPixels = Math.Max(rowPixels, Math.Ceiling(label.DesiredSize.Height * scale - 0.000001));
+                }
+                double row = rowPixels / scale;
                 double bottom = top + row + 2 * inset;
                 if (bottom <= height + 0.000001)
                 {

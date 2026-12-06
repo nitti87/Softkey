@@ -892,8 +892,36 @@ static class StartupChecks
         }
     }
 
+    static void PointerSamplingGap()
+    {
+        var tracker = new DwellTracker();
+        bool Sample(double now, bool repeat = false)
+        {
+            tracker.ResetIfPointerSamplesPaused(now);
+            return tracker.Update(120, 200, DwellTarget.External, now, 800, 25, repeat, "test target");
+        }
+
+        Check(!Sample(0) && !Sample(16) && !Sample(2016),
+            "a pause in pointer samples cannot finish an in-progress dwell");
+        Check(Enumerable.Range(1, 49).All(tick => !Sample(2016 + tick * 16)) && Sample(2816),
+            "a fresh dwell needs the full configured 800 ms after the pause");
+
+        tracker = new DwellTracker();
+        for (int now = 0; now < 800; now += 16) Sample(now, repeat: true);
+        Check(Sample(800, repeat: true), "continuous pointer samples can start a repeated dwell");
+        tracker.Complete(800, allowRepeat: true);
+        Check(!Sample(2816, repeat: true), "a repeated dwell cannot click immediately after a pause");
+
+        tracker = new DwellTracker();
+        for (int now = 0; now < 800; now += 16) Sample(now);
+        Check(Sample(800) && tracker.ResetIfPointerSamplesPaused(2800)
+            && !tracker.Update(120, 200, DwellTarget.External, 2800, 800, 25, false, "test target"),
+            "a pause during the final target check cancels a ready dwell");
+    }
+
     static void DwellClickState()
     {
+        PointerSamplingGap();
         DwellMovementState();
         var tracker = new DwellTracker();
         bool Tick(int x, double now, DwellTarget target, string control = null, bool repeat = false)
@@ -1761,7 +1789,7 @@ static class StartupChecks
         ProfileBackupRoundTrip();
         OtherDialogs(output);
         WordListRowActions(output);
-        SuggestionHeight();
+        SuggestionHeight(output);
         DialogPlacement();
         DwellPause();
         KeyboardVisibility(output);
@@ -2514,11 +2542,18 @@ static class StartupChecks
                 $"the compact sign-in frame fits the desktop key area ({desktopArea}, {signInArea})");
             var desktopKeys = Field<Dictionary<KeyDef, Button>>(desktop, "btn");
             var signInKeys = Field<Dictionary<KeyDef, Button>>(signIn, "btn");
-            Check(desktopKeys.All(pair => Near(pair.Value.ActualWidth, signInKeys[pair.Key].ActualWidth)
+            bool UsesSharedProportions(KeyDef key) => key.Label is not ("BkSp" or "Pse")
+                && !KeyboardLayout.Rows[0].Contains(key);
+            Check(desktopKeys.Where(pair => UsesSharedProportions(pair.Key))
+                .All(pair => Near(pair.Value.ActualWidth, signInKeys[pair.Key].ActualWidth)
                 && Near(pair.Value.ActualHeight, signInKeys[pair.Key].ActualHeight)
                 && (pair.Value.Content is not string || Near(TextElement.GetFontSize(FindKeyContent(pair.Value)),
                     TextElement.GetFontSize(FindKeyContent(signInKeys[pair.Key]))))),
-                "both views match the proportions and visible legends of the shared keys, including navigation");
+                "both views match the proportions and visible legends outside the desktop Backspace and function-row change");
+            Button Key(Dictionary<KeyDef, Button> keys, string label) => keys.Single(pair => pair.Key.Label == label).Value;
+            Check(Key(desktopKeys, "BkSp").ActualWidth > Key(signInKeys, "BkSp").ActualWidth
+                && VisualTreeHelper.GetParent(Key(signInKeys, "BkSp")) == VisualTreeHelper.GetParent(Key(signInKeys, "Pse")),
+                "Windows sign-in keeps its existing Backspace and Pause arrangement");
             Check(Field<Border>(signIn, "signInMoveGrip").IsVisible && Field<Button>(signIn, "phoneNumberKey") == null
                 && Field<DragKeyButton>(Field<DragKeyWindow>(signIn, "dragKeyWin"), "autoClick").IsVisible,
                 "the matched sign-in layout keeps only the move grip and Autoclick above the keys");
@@ -3147,6 +3182,13 @@ static class StartupChecks
             var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
             Button Key(string label) => keys.Single(pair => pair.Key.Label == label).Value;
             var a = Key("a");
+            var backspace = Key("BkSp");
+            var pause = Key("Pse");
+            Check(backspace.ActualWidth > a.ActualWidth * 2
+                && VisualTreeHelper.GetParent(backspace) == VisualTreeHelper.GetParent(Key("0"))
+                && VisualTreeHelper.GetParent(pause) == VisualTreeHelper.GetParent(Key("F12"))
+                && ((KeyDef)pause.Tag).Vk == 0x13 && ((KeyDef)backspace.Tag).Scan == 0x0E,
+                "desktop Backspace is wider at the end of the number row and Pause keeps its input code in the function row");
             double originalSize = a.FontSize;
             var normalTemplate = a.Template;
             Check(settings.HorizontalKeyGap == 4 && settings.VerticalKeyGap == 4 && a.Margin == new Thickness(2),
@@ -4083,12 +4125,16 @@ static class StartupChecks
             SoftKeyCheckBox Choice(string name) => Descendants<SoftKeyCheckBox>(dialog).Single(box =>
                 System.Windows.Automation.AutomationProperties.GetName(box) == name);
             RadioButton SizeChoice(string name) => Descendants<RadioButton>(dialog).Single(button =>
-                System.Windows.Automation.AutomationProperties.GetName(button) == name);
+                button.GroupName == "DragKeySize" && System.Windows.Automation.AutomationProperties.GetName(button) == name);
+            RadioButton PlacementChoice(string name) => Descendants<RadioButton>(dialog).Single(button =>
+                button.GroupName == "DragKeyPlacement" && System.Windows.Automation.AutomationProperties.GetName(button) == name);
             var initialButtonSize = leftIcon.RenderSize;
             static bool Scaled(FrameworkElement icon, double scale) => icon.LayoutTransform.Value.M11 == scale
                 && icon.LayoutTransform.Value.M22 == scale;
-            Check(Descendants<RadioButton>(dialog).Count() == 2 && SizeChoice("Normal").IsChecked == true
-                && Scaled((Viewbox)leftIcon.Content, 1), "older profiles start with the current normal size");
+            Check(Descendants<RadioButton>(dialog).Count(button => button.GroupName == "DragKeySize") == 2
+                && Descendants<RadioButton>(dialog).Count(button => button.GroupName == "DragKeyPlacement") == 4
+                && SizeChoice("Normal").IsChecked == true && PlacementChoice("Vänster").IsChecked == true
+                && Scaled((Viewbox)leftIcon.Content, 1), "older profiles start with the current normal size and left placement");
             var sizeApply = Command(dialog, "Verkställ");
             sizeApply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(!sizeApply.IsEnabled && dialog.IsVisible, "DragKey Apply begins disabled and does not close or save the clean dialog");
@@ -4096,6 +4142,11 @@ static class StartupChecks
             Check(sizeApply.IsEnabled, "changing DragKey size enables Apply");
             SizeChoice("Normal").IsChecked = true;
             Check(!sizeApply.IsEnabled, "undoing a DragKey size change disables Apply");
+            PlacementChoice("Fristående").IsChecked = true;
+            Check(sizeApply.IsEnabled && Field<TextBlock>(dialog, "previewBadgeText").Text.StartsWith("Fristående"),
+                "changing DragKey placement updates the live preview and enables Apply");
+            PlacementChoice("Vänster").IsChecked = true;
+            Check(!sizeApply.IsEnabled, "undoing a DragKey placement change disables Apply");
             var small = SizeChoice("Liten");
             dialog.Topmost = true;
             Pump();
@@ -4106,9 +4157,11 @@ static class StartupChecks
                 is ValueTuple<DependencyObject, object> local && local.Item1 == small,
                 $"the whole size choice is a dwell target ({target})");
             Call(small, "OnClick");
+            var previewStage = Field<Border>(dialog, "previewStage");
+            var previewIcons = Descendants<Viewbox>(previewStage).ToArray();
             Check(SizeChoice("Normal").IsChecked == false
-                && Descendants<Viewbox>(small).All(icon => Scaled(icon, 0.85))
-                && Descendants<Viewbox>(small).Count() == 2,
+                && previewIcons.Length >= 8
+                && previewIcons.All(icon => Scaled(icon, 0.85)),
                 "the two radio choices are exclusive and the small preview scales both axes to 85 percent");
             Command(dialog, "Avbryt").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(!storage.Load("settings.json", new Settings()).SmallDragKeyIcons && Scaled((Viewbox)leftIcon.Content, 1),
@@ -4125,6 +4178,33 @@ static class StartupChecks
             Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(dialog.IsVisible && !Command(dialog, "Verkställ").IsEnabled && leftIcon.IsVisible && !rightIcon.IsVisible && !middleIcon.IsVisible,
                 "DragKey Apply keeps the dialog open and saves both optional buttons off");
+            PlacementChoice("Fristående").IsChecked = true;
+            Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            Check(storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Floating && toolbar.IsVisible,
+                "DragKey Apply moves the toolbar to Floating and persists the placement");
+            var dkTabs = Field<TabControl>(dialog, "tabs");
+            PlacementChoice("Ovanför").IsChecked = true;
+            dkTabs.SelectedIndex = 1;
+            FinishTabTransition();
+            Render(dialog, Path.Combine(output, "dragkey-settings-spacing.png"));
+            Command(dialog, "Luftigt · 8 px").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Command(dialog, "Brett · 14 px").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Command(dialog, "Verkställ").IsEnabled
+                && Field<TextBlock>(dialog, "previewBadgeText").Text.Contains("8 px / +14 px"),
+                "changing DragKey spacing presets updates the live preview and enables Apply");
+            Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            var spacingSaved = storage.Load("settings.json", new Settings());
+            Check(spacingSaved.DragKeyButtonGap == 8 && spacingSaved.DragKeyGroupGap == 14
+                && Field<DragKeyButtonGrid>(toolbar, "buttons").GroupGap == 14,
+                "DragKey Apply saves button and group spacing and updates the live toolbar grid");
+            Command(dialog, "Standard · 4 px").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Command(dialog, "Standard · 6 px").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PlacementChoice("Vänster").IsChecked = true;
+            Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            dkTabs.SelectedIndex = 0;
+            FinishTabTransition();
+            Check(storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Left && !toolbar.IsVisible,
+                "DragKey Apply docks the toolbar back to Left and persists the placement");
             Choice(DragKeyWindow.RightDragLabel).IsChecked = Choice(DragKeyWindow.MiddleDragLabel).IsChecked = true;
             SizeChoice("Liten").IsChecked = true;
             Render(dialog, Path.Combine(output, "dragkey-settings.png"));
@@ -4183,6 +4263,18 @@ static class StartupChecks
             Pump();
             Check(liveGrid.Rows == 1 && toolbar.Surface.Width == compact.HorizontalWidth && toolbar.Surface.Height == compact.TopHeight,
                 "the compact top dock keeps a single row in a smaller panel");
+            static double Gap(FrameworkElement before, FrameworkElement after, FrameworkElement parent)
+                => after.TranslatePoint(default, parent).X - before.TranslatePoint(new Point(before.ActualWidth, 0), parent).X;
+            var keyboardToggle = Field<DragKeyButton>(toolbar, "keyboardToggle");
+            double normalGap = Gap(rightIcon, middleIcon, liveGrid);
+            Check(Gap(middleIcon, keyboardToggle, liveGrid) > normalGap + 3 && DragKeyIconsFit(toolbar),
+                "the compact top dock separates mouse and window controls while keeping the icons within their full targets");
+            toolbar.SetDragOptions(false, false);
+            Pump();
+            Check(Gap(leftIcon, keyboardToggle, liveGrid) > normalGap + 3,
+                "the group gap follows the last available drag control when optional buttons are hidden");
+            toolbar.SetDragOptions(true, true);
+            Pump();
             Render(keyboard, Path.Combine(output, "dragkey-all-buttons-top.png"));
             Call(keyboard, "SetDragKeyPlacement", DragKeyPlacement.Floating);
             Pump();
@@ -5052,10 +5144,14 @@ static class StartupChecks
                         new System.Windows.Automation.Peers.ListBoxItemAutomationPeer(entries.Items[2],
                             new System.Windows.Automation.Peers.ListBoxAutomationPeer(entries))
                             .GetPattern(System.Windows.Automation.Peers.PatternInterface.SelectionItem)).Select();
+                    entries.UpdateLayout();
                     Check(phoneRow.ActualHeight >= 47 && phoneRow.IsSelected && !editor.IsEditing,
                         "the full-size phone row is selectable without opening the editor");
                     Render(dialog, Path.Combine(output, "specific-suggestions-tab.png"));
-                    Field<Button>(editor, "use").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var fillPhone = Descendants<Button>(phoneRow).Single(button =>
+                        System.Windows.Automation.AutomationProperties.GetName(button) == "Fyll i +46 70-123 45 67");
+                    fillPhone.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Pump();
                     Check(chosen?.Kind == SavedTextKind.Phone && !dialog.IsVisible
                         && Encoding.Unicode.GetString(SavedTextStore.Open(chosen)) == "+46 70-123 45 67",
                         "using a phone suggestion returns the original number and closes the dialog");
@@ -5294,7 +5390,7 @@ static class StartupChecks
         finally { directory.Delete(true); }
     }
 
-    static void SuggestionHeight()
+    static void SuggestionHeight(string output = null)
     {
         var profile = Directory.CreateTempSubdirectory("SoftKey-suggestion-height-");
         var storage = new JsonFileStorage(profile.FullName);
@@ -5330,6 +5426,21 @@ static class StartupChecks
                 && !Descendants<ScrollViewer>(viewport).Any(),
                 "the compact keyboard shows only whole ranked suggestions and has no scrollbar");
             Check(new ButtonAutomationPeer(compact[0]).GetName() == ranked[0], "the visible suggestion retains its accessibility name");
+            var secondSlot = (Canvas.GetTop(compact[1]), compact[1].ActualHeight);
+            var label = (TextBlock)compact[0].Content;
+            Check(label.TextTrimming == TextTrimming.CharacterEllipsis && Equals(compact[0].ToolTip, ranked[0])
+                && label.ActualHeight <= compact[0].ActualHeight,
+                "long words display within their own button and expose the full word on hover");
+            if (output != null) Render(keyboard, Path.Combine(output, "desktop-word-suggestion-slots.png"));
+            var shortened = ranked.ToArray();
+            shortened[0] = "prova";
+            typeof(KeyboardWindow).GetField("suggestionCandidates", Fields).SetValue(keyboard, shortened);
+            Call(keyboard, "RefreshSuggestionButtons");
+            keyboard.UpdateLayout();
+            Check(Visible().SequenceEqual(compact) && (Canvas.GetTop(compact[1]), compact[1].ActualHeight) == secondSlot
+                && Equals(compact[0].DataContext, shortened[0]),
+                "changing the first suggestion from long to short keeps the following click targets in the same positions");
+            Call(keyboard, "RefreshWordFeedback");
 
             keyboard.Height += 340;
             Pump();

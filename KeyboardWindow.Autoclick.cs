@@ -161,6 +161,7 @@ partial class KeyboardWindow
             return;
         }
         double now = DwellClock;
+        if (dwellTracker.ResetIfPointerSamplesPaused(now)) mouseWin?.ResetDwellPreview();
         if (mouseWin?.Calibration is { IsVisible: true } calibration)
         {
             calibrationInputCaptured = true;
@@ -245,7 +246,9 @@ partial class KeyboardWindow
             return;
         }
         if (IsPrintableDwellControl(control) && !ConfirmDwellKeyboardLayout(ReadTypingLayout())) return;
-        if (dwellTracker.Update(current.X, current.Y, target, DwellClock, cfg.DwellMs, cfg.JitterPx, repeat, control))
+        double dispatchTime = DwellClock;
+        if (dwellTracker.ResetIfPointerSamplesPaused(dispatchTime)) return;
+        if (dwellTracker.Update(current.X, current.Y, target, dispatchTime, cfg.DwellMs, cfg.JitterPx, repeat, control))
             PerformDwell(target);
     }
 

@@ -48,7 +48,7 @@ partial class KeyboardWindow
         root.RowDefinitions.Add(headerSpacing);
         root.RowDefinitions.Add(Row1());
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(StatusRowHeight) });
-        var keys = keyboardKeyGrid = BuildKeyDeck(KeyBtn, out var navigation);
+        var keys = keyboardKeyGrid = BuildKeyDeck(KeyBtn, out var navigation, secureMode);
 
         suggestionViewport = new Canvas { Margin = new Thickness(3, 3, 9, 3), ClipToBounds = true };
         suggestionViewport.SizeChanged += (_, _) => RefreshSuggestionButtons();
@@ -247,8 +247,9 @@ partial class KeyboardWindow
         positionSaveTimer.Start();
     }
 
-    internal static Grid BuildKeyDeck(Func<KeyDef, Button> createKey, out Grid navigation)
+    internal static Grid BuildKeyDeck(Func<KeyDef, Button> createKey, out Grid navigation, bool secureMode = false)
     {
+        var rows = secureMode ? KeyboardLayout.Rows : KeyboardLayout.DesktopRows;
         var deck = new Grid();
         deck.ColumnDefinitions.Add(Col(KeyboardLayout.KeyboardColumnWeight));
         deck.ColumnDefinitions.Add(Col(KeyboardLayout.NavigationGapWeight));
@@ -259,12 +260,12 @@ partial class KeyboardWindow
             Margin = new Thickness(-2, 0, -2, 0), IsHitTestVisible = false, SnapsToDevicePixels = true
         };
         Grid.SetColumnSpan(tray, 3);
-        Grid.SetRowSpan(tray, KeyboardLayout.Rows.Length);
+        Grid.SetRowSpan(tray, rows.Length);
         deck.Children.Add(tray);
-        for (int i = 0; i < KeyboardLayout.Rows.Length; i++)
+        for (int i = 0; i < rows.Length; i++)
         {
             deck.RowDefinitions.Add(Row1());
-            var row = BuildKeyRow(KeyboardLayout.Rows[i], createKey, groupFunctions: i == 0);
+            var row = BuildKeyRow(rows[i], createKey, groupFunctions: i == 0);
             Grid.SetRow(row, i);
             deck.Children.Add(row);
         }
@@ -283,7 +284,7 @@ partial class KeyboardWindow
         navigation.RowDefinitions.Add(new RowDefinition { Height = new GridLength(7) });
         navigation.RowDefinitions.Add(Row1());
         Grid.SetColumn(navigation, 2);
-        Grid.SetRowSpan(navigation, KeyboardLayout.Rows.Length);
+        Grid.SetRowSpan(navigation, rows.Length);
         deck.Children.Add(navigation);
         return deck;
     }

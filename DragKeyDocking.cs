@@ -12,6 +12,43 @@ readonly record struct DragKeySize(double HorizontalWidth, double TopHeight, dou
         new Thickness(4, 3, 4, 4), new Thickness(1), new Thickness(1, 0, 1, 1));
     public static DragKeySize SignInNormal { get; } = Normal with { HorizontalWidth = 44 };
     public static DragKeySize FromSetting(bool small) => small ? Small : Normal;
+
+    public static DragKeySize FromSetting(bool small, int buttonGap, int groupGap)
+    {
+        buttonGap = Math.Clamp(buttonGap, Settings.MinDragKeyButtonGap, Settings.MaxDragKeyButtonGap);
+        groupGap = Math.Clamp(groupGap, Settings.MinDragKeyGroupGap, Settings.MaxDragKeyGroupGap);
+        if (buttonGap == Settings.DefaultDragKeyButtonGap && groupGap == Settings.DefaultDragKeyGroupGap)
+            return FromSetting(small);
+
+        if (!small)
+        {
+            double effective = buttonGap;
+            double deltaGap = effective - Settings.DefaultDragKeyButtonGap;
+            double deltaGroup = groupGap - Settings.DefaultDragKeyGroupGap;
+            double sideV = Math.Max(0, 1 + deltaGap / 2.0);
+            return Normal with
+            {
+                HorizontalWidth = Math.Max(260, Normal.HorizontalWidth + 9 * deltaGap + deltaGroup),
+                SideWidth = Math.Max(64, Normal.SideWidth + 2 * deltaGap),
+                HorizontalButtonMargin = new Thickness(effective / 2.0, 2, effective / 2.0, 2),
+                SideButtonMargin = new Thickness(effective / 2.0, sideV, effective / 2.0, sideV)
+            };
+        }
+
+        double compactGap = Math.Max(0, buttonGap - 2);
+        double compactDeltaGap = compactGap - 2;
+        double compactDeltaGroup = groupGap - Settings.DefaultDragKeyGroupGap;
+        double sideTop = Math.Max(0, compactDeltaGap / 2.0);
+        double sideBottom = Math.Max(0, 1 + compactDeltaGap / 2.0);
+        return Small with
+        {
+            HorizontalWidth = Math.Max(220, Small.HorizontalWidth + 9 * compactDeltaGap + compactDeltaGroup),
+            SideWidth = Math.Max(56, Small.SideWidth + 2 * compactDeltaGap),
+            HorizontalButtonMargin = new Thickness(compactGap / 2.0, 1, compactGap / 2.0, 1),
+            SideButtonMargin = new Thickness(compactGap / 2.0, sideTop, compactGap / 2.0, sideBottom)
+        };
+    }
+
     public static double SignInScale(bool small) => small ? 0.80 : 1;
 
     public double FloatingHeight => TitleHeight + TopHeight;

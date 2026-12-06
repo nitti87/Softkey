@@ -44,10 +44,13 @@ sealed class DragKeyWindow : Window
     bool compactSignIn;
     double dockScale = 1;
     readonly Border title;
-    readonly UniformGrid buttons;
+    readonly DragKeyButtonGrid buttons;
     readonly UniformGrid grip;
     readonly Grid body;
     DragKeySize size = DragKeySize.Normal;
+    bool isSmall;
+    int buttonGap = Settings.DefaultDragKeyButtonGap;
+    int groupGap = Settings.DefaultDragKeyGroupGap;
     bool isDocked;
     bool dockedVertically;
     bool keyboardMovesToTop = true;
@@ -102,7 +105,11 @@ sealed class DragKeyWindow : Window
             Background = SoftKeyKeyDesign.TraySurface, Padding = new Thickness(6, 2, 6, 2),
             Cursor = Cursors.SizeAll, Child = titleContent
         };
-        buttons = new UniformGrid { Columns = autoClickOnly ? 1 : 0, Rows = 1, Margin = size.PanelMargin };
+        buttons = new DragKeyButtonGrid
+        {
+            Columns = autoClickOnly ? 1 : 0, Rows = 1, Margin = size.PanelMargin,
+            WindowControlsStart = autoClickOnly ? null : keyboardToggle
+        };
         buttons.Children.Add(autoClick);
         if (!autoClickOnly)
         {
@@ -418,11 +425,32 @@ sealed class DragKeyWindow : Window
             UpdateSurfaceScale();
             return;
         }
-        var newSize = DragKeySize.FromSetting(small);
-        if (size == newSize) return;
+        isSmall = small;
+        ApplySizeLayout(smallChanged: true);
+    }
+
+    public void SetSpacing(int newButtonGap, int newGroupGap)
+    {
+        if (autoClickOnly) return;
+        newButtonGap = Math.Clamp(newButtonGap, Settings.MinDragKeyButtonGap, Settings.MaxDragKeyButtonGap);
+        newGroupGap = Math.Clamp(newGroupGap, Settings.MinDragKeyGroupGap, Settings.MaxDragKeyGroupGap);
+        if (buttonGap == newButtonGap && groupGap == newGroupGap) return;
+        buttonGap = newButtonGap;
+        groupGap = newGroupGap;
+        buttons.GroupGap = groupGap;
+        ApplySizeLayout(smallChanged: false);
+    }
+
+    void ApplySizeLayout(bool smallChanged)
+    {
+        var newSize = DragKeySize.FromSetting(isSmall, buttonGap, groupGap);
+        if (size == newSize && !smallChanged) return;
         size = newSize;
-        foreach (DragKeyButton button in buttons.Children)
-            DragKeyButton.SetIconSize((Viewbox)button.Content, small);
+        if (smallChanged)
+        {
+            foreach (DragKeyButton button in buttons.Children)
+                DragKeyButton.SetIconSize((Viewbox)button.Content, isSmall);
+        }
         Width = size.HorizontalWidth;
         Height = size.FloatingHeight;
         SetDockLayout(isDocked, dockedVertically);
