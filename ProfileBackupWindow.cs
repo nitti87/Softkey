@@ -342,7 +342,8 @@ sealed class ProfileBackupWindow : Window
         var footer = new DockPanel { Children = { rightButtons, status } };
 
         var panel = SoftKeyPopupDesign.Sections(504, bodyStack, footer);
-        Content = SoftKeyPopupDesign.Frame(Title, panel, () => { if (!busy) Close(); }, () => { if (!busy) DragMove(); });
+        Content = SoftKeyPopupDesign.Frame(Title, panel, () => { if (!busy) Close(); }, () => { if (!busy) DragMove(); },
+            SoftKeyPopupDesign.TitleIcon(KeyboardWindow.BackupMenuIcon));
         SoftKeyPopupDesign.ConfigureWindow(this, available =>
         {
             panel.Width = Math.Min(504, Math.Max(300, available.Width - 20));

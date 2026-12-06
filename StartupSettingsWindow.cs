@@ -122,7 +122,8 @@ class StartupSettingsWindow : Window
         var content = new StackPanel { Children = { tabs, scroll } };
         var actions = SoftKeyButtonDesign.Row(cancel, apply, ok);
         var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, content, actions);
-        Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!busy) DragMove(); });
+        Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!busy) DragMove(); },
+            SoftKeyPopupDesign.TitleIcon(KeyboardWindow.StartupMenuIcon));
         SoftKeySettingsDesign.FitDialog(this, panel, scroll, 185, cancel, apply, ok);
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
         tabs.SelectionChanged += (_, e) =>

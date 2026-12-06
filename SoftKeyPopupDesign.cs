@@ -297,4 +297,16 @@ static class SoftKeyPopupDesign
             Child = new DockPanel { Children = { tile, text } }
         };
     }
+
+    public static Viewbox TitleIcon(Geometry geometry) => new()
+    {
+        Width = 16, Height = 16, Stretch = Stretch.Uniform, IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        Child = new System.Windows.Shapes.Path
+        {
+            Data = geometry, Stroke = Accent, StrokeThickness = 1.55,
+            Width = 16, Height = 16, Stretch = Stretch.Uniform,
+            StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+        }
+    };
 }

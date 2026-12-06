@@ -273,7 +273,8 @@ class WordListWindow : Window
         actions.Children.Add(close);
         WordsPage = SoftKeyPopupDesign.Sections(480, body, actions);
         DialogBody.Children.Add(WordsPage);
-        var frame = SoftKeyPopupDesign.Frame(Title, DialogBody, Close, DragMove);
+        var frame = SoftKeyPopupDesign.Frame(Title, DialogBody, Close, DragMove,
+            SoftKeyPopupDesign.TitleIcon(KeyboardWindow.WordListMenuIcon));
         Content = frame;
         SoftKeyPopupDesign.ConfigureWindow(this, available =>
         {

@@ -47,6 +47,7 @@ sealed class SoftKeyDriftStatusWindow : Window
     readonly DispatcherTimer refreshTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
     readonly DispatcherTimer copyResetTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
     SoftKeyDriftStatus.Snapshot snapshot;
+    TextBlock heroSubtitle;
     bool details, closed, refreshing;
 
     public SoftKeyDriftStatusWindow(
@@ -121,9 +122,21 @@ sealed class SoftKeyDriftStatusWindow : Window
     internal void ApplySnapshot(SoftKeyDriftStatus.Snapshot updated)
     {
         if (closed || updated == null) return;
+        if (SameStatusContent(snapshot, updated))
+        {
+            snapshot = updated;
+            if (!details && heroSubtitle != null)
+                heroSubtitle.Text = $"Senast kontrollerad {SoftKeyDriftStatus.CheckedTimeLabel(updated.CheckedAtUtc)}  ·  Automatisk kontroll";
+            return;
+        }
         snapshot = updated;
         RenderStatus();
     }
+
+    static bool SameStatusContent(SoftKeyDriftStatus.Snapshot a, SoftKeyDriftStatus.Snapshot b) =>
+        a != null && b != null && a.InstalledBuild == b.InstalledBuild
+        && Equals(a.Update, b.Update) && Equals(a.Unlock, b.Unlock)
+        && Equals(a.SignIn, b.SignIn) && Equals(a.AutoclickAndPrivilege, b.AutoclickAndPrivilege);
 
     async Task RefreshSilentlyAsync()
     {
@@ -224,6 +237,12 @@ sealed class SoftKeyDriftStatusWindow : Window
         tile.Margin = new Thickness(0, 0, 13, 0);
         DockPanel.SetDock(tile, Dock.Left);
 
+        heroSubtitle = new TextBlock
+        {
+            Text = $"Senast kontrollerad {SoftKeyDriftStatus.CheckedTimeLabel(snapshot.CheckedAtUtc)}  ·  Automatisk kontroll",
+            FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText,
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0), IsHitTestVisible = false
+        };
         var text = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
@@ -232,12 +251,7 @@ sealed class SoftKeyDriftStatusWindow : Window
                 Label(allGood ? "Allt fungerar som det ska"
                     : warnings == 1 ? "1 punkt behöver kontrolleras"
                     : $"{warnings} punkter behöver kontrolleras", 15, true),
-                new TextBlock
-                {
-                    Text = $"Senast kontrollerad {SoftKeyDriftStatus.CheckedTimeLabel(snapshot.CheckedAtUtc)}  ·  Automatisk kontroll",
-                    FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText,
-                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0), IsHitTestVisible = false
-                }
+                heroSubtitle
             }
         };
 
@@ -272,6 +286,7 @@ sealed class SoftKeyDriftStatusWindow : Window
 
     void RenderDetails()
     {
+        heroSubtitle = null;
         var update = snapshot.Update;
         var nav = new DockPanel { Margin = new Thickness(0, 0, 0, 12), LastChildFill = false };
         var backContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };

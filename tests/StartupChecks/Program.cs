@@ -5805,7 +5805,8 @@ static class StartupChecks
             }
             Check(observedColumns.Distinct().Count() == 3 && observedSizes[4] < observedSizes[0],
                 "rest targets alternate columns and include smaller precision targets");
-            Check(next.IsEnabled, "five separate rests are counted with a fresh dwell on every attempt");
+            Check(next.IsEnabled && Field<TextBlock>(dialog, "feedback").Text.Contains("Välj Nästa", StringComparison.Ordinal),
+                "five separate rests are counted and show a clear completion prompt");
         }
 
         void Pass(bool capturePassPreview)
@@ -5827,7 +5828,8 @@ static class StartupChecks
                 Call(dialog, "ObservePass", At(lane, endX), now + 220, true);
                 now += 300;
             }
-            Check(next.IsEnabled, "five completed alternating-direction passes unlock the results");
+            Check(next.IsEnabled && Field<TextBlock>(dialog, "feedback").Text.Contains("Välj Nästa", StringComparison.Ordinal),
+                "five completed alternating-direction passes unlock the results and confirm completion");
         }
 
         static Native.POINT At(FrameworkElement element, double part)
@@ -5871,6 +5873,21 @@ static class StartupChecks
         var liveSnapshot = SoftKeyDriftStatus.Read(defaultSettings);
         Check(liveSnapshot.AutoclickAndPrivilege != null && liveSnapshot.CheckedAtUtc.HasValue,
             "live driftstatus read includes privilege info and check timestamp");
+
+        string cacheProbe = Path.Combine(Path.GetTempPath(), "SoftKey-cache-probe-" + Guid.NewGuid().ToString("N") + ".dll");
+        try
+        {
+            File.WriteAllBytes(cacheProbe, [1, 2, 3, 4]);
+            byte[] firstHash = SoftKeyDriftStatus.CachedFileHash(cacheProbe);
+            byte[] cachedHash = SoftKeyDriftStatus.CachedFileHash(cacheProbe);
+            File.WriteAllBytes(cacheProbe, [1, 2, 3, 4, 5]);
+            byte[] updatedHash = SoftKeyDriftStatus.CachedFileHash(cacheProbe);
+            Check(firstHash.SequenceEqual(cachedHash) && !firstHash.SequenceEqual(updatedHash),
+                "driftstatus caches unchanged file hashes and invalidates when content changes");
+            Check(!SoftKeyDriftStatus.VerifyBinarySignature(cacheProbe),
+                "driftstatus rejects unsigned binary copies cleanly without throwing");
+        }
+        finally { if (File.Exists(cacheProbe)) File.Delete(cacheProbe); }
 
         var succeeded = new UpdateActivity(142, DateTimeOffset.UtcNow, UpdateStage.Installation, UpdateOutcome.Succeeded);
         var healthySnapshot = new SoftKeyDriftStatus.Snapshot(142, succeeded,
@@ -5919,6 +5936,17 @@ static class StartupChecks
             Pump(20);
             Check(copiedText == SoftKeyDriftStatus.FormatReport(healthySnapshot) && Equals(copyBtn.Content, "✓ Kopierad"),
                 "copy button copies the driftstatus summary and confirms visually");
+
+            var updateBtnBefore = Descendants<Button>(dialog.Content as DependencyObject)
+                .Single(button => AutomationProperties.GetName(button).StartsWith("Uppdatering,", StringComparison.Ordinal));
+            var earlierCheck = healthySnapshot.CheckedAtUtc.Value.AddMinutes(-2);
+            dialog.ApplySnapshot(healthySnapshot with { CheckedAtUtc = earlierCheck });
+            Pump(10);
+            var updateBtnAfter = Descendants<Button>(dialog.Content as DependencyObject)
+                .Single(button => AutomationProperties.GetName(button).StartsWith("Uppdatering,", StringComparison.Ordinal));
+            Check(ReferenceEquals(updateBtnBefore, updateBtnAfter)
+                && Field<TextBlock>(dialog, "heroSubtitle").Text.Contains(SoftKeyDriftStatus.CheckedTimeLabel(earlierCheck), StringComparison.Ordinal),
+                "unchanged driftstatus refreshes update timestamp in-place without rebuilding cards under HeadMouse");
 
             dialog.ApplySnapshot(warningSnapshot);
             Pump(20);

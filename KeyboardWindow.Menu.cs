@@ -23,29 +23,29 @@ partial class KeyboardWindow
     internal static readonly DependencyProperty MenuDestructiveProperty = DependencyProperty.RegisterAttached(
         "MenuDestructive", typeof(bool), typeof(KeyboardWindow), new PropertyMetadata(false));
 
-    static readonly Geometry UpdateMenuIcon = FrozenGeometry(
+    internal static readonly Geometry UpdateMenuIcon = FrozenGeometry(
         "M 13.2,5.6 A 5.8,5.8 0 0 0 3.0,6.8 M 3.0,3.2 V 6.8 H 6.6 " +
         "M 2.8,10.4 A 5.8,5.8 0 0 0 13.0,9.2 M 13.0,12.8 V 9.2 H 9.4");
-    static readonly Geometry StartupMenuIcon = FrozenGeometry(
+    internal static readonly Geometry StartupMenuIcon = FrozenGeometry(
         "M 2,3.5 Q 2,2 3.5,2 H 12.5 Q 14,2 14,3.5 V 12.5 Q 14,14 12.5,14 H 3.5 Q 2,14 2,12.5 Z " +
         "M 2,5.5 H 14 M 6.8,7.6 L 10.6,9.8 L 6.8,12.0 Z");
-    static readonly Geometry BackupMenuIcon = FrozenGeometry(
+    internal static readonly Geometry BackupMenuIcon = FrozenGeometry(
         "M 8,1.6 L 13.6,3.8 V 8.0 C 13.6,11.4 11.2,13.6 8,14.8 C 4.8,13.6 2.4,11.4 2.4,8.0 V 3.8 Z " +
         "M 5.8,8.2 L 7.4,9.8 L 10.4,6.6");
     static readonly Geometry ExitMenuIcon = FrozenGeometry(
         "M 5.1,4.1 A 5.6,5.6 0 1 0 10.9,4.1 M 8,2 V 7.5");
-    static readonly Geometry KeyboardSettingsMenuIcon = FrozenGeometry(
+    internal static readonly Geometry KeyboardSettingsMenuIcon = FrozenGeometry(
         "M 1.8,4.2 Q 1.8,3 3,3 H 13 Q 14.2,3 14.2,4.2 V 11.8 Q 14.2,13 13,13 H 3 Q 1.8,13 1.8,11.8 Z " +
         "M 4.2,6.0 H 5.4 M 7.4,6.0 H 8.6 M 10.6,6.0 H 11.8 " +
         "M 4.2,8.4 H 5.4 M 7.4,8.4 H 8.6 M 10.6,8.4 H 11.8 M 5.2,10.7 H 10.8");
-    static readonly Geometry WordListMenuIcon = FrozenGeometry(
+    internal static readonly Geometry WordListMenuIcon = FrozenGeometry(
         "M 2.8,4.2 H 3.2 M 2.8,8.0 H 3.2 M 2.8,11.8 H 3.2 " +
         "M 5.8,4.2 H 13.5 M 5.8,8.0 H 12.0 M 5.8,11.8 H 13.5");
     static readonly Geometry PinMenuIcon = FrozenGeometry(
         "M 9.4,2.4 L 13.6,6.6 M 12.6,5.6 L 9.8,8.8 L 10.8,11.2 L 4.8,5.2 L 7.2,6.2 L 10.4,3.4 M 7.8,8.2 L 2.4,13.6");
     static readonly Geometry AutoclickMenuIcon = FrozenGeometry(
         "M 9.2,4.8 A 4.0,4.0 0 1 0 4.8,9.2 M 6.6,6.6 L 14.0,9.8 L 10.7,11.0 L 9.5,14.2 Z");
-    static readonly Geometry DragKeyMenuIcon = FrozenGeometry(
+    internal static readonly Geometry DragKeyMenuIcon = FrozenGeometry(
         "M 3.5,3.8 H 12.5 Q 14.5,3.8 14.5,5.8 V 10.2 Q 14.5,12.2 12.5,12.2 H 3.5 Q 1.5,12.2 1.5,10.2 V 5.8 Q 1.5,3.8 3.5,3.8 Z " +
         "M 5.8,3.8 V 12.2 M 10.2,3.8 V 12.2 M 3.65,8.0 H 3.75");
     static readonly Geometry SaveWordMenuIcon = FrozenGeometry(

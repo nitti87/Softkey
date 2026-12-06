@@ -865,7 +865,7 @@ sealed class HeadMouseCalibrationWindow : Window
                     SetFeedback("", null);
                     PositionRestTarget();
                 }
-                else { SetTargetVisual(clicked: true); ShowProgress(1); }
+                else { SetTargetVisual(clicked: true); ShowProgress(1); SetFeedback("Alla 5 försök klara · Välj Nästa", success: true); }
             }
             return;
         }
@@ -890,7 +890,8 @@ sealed class HeadMouseCalibrationWindow : Window
                 scores = scores with { Intentional = scores.Intentional + 1 };
                 int col = RestSchedule[Math.Min(completed, Attempts - 1)].Column;
                 visitedColumns[col] = true;
-                FinishAttempt("Klick registrerat · För pekaren utanför cirkeln", success: true);
+                bool lastAttempt = completed + 1 == Attempts;
+                FinishAttempt(lastAttempt ? "Alla 5 försök klara · Välj Nästa" : "Klick registrerat · För pekaren utanför cirkeln", success: true);
                 waitToLeave = true;
                 SetTargetVisual(clicked: true);
                 ShowProgress(1);
@@ -909,7 +910,8 @@ sealed class HeadMouseCalibrationWindow : Window
             restAnchorX = restAnchorY = null;
             int col = RestSchedule[Math.Min(completed, Attempts - 1)].Column;
             visitedColumns[col] = true;
-            FinishAttempt("Klicket uteblev", success: false);
+            bool lastAttempt = completed + 1 == Attempts;
+            FinishAttempt(lastAttempt ? "Klicket uteblev · Välj Nästa för att fortsätta" : "Klicket uteblev", success: false);
             waitToLeave = inside;
             if (!inside && completed < Attempts) PositionRestTarget();
         }
@@ -957,7 +959,10 @@ sealed class HeadMouseCalibrationWindow : Window
         {
             if (crossingClicked) scores = scores with { Accidental = scores.Accidental + 1 };
             TriggerPassFeedbackFlash(crossingClicked, accidentalClickX);
-            FinishAttempt(crossingClicked ? "Oavsiktligt klick registrerat" : "Passage utan klick", success: !crossingClicked);
+            bool lastAttempt = completed + 1 == Attempts;
+            FinishAttempt(lastAttempt
+                ? (crossingClicked ? "Oavsiktligt klick · Välj Nästa för att se resultat" : "Alla 5 passager klara · Välj Nästa")
+                : (crossingClicked ? "Oavsiktligt klick registrerat" : "Passage utan klick"), success: !crossingClicked);
             crossing = false;
             accidentalClickX = null;
             if (completed < Attempts) ConfigurePassDirection();

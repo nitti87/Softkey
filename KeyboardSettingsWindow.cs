@@ -209,7 +209,8 @@ sealed class KeyboardSettingsWindow : Window
         {
             if (e.Source == tabs) FitActiveTab(animate: true);
         };
-        Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!IsSaving) DragMove(); });
+        Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!IsSaving) DragMove(); },
+            SoftKeyPopupDesign.TitleIcon(KeyboardWindow.KeyboardSettingsMenuIcon));
         SoftKeyPopupDesign.ConfigureWindow(this, available =>
         {
             availableWidth = Math.Max(280, available.Width - 20);

@@ -109,7 +109,8 @@ sealed class DragKeySettingsWindow : Window
 
         var scroll = new ScrollViewer { Content = options, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, scroll, SoftKeyButtonDesign.Row(cancel, apply, ok));
-        Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!saving) DragMove(); });
+        Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!saving) DragMove(); },
+            SoftKeyPopupDesign.TitleIcon(KeyboardWindow.DragKeyMenuIcon));
         SoftKeySettingsDesign.FitDialog(this, panel, scroll, 132, cancel, apply, ok);
     }
 

@@ -219,7 +219,8 @@ sealed class SoftKeyUpdateWindow : Window
             sections.Width = Math.Clamp(area.Width - 24, 300, SoftKeySettingsDesign.Width);
             notesScroll.MaxHeight = Math.Clamp(area.Height - 310, 84, 220);
         });
-        Content = SoftKeyPopupDesign.Frame(Title, sections, Close, () => { if (!installing) DragMove(); });
+        Content = SoftKeyPopupDesign.Frame(Title, sections, Close, () => { if (!installing) DragMove(); },
+            SoftKeyPopupDesign.TitleIcon(KeyboardWindow.UpdateMenuIcon));
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
         Closing += (_, e) => { if (installing) e.Cancel = true; };
         Closed += (_, _) => { windowLifetime.Cancel(); windowLifetime.Dispose(); };

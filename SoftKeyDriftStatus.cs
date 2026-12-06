@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
@@ -23,6 +24,8 @@ static class SoftKeyDriftStatus
     const string ClientFile = "update-client-status.json";
     const string InstallerFile = "update-install-status.json";
     const string UnlockFile = "desktop-unlock-status.json";
+    static readonly ConcurrentDictionary<string, (long Length, DateTime LastWriteUtc, byte[] Hash)> FileHashCache = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, (long Length, DateTime LastWriteUtc, bool Valid)> SignatureCache = new(StringComparer.OrdinalIgnoreCase);
     static readonly JsonFileStorage UserStorage = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoftKey"));
 
@@ -312,15 +315,60 @@ static class SoftKeyDriftStatus
             string main = Path.Combine(installation.Root, file);
             string copy = Path.Combine(installation.LogonDirectory, file);
             if (!File.Exists(copy)) return new("Filer saknas", "Den registrerade inloggningskopian är ofullständig.", Warning: true);
+            if (SoftKeyUpdates.CanInstall
+                && (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                && !VerifyBinarySignature(copy))
+                return new("Ogiltig signatur", "Inloggningskopians signatur kunde inte verifieras.", Warning: true);
             if (!separate) continue;
             if (!File.Exists(main)) return new("Ej verifierad", "Motsvarande filer saknas i skrivbordsinstallationen.");
-            using var first = File.OpenRead(main);
-            using var second = File.OpenRead(copy);
-            if (first.Length != second.Length || !SHA256.HashData(first).AsSpan().SequenceEqual(SHA256.HashData(second)))
+            if (!CachedFileHash(main).AsSpan().SequenceEqual(CachedFileHash(copy)))
                 return new("Ur synk", "Programfilerna skiljer sig från skrivbordsinstallationen.", Warning: true);
         }
         return separate ? new("I synk", "Samma programfiler som SoftKey.", Good: true)
             : new("I synk", "Använder samma installation som SoftKey.", Good: true);
+    }
+
+    internal static byte[] CachedFileHash(string path)
+    {
+        var info = new FileInfo(path);
+        long length = info.Length;
+        var mtime = info.LastWriteTimeUtc;
+        if (FileHashCache.TryGetValue(path, out var cached) && cached.Length == length && cached.LastWriteUtc == mtime)
+            return cached.Hash;
+        using var stream = File.OpenRead(path);
+        var hash = SHA256.HashData(stream);
+        FileHashCache[path] = (length, mtime, hash);
+        return hash;
+    }
+
+    internal static bool VerifyBinarySignature(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return false;
+            long length = info.Length;
+            var mtime = info.LastWriteTimeUtc;
+            if (SignatureCache.TryGetValue(path, out var cached) && cached.Length == length && cached.LastWriteUtc == mtime)
+                return cached.Valid;
+            bool valid;
+            try
+            {
+                StartupTrust.Verify(path);
+                valid = true;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or CryptographicException
+                or IOException or UnauthorizedAccessException or SecurityException or Win32Exception)
+            {
+                valid = false;
+            }
+            SignatureCache[path] = (length, mtime, valid);
+            return valid;
+        }
+        catch (Exception ex) when (IsReadError(ex) || ex is Win32Exception)
+        {
+            return false;
+        }
     }
 
     internal static void RecordLock()
