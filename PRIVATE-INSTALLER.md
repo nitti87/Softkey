@@ -1,5 +1,12 @@
 # Slutlig privat installation
 
+## Aktuellt läge (december 2026)
+
+- **Portabelt installationspaket och datorbyte:** `New-SoftKeyPrivateInstaller.ps1` bygger nu ett fristående privat ZIP-paket med signerade programfiler, offentligt certifikat och valfri offline-runtime.
+- **Automatiska uppdateringar:** Klara via signerade GitHub Releases (`SoftKey-DeliverUpdates`) med SHA-256-verifiering, vänteläge efter väckning och automatisk `BootTrigger`-återställning i [SoftKeyUpdateRecovery.cs](SoftKeyUpdateRecovery.cs).
+- **Driftstatus och säkerhetskopia:** **Driftstatus** övervakar uppdatering, upplåsning, inloggningskopia, autoklick/UIAccess samt **Reservstart med mus (Kantstart)** automatiskt i bakgrunden. **Säkerhetskopia** stöder selektiv flytt av alla 5 delar inklusive krypterade lösenord/kontakter och återförsök per inloggningsinställning.
+- **Krasch- och reservskydd:** [DesktopCrashRecovery.cs](DesktopCrashRecovery.cs) väntar över korta skrivbordsövergångar, [DesktopRecoveryWindow.cs](DesktopRecoveryWindow.cs) visar viloförlopp mot omstart och [EdgeLaunch.cs](EdgeLaunch.cs) har eget fel-/resiliensskydd med automatisk återuppväckning.
+
 ## Installationspaket och datorbyte
 
 Bygg paketet med **New-SoftKeyPrivateInstaller.ps1** och ange en verifierad, signerad versionsfil från den ordinarie GitHub-leveransen genom **PackagePath**. Byggaren kopierar bara det offentliga certifikatet. Den färdiga ZIP-filen läggs under **obj\PrivateInstaller**. Testpaketet bevarar Windows skyddsläge. Valet **Final** genererar den tidigare godkända privata installationsstarten med **DisableSmartAppControl**.

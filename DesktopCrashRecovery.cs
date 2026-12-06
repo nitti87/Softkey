@@ -28,6 +28,21 @@ static class DesktopCrashRecovery
     internal static bool TryReadAttempt(string value, out int attempt) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out attempt) && attempt is >= 1 and <= MaxRestarts;
 
+    internal static bool WaitForInteractiveDesktop(Func<bool> isReady, int maxWaitMs = 5_000, int stepMs = 250, Action<int> sleep = null)
+    {
+        if (isReady()) return true;
+        int elapsed = 0;
+        var pause = sleep ?? Thread.Sleep;
+        while (elapsed < maxWaitMs)
+        {
+            int delay = Math.Min(stepMs, maxWaitMs - elapsed);
+            pause(delay);
+            elapsed += delay;
+            if (isReady()) return true;
+        }
+        return false;
+    }
+
     internal static int? NextAttempt(uint exitCode, int attempted, long runMs)
     {
         if (exitCode == 0) return null;
@@ -103,7 +118,7 @@ static class DesktopCrashRecovery
             LogonDiagnostics.Record("desktop-recovery-retry-limit");
             return 0;
         }
-        if (LockSession.IsLocked != false || !DesktopContext.IsCurrentInputDesktop) return 0;
+        if (!WaitForInteractiveDesktop(() => LockSession.IsLocked == false && DesktopContext.IsCurrentInputDesktop)) return 0;
         // Let Windows release the previous input engine and keep immediate crashes from looping.
         Thread.Sleep(750);
         bool restarted = StartupLauncher.RestartCrashedDesktop(installation, sid, next);

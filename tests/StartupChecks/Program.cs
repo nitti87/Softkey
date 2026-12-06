@@ -681,6 +681,11 @@ static class StartupChecks
         Check(DesktopCrashRecovery.TryReadAttempt("2", out int attempt) && attempt == 2
             && !DesktopCrashRecovery.TryReadAttempt("3", out _) && !DesktopCrashRecovery.TryReadAttempt("-1", out _),
             "launch arguments cannot extend the allowed number of recovery attempts");
+        int transitionTicks = 0;
+        Check(DesktopCrashRecovery.WaitForInteractiveDesktop(() => ++transitionTicks >= 3, maxWaitMs: 1_000, stepMs: 250, sleep: _ => { })
+            && transitionTicks == 3
+            && !DesktopCrashRecovery.WaitForInteractiveDesktop(() => false, maxWaitMs: 500, stepMs: 250, sleep: _ => { }),
+            "crash recovery waits briefly across transient desktop transitions and stops when the desktop stays locked");
 
         var startupHang = new DesktopHangMonitor();
         startupHang.Observe(0, false, false);
@@ -737,8 +742,8 @@ static class StartupChecks
         var dialog = NewDialog();
         var answer = Show(dialog, button =>
         {
-            Check(restartRequests == 0 && button.ActualHeight >= 42,
-                "the reserve dialog provides a large restart target and waits for confirmation");
+            Check(restartRequests == 0 && button.ActualHeight >= 42 && Field<ProgressBar>(dialog, "dwellBar").Value == 0,
+                "the reserve dialog provides a large restart target, dwell progress bar and waits for confirmation");
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(restartRequests == 1 && dialog.IsVisible, "a rejected restart leaves the reserve dialog available");
             canRestart = true;
@@ -4285,7 +4290,12 @@ static class StartupChecks
                     () => System.Windows.Automation.AutomationElement.FromPoint(new Point(x, y)),
                     targetWindow, targetWindow, (uint)targetProcess.Id, includePassword))
                     .WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
-                var field = FieldAt(edge[2], edge[3]);
+                DesktopWordField field = null;
+                for (int probe = 0; probe < 10 && field == null; probe++)
+                {
+                    if (probe > 0) Thread.Sleep(50);
+                    field = FieldAt(edge[2], edge[3]);
+                }
                 Check(field != null, "the ordinary external field is available for word feedback");
                 keyboard.GetType().GetField("readDesktopWordField", Fields).SetValue(keyboard, (Func<DesktopWordField>)(() => field));
                 Type("provord");
@@ -5930,23 +5940,33 @@ static class StartupChecks
         }
         finally { if (File.Exists(cacheProbe)) File.Delete(cacheProbe); }
 
+        var edgeActive = SoftKeyDriftStatus.EdgeLaunchItem(true, true, new EdgeLaunchSettings(EdgeLaunchPosition.TopRight, 6));
+        var edgeOff = SoftKeyDriftStatus.EdgeLaunchItem(false, false, EdgeLaunchSettings.Default);
+        var edgeDead = SoftKeyDriftStatus.EdgeLaunchItem(true, false, EdgeLaunchSettings.Default);
+        Check(edgeActive.State == "Aktiv" && edgeActive.Good && !edgeActive.Warning
+            && edgeActive.Detail.Contains("övre högra hörnet (6 %)", StringComparison.Ordinal)
+            && edgeOff.State == "Av" && !edgeOff.Warning
+            && edgeDead.State == "Vilande" && edgeDead.Warning,
+            "driftstatus summarizes corner-launcher readiness and warns when the enabled helper is down");
+
         var succeeded = new UpdateActivity(142, DateTimeOffset.UtcNow, UpdateStage.Installation, UpdateOutcome.Succeeded);
         var healthySnapshot = new SoftKeyDriftStatus.Snapshot(142, succeeded,
             new("Fungerar", "Senast bekräftad idag 09:12", Good: true),
             new("I synk", "Samma programfiler som SoftKey", Good: true),
-            autoclickOk, DateTimeOffset.UtcNow);
+            autoclickOk, DateTimeOffset.UtcNow, edgeActive);
         var warningSnapshot = new SoftKeyDriftStatus.Snapshot(77, restored,
             new("Fungerar", "Senast bekräftad 00:48", Good: true),
             new("Ur synk", "Programfilerna skiljer sig från skrivbordsinstallationen.", Warning: true),
-            autoclickOk, DateTimeOffset.UtcNow);
+            autoclickOk, DateTimeOffset.UtcNow, edgeDead);
         Check(!SoftKeyDriftStatus.HasWarning(healthySnapshot) && SoftKeyDriftStatus.WarningCount(healthySnapshot) == 0
-            && SoftKeyDriftStatus.HasWarning(warningSnapshot) && SoftKeyDriftStatus.WarningCount(warningSnapshot) == 2,
+            && SoftKeyDriftStatus.HasWarning(warningSnapshot) && SoftKeyDriftStatus.WarningCount(warningSnapshot) == 3,
             "driftstatus warning aggregation counts all failing areas");
         string reportText = SoftKeyDriftStatus.FormatReport(warningSnapshot);
         Check(reportText.Contains("SoftKey Driftstatus", StringComparison.Ordinal)
             && reportText.Contains("Bygge: 77", StringComparison.Ordinal)
             && reportText.Contains("Föregående version återställd.", StringComparison.Ordinal)
-            && reportText.Contains("Autoklick & behörighet:", StringComparison.Ordinal),
+            && reportText.Contains("Autoklick & behörighet:", StringComparison.Ordinal)
+            && reportText.Contains("Reservstart med mus:", StringComparison.Ordinal),
             "driftstatus formats a concise readable diagnostic report");
 
         string copiedText = null;
@@ -5992,7 +6012,8 @@ static class StartupChecks
             dialog.ApplySnapshot(warningSnapshot);
             Pump(20);
             var warningTexts = Descendants<TextBlock>(dialog.Content as DependencyObject).Select(t => t.Text).ToList();
-            Check(warningTexts.Contains("2 punkter behöver kontrolleras")
+            Check(warningTexts.Contains("3 punkter behöver kontrolleras")
+                && warningTexts.Contains("Reservstart med mus")
                 && Descendants<Button>(dialog.Content as DependencyObject).Any(b => Equals(b.Content, "Öppna Startup…")),
                 "in-place snapshot updates surface warnings and contextual Startup action");
             Render(dialog, Path.Combine(output, "driftstatus-overview.png"));

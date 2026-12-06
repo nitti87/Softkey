@@ -373,9 +373,14 @@ partial class KeyboardWindow
     {
         var settingsCopy = cfg.Clone();
         var reader = readDriftStatus ?? SoftKeyDriftStatus.Read;
+        bool ensureEdgeLaunch = useInstalledLayout && readDriftStatus == null;
         try
         {
-            var snapshot = await Task.Run(() => reader(settingsCopy));
+            var snapshot = await Task.Run(() =>
+            {
+                if (ensureEdgeLaunch) EdgeLaunch.EnsureRunning();
+                return reader(settingsCopy);
+            });
             if (updateCancellationDisposed || updateCancellation.IsCancellationRequested) return latestDriftSnapshot;
             latestDriftSnapshot = snapshot;
             lastDriftCheckTick = Environment.TickCount64;

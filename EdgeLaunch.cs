@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Security;
@@ -47,8 +48,27 @@ static class EdgeLaunch
     static EdgeLaunchSettings ReadSettings() =>
         SoftKeyStorage.Default.Load(SettingsFile, EdgeLaunchSettings.Default).Normalize();
 
+    internal readonly record struct EdgeLaunchHealth(bool Enabled, bool Running, EdgeLaunchSettings Settings);
+
     internal static EdgeLaunchConfiguration ReadConfiguration() =>
         new(IsEnabled(AppContext.BaseDirectory), ReadSettings());
+
+    internal static EdgeLaunchHealth CheckHealth()
+    {
+        var root = AppContext.BaseDirectory;
+        var settings = ReadSettings();
+        if (!IsEnabled(root)) return new(false, false, settings);
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            using var probe = new SingleInstance(MutexName(identity.User.Value), waitMilliseconds: 0);
+            return new(true, !probe.IsOwner, settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException or Win32Exception)
+        {
+            return new(true, false, settings);
+        }
+    }
 
     internal static bool ApplyConfiguration(EdgeLaunchConfiguration desired)
     {
@@ -383,6 +403,11 @@ static class EdgeLaunch
             progress.BeginAnimation(RangeBase.ValueProperty, null);
             progress.Value = 0;
         }
+        SoftKeyResilience.Attach(app, "edge-launch", () =>
+        {
+            gesture.Observe(false, Environment.TickCount64);
+            HideFlyout();
+        });
         timer.Tick += (_, _) =>
         {
             if (paused.WaitOne(0)) { app.Shutdown(); return; }
@@ -430,7 +455,7 @@ static class EdgeLaunch
                 HideFlyout();
                 if (File.Exists(installLock) || !IsEnabled(root)) { app.Shutdown(); return; }
                 try { StartupLauncher.LaunchFromCorner(installation, sid); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception)
                 { LogonDiagnostics.Record("corner-launch-failed"); }
                 return;
             }

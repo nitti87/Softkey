@@ -39,7 +39,8 @@ static class SoftKeyDriftStatus
         Item Unlock,
         Item SignIn,
         Item AutoclickAndPrivilege = null,
-        DateTimeOffset? CheckedAtUtc = null);
+        DateTimeOffset? CheckedAtUtc = null,
+        Item EdgeLaunch = null);
 
     internal sealed class UpdateAttempt : IProgress<SoftKeyUpdates.Progress>
     {
@@ -150,8 +151,38 @@ static class SoftKeyDriftStatus
         }
         catch (Exception ex) when (IsReadError(ex) || ex is COMException) { }
         var autoclick = AutoclickItem(settings, ReadProcessUIAccess(), SoftKeyUpdates.CanInstall);
-        return new(build, update, unlock, signIn, autoclick, DateTimeOffset.UtcNow);
+        Item edgeLaunch = null;
+        if (SoftKeyUpdates.CanInstall)
+        {
+            try
+            {
+                var health = global::EdgeLaunch.CheckHealth();
+                edgeLaunch = EdgeLaunchItem(health.Enabled, health.Running, health.Settings);
+            }
+            catch (Exception ex) when (IsReadError(ex) || ex is COMException) { }
+        }
+        return new(build, update, unlock, signIn, autoclick, DateTimeOffset.UtcNow, edgeLaunch);
     }
+
+    internal static Item EdgeLaunchItem(bool enabled, bool running, EdgeLaunchSettings settings = null)
+    {
+        if (!enabled) return new("Av", "Reservstart med mus är avstängd.");
+        var safe = (settings ?? EdgeLaunchSettings.Default).Normalize();
+        if (running) return new("Aktiv", $"Redo vid {PositionLabel(safe.Position)} ({safe.SizePercent} %) om SoftKey stängs.", Good: true);
+        return new("Vilande", "Reservstart är aktiverad men bakgrundsprocessen svarar inte.", Warning: true);
+    }
+
+    static string PositionLabel(EdgeLaunchPosition position) => position switch
+    {
+        EdgeLaunchPosition.TopLeft => "övre vänstra hörnet",
+        EdgeLaunchPosition.Top => "övre kanten",
+        EdgeLaunchPosition.TopRight => "övre högra hörnet",
+        EdgeLaunchPosition.Left => "vänstra kanten",
+        EdgeLaunchPosition.Right => "högra kanten",
+        EdgeLaunchPosition.BottomLeft => "nedre vänstra hörnet",
+        EdgeLaunchPosition.Bottom => "nedre kanten",
+        _ => "nedre högra hörnet"
+    };
 
     internal static Item AutoclickItem(Settings settings, bool? uiAccess, bool installedPath)
     {
@@ -219,6 +250,7 @@ static class SoftKeyDriftStatus
         if (snapshot.Unlock?.Warning == true) count++;
         if (snapshot.SignIn?.Warning == true) count++;
         if (snapshot.AutoclickAndPrivilege?.Warning == true) count++;
+        if (snapshot.EdgeLaunch?.Warning == true) count++;
         return count;
     }
 
@@ -248,6 +280,8 @@ static class SoftKeyDriftStatus
             sb.AppendLine($"Inloggningskopian: {snapshot.SignIn.State} – {snapshot.SignIn.Detail}");
         if (snapshot.AutoclickAndPrivilege != null)
             sb.AppendLine($"Autoklick & behörighet: {snapshot.AutoclickAndPrivilege.State} – {snapshot.AutoclickAndPrivilege.Detail}");
+        if (snapshot.EdgeLaunch != null)
+            sb.AppendLine($"Reservstart med mus: {snapshot.EdgeLaunch.State} – {snapshot.EdgeLaunch.Detail}");
         if (snapshot.Update != null)
         {
             sb.AppendLine();

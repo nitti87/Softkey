@@ -20,6 +20,7 @@ sealed class SoftKeyDriftStatusWindow : Window
     const string Unlock = "M 6,10 V 7 A 4,4 0 0 1 13,4 M 4,10 H 16 V 17 H 4 Z";
     const string SignInWindows = "M 3,4 H 13 V 12 H 3 Z M 8,8 H 17 V 16 H 8 Z";
     const string Crosshair = "M 10,2.5 V 5.5 M 10,14.5 V 17.5 M 2.5,10 H 5.5 M 14.5,10 H 17.5 M 14.5,10 A 4.5,4.5 0 1 1 5.5,10 A 4.5,4.5 0 1 1 14.5,10 M 10,8.6 A 1.4,1.4 0 1 1 9.99,8.6";
+    const string CornerRescue = "M 3,8 V 4 Q 3,3 4,3 H 8 M 12,3 H 16 Q 17,3 17,4 V 8 M 3,12 V 16 Q 3,17 4,17 H 8 M 12,17 H 16 Q 17,17 17,16 V 12 M 8,10 H 12 M 10,8 V 12";
     const string ShieldCheck = "M 10,2 L 16,4.5 V 9.5 C 16,13.5 13.4,16.4 10,17.8 C 6.6,16.4 4,13.5 4,9.5 V 4.5 Z M 7.2,10 L 9.1,11.9 L 13,8";
     const string ShieldInfo = "M 10,2 L 16,4.5 V 9.5 C 16,13.5 13.4,16.4 10,17.8 C 6.6,16.4 4,13.5 4,9.5 V 4.5 Z M 10,6.8 V 7 M 10,9.5 V 13.4";
     const string BackChevron = "M 11.5,5 L 6.5,10 L 11.5,15";
@@ -136,7 +137,8 @@ sealed class SoftKeyDriftStatusWindow : Window
     static bool SameStatusContent(SoftKeyDriftStatus.Snapshot a, SoftKeyDriftStatus.Snapshot b) =>
         a != null && b != null && a.InstalledBuild == b.InstalledBuild
         && Equals(a.Update, b.Update) && Equals(a.Unlock, b.Unlock)
-        && Equals(a.SignIn, b.SignIn) && Equals(a.AutoclickAndPrivilege, b.AutoclickAndPrivilege);
+        && Equals(a.SignIn, b.SignIn) && Equals(a.AutoclickAndPrivilege, b.AutoclickAndPrivilege)
+        && Equals(a.EdgeLaunch, b.EdgeLaunch);
 
     async Task RefreshSilentlyAsync()
     {
@@ -225,6 +227,10 @@ sealed class SoftKeyDriftStatusWindow : Window
             snapshot.SignIn?.Warning == true && openStartup != null ? ("Öppna Startup…", openStartup) : null);
         if (snapshot.AutoclickAndPrivilege != null)
             AddCard(Crosshair, "Autoklick & behörighet", snapshot.AutoclickAndPrivilege, preferSlateTile: true);
+        if (snapshot.EdgeLaunch != null)
+            AddCard(CornerRescue, "Reservstart med mus", snapshot.EdgeLaunch,
+                snapshot.EdgeLaunch.Warning && openStartup != null ? ("Öppna Startup…", openStartup) : null,
+                preferSlateTile: !snapshot.EdgeLaunch.Warning);
     }
 
     Border BuildHeroCard()
