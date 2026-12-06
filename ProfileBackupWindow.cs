@@ -38,6 +38,9 @@ sealed class ProfileBackupWindow : Window
     const string SmallCrossGlyph = "M 5.5,5.5 L 14.5,14.5 M 14.5,5.5 L 5.5,14.5";
     const string FileCheckGlyph = "M 5.5,2.5 H 12.2 L 15.8,6.1 V 16 Q 15.8,17.5 14.3,17.5 H 5.5 Q 4,17.5 4,16 V 4 Q 4,2.5 5.5,2.5 Z M 12,2.7 V 6.3 H 15.6 M 7.2,11.6 L 9.2,13.6 L 13,9.6";
     const string FolderGlyph = "M 3,6.5 Q 3,5 4.5,5 H 8.2 L 9.8,6.8 H 15.5 Q 17,6.8 17,8.3 V 14.5 Q 17,16 15.5,16 H 4.5 Q 3,16 3,14.5 Z";
+    const string ShieldLockGlyph = "M 10,2.2 L 3.8,4.9 V 9.7 C 3.8,13.8 6.4,17.4 10,18.6 C 13.6,17.4 16.2,13.8 16.2,9.7 V 4.9 Z M 7.7,9.5 H 12.3 Q 13,9.5 13,10.2 V 12.8 Q 13,13.5 12.3,13.5 H 7.7 Q 7,13.5 7,12.8 V 10.2 Q 7,9.5 7.7,9.5 Z M 8.6,9.5 V 8.3 A 1.4,1.4 0 0 1 11.4,8.3 V 9.5";
+    const string ShieldCheckGlyph = "M 10,2.2 L 3.8,4.9 V 9.7 C 3.8,13.8 6.4,17.4 10,18.6 C 13.6,17.4 16.2,13.8 16.2,9.7 V 4.9 Z M 7.3,10.3 L 9.2,12.2 L 13,8.2";
+    const string DragKeySizeGlyph = "M 3,4.2 H 17 Q 18,4.2 18,5.2 V 14.8 Q 18,15.8 17,15.8 H 3 Q 2,15.8 2,14.8 V 5.2 Q 2,4.2 3,4.2 Z M 8.5,11.5 L 13,7 M 10.5,7 H 13 V 9.5 M 6.8,13 H 10";
 
     static readonly (ProfileBackupParts Part, string Title, string Glyph)[] CategoryDefinitions =
     [
@@ -60,6 +63,10 @@ sealed class ProfileBackupWindow : Window
     static readonly Brush IdleChipBg = FrozenBrush(0xEC, 0xEA, 0xE4);
     static readonly Brush IdleChipBorder = FrozenBrush(0xCF, 0xCB, 0xC2);
     static readonly Brush IdleChipText = FrozenBrush(0x5C, 0x58, 0x50);
+    static readonly Brush SignInPendingBorder = FrozenBrush(0xD9, 0xB6, 0xAC);
+    static readonly Brush SignInRowBg = FrozenBrush(0xF6, 0xF4, 0xEF);
+    static readonly Brush SignInRowBorder = FrozenBrush(0xE8, 0xE4, 0xDC);
+    static readonly Brush SignInDividerBrush = FrozenBrush(0xEB, 0xE7, 0xDF);
     static readonly ControlTemplate SquareCardCheckTemplate = CreateSquareCardCheckTemplate(frameless: false);
     static readonly ControlTemplate ExpandedCardHeaderTemplate = CreateSquareCardCheckTemplate(frameless: true);
     static readonly ControlTemplate InlineToggleTemplate = CreateInlineToggleTemplate();
@@ -210,14 +217,20 @@ sealed class ProfileBackupWindow : Window
     readonly Button exportActionButton = SoftKeyButtonDesign.Action("Spara kopia…", primary: true);
     readonly Button restoreActionButton = SoftKeyButtonDesign.Action("Återställ valda", primary: true);
     readonly Button closeButton = SoftKeyButtonDesign.Action("OK");
-    readonly Button retrySignIn = SoftKeyButtonDesign.Action("Försök igen");
+    readonly Button retrySignIn = SoftKeyButtonDesign.Action("Försök igen", primary: true);
     readonly StackPanel signInResults = new();
     readonly TextBlock signInResultSummary = new()
     {
         FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = SoftKeyPopupDesign.SecondaryText,
-        Margin = new Thickness(0, 3, 0, 7)
+        Margin = new Thickness(0, 2, 0, 0)
     };
     Border signInResultCard;
+    Border signInHeaderTile;
+    System.Windows.Shapes.Path signInHeaderIcon;
+    Border signInHeaderPill;
+    System.Windows.Shapes.Path signInHeaderPillCheck;
+    TextBlock signInHeaderPillText;
+    Border signInCardFooter;
 
     ProfileBackup selected;
     ProfileRestoreResult restoreResult;
@@ -688,24 +701,90 @@ sealed class ProfileBackupWindow : Window
         signInResults.Children.Clear();
         if (signInResultCard.Visibility == Visibility.Collapsed) return;
 
-        bool pending = restoreResult.HasPendingSignIn;
-        signInResultCard.BorderBrush = pending ? SoftKeyPopupDesign.ErrorBorder : SoftKeyPopupDesign.CardBorder;
-        signInResultSummary.Text = pending ? "Skrivbordet är återställt. Du kan försöka igen med delarna nedan som väntar på bekräftelse."
-            : "Windows har bekräftat alla inställningar som skulle sparas för inloggningen.";
-        retrySignIn.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var step in restoreResult.SignInSteps)
+        int pendingCount = restoreResult.SignInSteps.Count(step => !step.Confirmed);
+        bool pending = pendingCount > 0;
+        signInResultCard.BorderBrush = pending ? SignInPendingBorder : SoftKeyPopupDesign.CardBorder;
+        signInHeaderTile.Background = pending ? SoftKeyPopupDesign.ErrorSurface : ValidChipBg;
+        signInHeaderIcon.Data = Geometry.Parse(pending ? ShieldLockGlyph : ShieldCheckGlyph);
+        signInHeaderIcon.Stroke = pending ? SoftKeyPopupDesign.ErrorText : ValidChipText;
+
+        signInHeaderPill.Background = pending ? SoftKeyPopupDesign.ErrorSurface : ValidChipBg;
+        signInHeaderPill.BorderBrush = pending ? SoftKeyPopupDesign.ErrorBorder : ValidChipBorder;
+        signInHeaderPillCheck.Visibility = pending ? Visibility.Collapsed : Visibility.Visible;
+        signInHeaderPillText.Text = pending ? $"{pendingCount} kvar" : "Klar";
+        signInHeaderPillText.Foreground = pending ? SoftKeyPopupDesign.ErrorText : ValidChipText;
+
+        signInResultSummary.Text = pending
+            ? "Skrivbordet är återställt. Bekräfta delarna nedan."
+            : "Alla valda inloggningsinställningar är bekräftade av Windows.";
+        signInCardFooter.Visibility = retrySignIn.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+
+        int count = restoreResult.SignInSteps.Count;
+        for (int i = 0; i < count; i++)
         {
-            var state = new TextBlock
+            var step = restoreResult.SignInSteps[i];
+            string glyph = step.Part == ProfileBackupParts.Autoclick
+                ? AutoclickGlyph
+                : step.Label.Contains("DragKey", StringComparison.OrdinalIgnoreCase)
+                    ? DragKeySizeGlyph
+                    : KeyboardGlyph;
+
+            var rowIcon = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse(glyph), Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 1.55,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round, Width = 16, Height = 16, Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+            };
+            DockPanel.SetDock(rowIcon, Dock.Left);
+
+            var statusLabel = new TextBlock
             {
                 Text = step.Confirmed ? "Bekräftad" : "Ej bekräftad",
+                FontSize = 11.5, FontWeight = FontWeights.SemiBold,
                 Foreground = step.Confirmed ? ValidChipText : SoftKeyPopupDesign.ErrorText,
-                FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 0, 0, 0)
+                VerticalAlignment = VerticalAlignment.Center
             };
-            DockPanel.SetDock(state, Dock.Right);
-            signInResults.Children.Add(new DockPanel
+            UIElement pillContent = statusLabel;
+            if (step.Confirmed)
             {
-                Margin = new Thickness(0, 3, 0, 0),
-                Children = { state, new TextBlock { Text = step.Label, TextWrapping = TextWrapping.Wrap } }
+                var checkIcon = new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse(SmallCheckGlyph), Stroke = ValidChipText, StrokeThickness = 1.8,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                    StrokeLineJoin = PenLineJoin.Round, Width = 10, Height = 10, Stretch = Stretch.Uniform,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
+                    IsHitTestVisible = false
+                };
+                pillContent = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+                    Children = { checkIcon, statusLabel }
+                };
+            }
+            var statusPill = new Border
+            {
+                Background = step.Confirmed ? ValidChipBg : SoftKeyPopupDesign.ErrorSurface,
+                BorderBrush = step.Confirmed ? ValidChipBorder : SoftKeyPopupDesign.ErrorBorder,
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(9, 2.5, 9, 2.5), VerticalAlignment = VerticalAlignment.Center,
+                Child = pillContent
+            };
+            DockPanel.SetDock(statusPill, Dock.Right);
+
+            var labelText = new TextBlock
+            {
+                Text = step.Label, FontSize = 12.5, FontWeight = FontWeights.Medium,
+                Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 0, 10, 0)
+            };
+
+            signInResults.Children.Add(new Border
+            {
+                Background = SignInRowBg, BorderBrush = SignInRowBorder, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 9, 12, 9), MinHeight = 42,
+                Margin = new Thickness(0, 0, 0, i < count - 1 ? 7 : 0),
+                Child = new DockPanel { Children = { rowIcon, statusPill, labelText } }
             });
         }
     }
@@ -776,21 +855,106 @@ sealed class ProfileBackupWindow : Window
 
         secretsCard = null;
         passwordPanel = BuildRestorePasswordPanel();
-        retrySignIn.MinWidth = 116;
+        retrySignIn.MinWidth = 112;
         retrySignIn.Width = double.NaN;
-        retrySignIn.HorizontalAlignment = HorizontalAlignment.Right;
-        retrySignIn.Margin = new Thickness(0, 8, 0, 0);
+        retrySignIn.Padding = new Thickness(16, 3, 16, 3);
+        retrySignIn.Margin = new Thickness(0);
         AutomationProperties.SetLiveSetting(signInResultSummary, AutomationLiveSetting.Polite);
-        signInResultCard = SoftKeySettingsDesign.Card(new StackPanel
+
+        signInHeaderIcon = new System.Windows.Shapes.Path
         {
+            Data = Geometry.Parse(ShieldLockGlyph), Stroke = SoftKeyPopupDesign.ErrorText, StrokeThickness = 1.65,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round, Width = 18, Height = 18, Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        signInHeaderTile = new Border
+        {
+            Width = 40, Height = 40, CornerRadius = new CornerRadius(10),
+            Background = SoftKeyPopupDesign.ErrorSurface, Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Child = signInHeaderIcon
+        };
+        DockPanel.SetDock(signInHeaderTile, Dock.Left);
+
+        signInHeaderPillCheck = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse(SmallCheckGlyph), Stroke = ValidChipText, StrokeThickness = 1.8,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round, Width = 10, Height = 10, Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
+            Visibility = Visibility.Collapsed, IsHitTestVisible = false
+        };
+        signInHeaderPillText = new TextBlock
+        {
+            FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.ErrorText,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        signInHeaderPill = new Border
+        {
+            CornerRadius = new CornerRadius(11), BorderThickness = new Thickness(1),
+            Padding = new Thickness(9, 3, 9, 3), VerticalAlignment = VerticalAlignment.Top,
+            Background = SoftKeyPopupDesign.ErrorSurface, BorderBrush = SoftKeyPopupDesign.ErrorBorder,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+                Children = { signInHeaderPillCheck, signInHeaderPillText }
+            }
+        };
+        DockPanel.SetDock(signInHeaderPill, Dock.Right);
+
+        var signInHeaderRow = new DockPanel
+        {
+            Margin = new Thickness(0, 0, 0, 14),
             Children =
             {
-                new TextBlock { Text = "Windows-inloggning", FontSize = 13.5, FontWeight = FontWeights.SemiBold },
-                signInResultSummary, signInResults, retrySignIn
+                signInHeaderTile,
+                signInHeaderPill,
+                new StackPanel
+                {
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0),
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = "Windows-inloggning", FontSize = 14, FontWeight = FontWeights.SemiBold,
+                            Foreground = SoftKeyPopupDesign.PrimaryText
+                        },
+                        signInResultSummary
+                    }
+                }
             }
-        });
-        signInResultCard.Visibility = Visibility.Collapsed;
-        signInResultCard.Margin = new Thickness(0, 0, 0, 12);
+        };
+
+        DockPanel.SetDock(retrySignIn, Dock.Right);
+        signInCardFooter = new Border
+        {
+            BorderBrush = SignInDividerBrush, BorderThickness = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(0, 14, 0, 0), Padding = new Thickness(0, 12, 0, 0),
+            Child = new DockPanel
+            {
+                Children =
+                {
+                    retrySignIn,
+                    new TextBlock
+                    {
+                        Text = "Provar bara de delar som saknar bekräftelse.",
+                        FontSize = 11.5, Foreground = MutedTextBrush,
+                        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 0, 10, 0)
+                    }
+                }
+            }
+        };
+
+        signInResultCard = new Border
+        {
+            Background = SoftKeyPopupDesign.CardSurface, BorderBrush = SignInPendingBorder,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(16, 15, 16, 15), Margin = new Thickness(0, 0, 0, 12),
+            Visibility = Visibility.Collapsed,
+            Child = new StackPanel { Children = { signInHeaderRow, signInResults, signInCardFooter } }
+        };
         var stack = new StackPanel { Children = { fileCard, signInResultCard, header } };
         foreach (var (part, title, glyph) in CategoryDefinitions)
         {

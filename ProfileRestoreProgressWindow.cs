@@ -24,6 +24,7 @@ sealed class ProfileRestoreProgressWindow : Window
 
     readonly Window keyboard;
     readonly Window ownerDialog;
+    readonly Border stepBadge;
     readonly TextBlock titleText = new()
     {
         Text = "Återställer säkerhetskopia…",
@@ -124,7 +125,7 @@ sealed class ProfileRestoreProgressWindow : Window
         };
         DockPanel.SetDock(iconTile, Dock.Left);
 
-        var stepBadge = new Border
+        stepBadge = new Border
         {
             Background = SoftKeyPopupDesign.DialogFooter,
             BorderBrush = SoftKeyPopupDesign.CardBorder,
@@ -133,6 +134,7 @@ sealed class ProfileRestoreProgressWindow : Window
             Padding = new Thickness(8, 1.5, 8, 2),
             Margin = new Thickness(8, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
             Child = stepCounterText
         };
         DockPanel.SetDock(stepBadge, Dock.Right);
@@ -213,10 +215,16 @@ sealed class ProfileRestoreProgressWindow : Window
         };
     }
 
+    void SetStepBadge(string text)
+    {
+        stepCounterText.Text = text ?? "";
+        stepBadge.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     internal void ReportStep(int stepNumber, int totalSteps, ProfileBackupParts activePart,
         ProfileBackupParts completedParts, string message, bool showWindowsHint = false)
     {
-        stepCounterText.Text = totalSteps > 0 ? $"Steg {Math.Clamp(stepNumber, 1, totalSteps)} av {totalSteps}" : "";
+        SetStepBadge(totalSteps > 0 ? $"Steg {Math.Clamp(stepNumber, 1, totalSteps)} av {totalSteps}" : "");
         detailText.Text = message;
         windowsPromptHint.Visibility = showWindowsHint ? Visibility.Visible : Visibility.Collapsed;
         progressBar.IsIndeterminate = false;
@@ -229,7 +237,7 @@ sealed class ProfileRestoreProgressWindow : Window
     internal void ReportSignIn(ProfileBackupParts completedParts)
     {
         titleText.Text = "Sparar för Windows-inloggningen…";
-        stepCounterText.Text = "";
+        SetStepBadge("Inloggning");
         detailText.Text = "Kontrollerar att Windows har sparat inställningarna.";
         windowsPromptHint.Visibility = Visibility.Visible;
         progressBar.IsIndeterminate = true;
@@ -242,7 +250,7 @@ sealed class ProfileRestoreProgressWindow : Window
         var pending = result.PendingSignInParts;
         bool partial = pending != ProfileBackupParts.None;
         titleText.Text = partial ? "Säkerhetskopian är delvis återställd" : "Säkerhetskopian är återställd";
-        stepCounterText.Text = partial ? "Inloggning kvar" : $"{totalSteps} av {totalSteps} klara";
+        SetStepBadge(partial ? "Inloggning kvar" : totalSteps > 0 ? $"{totalSteps} av {totalSteps} klara" : "");
         detailText.Text = partial ? "Se vilka inloggningsinställningar Windows behöver bekräfta." : result.Summary;
         windowsPromptHint.Visibility = Visibility.Collapsed;
         progressBar.IsIndeterminate = false;
