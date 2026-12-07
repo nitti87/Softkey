@@ -34,7 +34,7 @@ partial class KeyboardWindow
     static readonly Brush SignInSegmentTrackBrush = FrozenBrush(0xDF, 0xDC, 0xD4);
     static readonly Brush SignInGripHoverBrush = FrozenBrush(0xE2, 0xDF, 0xD7);
     static readonly Brush SignInMutedBrush = FrozenBrush(0x68, 0x63, 0x5A);
-    static readonly Brush SignInGreenDotBrush = FrozenBrush(0x6C, 0x82, 0x6A);
+    static readonly Brush SignInGreenDotBrush = SoftKeyKeyDesign.StatusReadyDot;
     static readonly Brush SignInGrayDotBrush = FrozenBrush(0x94, 0x8F, 0x86);
     static readonly Brush SignInAmberDotBrush = FrozenBrush(0xA1, 0x7C, 0x32);
     static readonly Brush SignInAmberTextBrush = FrozenBrush(0x8F, 0x5A, 0x20);
@@ -525,6 +525,8 @@ partial class KeyboardWindow
             Template = KeyTemplate,
             ToolTip = "Enter"
         };
+        enterButton.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, SoftKeyKeyDesign.EnterShadow);
+        enterButton.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, true);
         ConnectPinKey(enterButton, enterKey, "Enter");
         pad.Children.Add(enterButton);
 
@@ -589,9 +591,17 @@ partial class KeyboardWindow
         bool isEnter = key.Label == "Enter";
         Brush face = isPressed ? (isEnter ? EnterKeyPressed : KeyFlash)
             : isHovered ? (isEnter ? EnterKeyHover : KeyHover) : normalFace;
-        Brush outline = isEnter ? SoftKeyKeyDesign.EnterBorder : isHovered || isPressed ? KeyActiveBorder : KeyBorder;
+        Brush outline = isEnter ? SoftKeyKeyDesign.EnterBorder
+            : isPressed ? KeyActiveBorder
+            : isHovered ? SoftKeyKeyDesign.HoverBorder : KeyBorder;
+        Brush edge = isEnter ? SoftKeyKeyDesign.EnterShadow
+            : isPressed ? SoftKeyKeyDesign.PressedShadow
+            : isHovered ? SoftKeyKeyDesign.HoverShadow : KeyShadow;
         SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, face, animate: !isPressed);
         SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, outline, animate: !isPressed);
+        button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, edge);
+        button.SetValue(SoftKeyKeyDesign.KeyDepressedProperty, isPressed);
+        button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, isEnter);
         button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty,
             isPressed ? isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccent : null);
     }

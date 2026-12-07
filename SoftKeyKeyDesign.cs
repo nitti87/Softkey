@@ -12,37 +12,93 @@ static class SoftKeyKeyDesign
     public static readonly CornerRadius Radius = new(7);
     public static readonly DependencyProperty IndicatorBrushProperty = DependencyProperty.RegisterAttached(
         "IndicatorBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
-    public static readonly Brush WindowSurface = new SolidColorBrush(Color.FromRgb(0xEC, 0xEA, 0xE4));
-    public static readonly Brush TraySurface = new SolidColorBrush(Color.FromRgb(0xDC, 0xD8, 0xCE));
-    public static readonly Brush LetterFace = new SolidColorBrush(Color.FromRgb(0xFD, 0xFC, 0xFA));
-    public static readonly Brush FunctionFace = new SolidColorBrush(Color.FromRgb(0xE8, 0xE5, 0xDE));
-    public static readonly Brush ModifierFace = new SolidColorBrush(Color.FromRgb(0xE0, 0xDD, 0xD5));
-    public static readonly Brush AccentFace = new SolidColorBrush(Color.FromRgb(0xD6, 0xE3, 0xEE));
-    public static readonly Brush EnterFace = new SolidColorBrush(Color.FromRgb(0x2B, 0x57, 0x7C));
-    public static readonly Brush EnterHover = new SolidColorBrush(Color.FromRgb(0x24, 0x4B, 0x6C));
-    public static readonly Brush EnterPressed = new SolidColorBrush(Color.FromRgb(0x1D, 0x3E, 0x5A));
-    public static readonly Brush EnterBorder = new SolidColorBrush(Color.FromRgb(0x22, 0x46, 0x65));
-    public static readonly Brush Outline = new SolidColorBrush(Color.FromRgb(0xB5, 0xB0, 0xA4));
-    public static readonly Brush Shadow = new SolidColorBrush(Color.FromRgb(0xA5, 0xA0, 0x94));
-    public static readonly Brush PrimaryText = new SolidColorBrush(Color.FromRgb(0x23, 0x21, 0x1E));
-    public static readonly Brush SecondaryText = new SolidColorBrush(Color.FromRgb(0x3D, 0x3A, 0x35));
-    public static readonly Brush SlateAccent = new SolidColorBrush(Color.FromRgb(0x2B, 0x57, 0x7C));
-    public static readonly Brush SlateOutline = new SolidColorBrush(Color.FromRgb(0x6E, 0x94, 0xB4));
-    public static readonly Brush SlateAccentText = new SolidColorBrush(Color.FromRgb(0x1E, 0x3E, 0x5A));
-    public static readonly Brush KeyHover = new SolidColorBrush(Color.FromRgb(0xDC, 0xE5, 0xED));
-    public static readonly Brush KeyFlash = new SolidColorBrush(Color.FromRgb(0xC9, 0xD9, 0xE6));
-    public static readonly Brush KeyHeld = new SolidColorBrush(Color.FromRgb(0xD6, 0xE3, 0xEE));
-    public static readonly Brush HeldIndicator = new SolidColorBrush(Color.FromRgb(0xF1, 0xC9, 0x8C));
-    public static readonly Brush HeaderHover = new SolidColorBrush(Color.FromRgb(0xE2, 0xDF, 0xD8));
-    public static readonly Brush MutedDivider = new SolidColorBrush(Color.FromRgb(0xCF, 0xCB, 0xC2));
+    public static readonly Brush WindowSurface = FrozenBrush(0xEC, 0xEA, 0xE4);
+    public static readonly Brush TraySurface = FrozenBrush(0xE2, 0xDF, 0xD7);
+    public static readonly Brush LetterFace = FrozenBrush(0xFD, 0xFC, 0xFA);
+    public static readonly Brush FunctionFace = FrozenBrush(0xE8, 0xE5, 0xDE);
+    public static readonly Brush ModifierFace = FrozenBrush(0xE0, 0xDD, 0xD5);
+    public static readonly Brush AccentFace = FrozenBrush(0xD6, 0xE3, 0xEE);
+    public static readonly Brush EnterFace = FrozenBrush(0x2B, 0x57, 0x7C);
+    public static readonly Brush EnterHover = FrozenBrush(0x24, 0x4B, 0x6C);
+    public static readonly Brush EnterPressed = FrozenBrush(0x1D, 0x3E, 0x5A);
+    public static readonly Brush EnterBorder = FrozenBrush(0x22, 0x46, 0x65);
+    public static readonly Brush Outline = FrozenBrush(0xB5, 0xB0, 0xA4);
+    public static readonly Brush Shadow = FrozenBrush(0xA5, 0xA0, 0x94);
+    public static readonly Brush PrimaryText = FrozenBrush(0x23, 0x21, 0x1E);
+    public static readonly Brush SecondaryText = FrozenBrush(0x3D, 0x3A, 0x35);
+    public static readonly Brush SlateAccent = FrozenBrush(0x2B, 0x57, 0x7C);
+    public static readonly Brush SlateOutline = FrozenBrush(0x6E, 0x94, 0xB4);
+    public static readonly Brush SlateAccentText = FrozenBrush(0x1E, 0x3E, 0x5A);
+    public static readonly Brush KeyHover = FrozenBrush(0xE3, 0xEC, 0xF5);
+    public static readonly Brush KeyFlash = FrozenBrush(0xC3, 0xD6, 0xE6);
+    public static readonly Brush KeyHeld = FrozenBrush(0xD6, 0xE3, 0xEE);
+    public static readonly Brush HeldIndicator = FrozenBrush(0xF1, 0xC9, 0x8C);
+    public static readonly Brush HeaderHover = FrozenBrush(0xE2, 0xDF, 0xD8);
+    public static readonly Brush MutedDivider = FrozenBrush(0xCF, 0xCB, 0xC2);
+    public static readonly Brush HoverBorder = FrozenBrush(0x5D, 0x85, 0xA8);
+    public static readonly Brush HoverShadow = FrozenBrush(0x7C, 0x9B, 0xB5);
+    public static readonly Brush EnterShadow = FrozenBrush(0x19, 0x34, 0x4C);
+    public static readonly Brush PressedShadow = FrozenBrush(0x98, 0xAE, 0xC2);
+    public static readonly Brush DockCapsuleSurface = FrozenBrush(0xE3, 0xE0, 0xD8);
+    public static readonly Brush DockCapsuleBorder = FrozenBrush(0xC7, 0xC2, 0xB7);
+    public static readonly Brush StatusReadyDot = FrozenBrush(0x27, 0x5A, 0x3F);
+
+    public static readonly DependencyProperty EdgeBrushProperty = DependencyProperty.RegisterAttached(
+        "EdgeBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(Shadow));
+    public static readonly DependencyProperty KeyDepressedProperty = DependencyProperty.RegisterAttached(
+        "KeyDepressed", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
+    public static readonly DependencyProperty KeyDarkSurfaceProperty = DependencyProperty.RegisterAttached(
+        "KeyDarkSurface", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
+
+    public static readonly Brush KeySheenLight = FrozenVerticalGradient(
+        (0.00, Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF)),
+        (0.24, Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF)),
+        (0.76, Color.FromArgb(0x00, 0x23, 0x21, 0x1E)),
+        (1.00, Color.FromArgb(0x16, 0x23, 0x21, 0x1E)));
+    public static readonly Brush KeySheenLightTopBorder = FrozenBrush(0xE6, 0xFF, 0xFF, 0xFF);
+    public static readonly Brush KeySheenDark = FrozenVerticalGradient(
+        (0.00, Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)),
+        (0.26, Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF)),
+        (0.72, Color.FromArgb(0x00, 0x0A, 0x18, 0x26)),
+        (1.00, Color.FromArgb(0x28, 0x0A, 0x18, 0x26)));
+    public static readonly Brush KeySheenDarkTopBorder = FrozenBrush(0x42, 0xFF, 0xFF, 0xFF);
+    public static readonly Brush KeySheenDepressedLight = FrozenVerticalGradient(
+        (0.00, Color.FromArgb(0x26, 0x1E, 0x3E, 0x5A)),
+        (0.28, Color.FromArgb(0x00, 0x1E, 0x3E, 0x5A)),
+        (1.00, Color.FromArgb(0x00, 0x1E, 0x3E, 0x5A)));
+    public static readonly Brush KeySheenDepressedLightTopBorder = FrozenBrush(0x38, 0x1E, 0x3E, 0x5A);
+    public static readonly Brush KeySheenDepressedDark = FrozenVerticalGradient(
+        (0.00, Color.FromArgb(0x40, 0x08, 0x15, 0x22)),
+        (0.30, Color.FromArgb(0x00, 0x08, 0x15, 0x22)),
+        (1.00, Color.FromArgb(0x00, 0x08, 0x15, 0x22)));
+    public static readonly Brush KeySheenDepressedDarkTopBorder = FrozenBrush(0x5A, 0x08, 0x15, 0x22);
+
+    static Brush FrozenBrush(byte r, byte g, byte b) => FrozenBrush(0xFF, r, g, b);
+
+    static Brush FrozenBrush(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    static Brush FrozenVerticalGradient(params (double Offset, Color Color)[] stops)
+    {
+        var collection = new GradientStopCollection(stops.Length);
+        foreach (var (offset, color) in stops) collection.Add(new GradientStop(color, offset));
+        var brush = new LinearGradientBrush(collection, new Point(0, 0), new Point(0, 1));
+        brush.Freeze();
+        return brush;
+    }
 
     public static FrameworkElementFactory Raised(FrameworkElementFactory cap, FrameworkElementFactory surface = null,
-        CornerRadius? shadowRadius = null, Brush edgeBrush = null)
+        CornerRadius? shadowRadius = null, Brush edgeBrush = null, bool dynamicEdge = false)
     {
         surface ??= new FrameworkElementFactory(typeof(Grid));
         surface.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
-        var edge = new FrameworkElementFactory(typeof(Border));
-        edge.SetValue(Border.BackgroundProperty, edgeBrush ?? Shadow);
+        var edge = new FrameworkElementFactory(typeof(Border), "KeyEdge");
+        if (dynamicEdge) edge.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(EdgeBrushProperty));
+        else edge.SetValue(Border.BackgroundProperty, edgeBrush ?? Shadow);
         edge.SetValue(Border.CornerRadiusProperty, shadowRadius ?? Radius);
         edge.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 1, 0, 0));
         edge.SetValue(UIElement.IsHitTestVisibleProperty, false);

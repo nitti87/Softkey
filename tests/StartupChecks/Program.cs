@@ -3234,7 +3234,7 @@ static class StartupChecks
             var v = Field<Slider>(dialog, "vertical");
             var sample = Field<List<Button>>(dialog, "sampleKeys");
             var f = Field<Slider>(dialog, "fontSize");
-            Button PreviewKey(string label) => sample.Single(key => Equals(key.Content, label));
+            Button PreviewKey(string label) => sample.Single(key => (key.Tag is KeyDef def && def.Label == label) || Equals(key.Content, label));
             double HorizontalGap(Button left, Button right) => right.TranslatePoint(default, left).X - left.ActualWidth;
             double VerticalGap(Button upper, Button lower) => lower.TranslatePoint(default, upper).Y - upper.ActualHeight;
             void CheckGroups(Func<string, Button> find, string view)

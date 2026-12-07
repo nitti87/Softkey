@@ -395,7 +395,9 @@ sealed class DragKeyWindow : Window
         buttons.Rows = dockedVertically ? 0 : 1;
         bool framelessSignInDock = autoClickOnly && docked;
         var frame = (Border)Surface;
-        frame.Background = framelessSignInDock ? Brushes.Transparent : SoftKeyKeyDesign.WindowSurface;
+        frame.Background = framelessSignInDock ? Brushes.Transparent
+            : docked ? SoftKeyKeyDesign.DockCapsuleSurface : SoftKeyKeyDesign.WindowSurface;
+        frame.BorderBrush = docked ? SoftKeyKeyDesign.DockCapsuleBorder : SoftKeyKeyDesign.Outline;
         frame.BorderThickness = new Thickness(framelessSignInDock ? 0 : 1);
         buttons.Margin = framelessSignInDock ? new Thickness(2) : size.PanelMargin;
         FitButtons();

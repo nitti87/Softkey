@@ -129,6 +129,14 @@ sealed class DragKeyButton : Button
                 RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
             });
         var face = new FrameworkElementFactory(typeof(Grid));
+        var sheen = new FrameworkElementFactory(typeof(Border));
+        sheen.SetValue(Border.CornerRadiusProperty, new CornerRadius(System.Math.Max(0, cornerRadius.TopLeft - 1)));
+        sheen.SetValue(Border.BorderThicknessProperty, new Thickness(0, 1, 0, 0));
+        sheen.SetValue(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenLightTopBorder);
+        sheen.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.KeySheenLight);
+        sheen.SetValue(IsHitTestVisibleProperty, false);
+        sheen.SetValue(Border.SnapsToDevicePixelsProperty, true);
+        face.AppendChild(sheen);
         var highlight = new FrameworkElementFactory(typeof(Border), "PointerHighlight");
         highlight.SetValue(Border.CornerRadiusProperty, cornerRadius);
         highlight.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.SlateAccent);

@@ -295,9 +295,11 @@ partial class KeyboardWindow : Window
         bool isLocked = isHeld && lockedModifiers.Contains(key);
         bool isSelected = isHeld || mouseWin?.IsChordModifierSelected(key) == true;
         bool isFlashing = flashingKeys.Contains(key);
+        bool isDepressed = isFlashing || (isHovered && isPressed);
+        bool isDark = isEnter || isLocked;
         var style = keyBaseStyle[key];
         Brush background = style.Background;
-        Brush foreground = held.Any(m => m.Label == "AltGr") && KeyboardLayout.IsPrintable(key)
+        Brush foreground = held.Any(m => m.Label == "AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
             ? AltGrValueColor : style.Foreground;
         Brush border = isEnter ? SoftKeyKeyDesign.EnterBorder : KeyBorder;
         bool capsActive = key.Label == "Cap" && capsLockOn;
@@ -328,19 +330,29 @@ partial class KeyboardWindow : Window
         {
             background = isEnter ? (isPressed ? EnterKeyPressed : EnterKeyHover)
                 : isPressed ? KeyFlash : KeyHover;
-            foreground = isEnter ? Brushes.White : foreground;
-            border = isEnter ? SoftKeyKeyDesign.EnterBorder : KeyActiveBorder;
+            foreground = isEnter ? Brushes.White
+                : isPressed ? SoftKeyKeyDesign.SlateAccentText
+                : held.Any(m => m.Label == "AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
+                    ? AltGrValueColor : SoftKeyKeyDesign.SlateAccentText;
+            border = isEnter ? SoftKeyKeyDesign.EnterBorder
+                : isPressed ? KeyActiveBorder : SoftKeyKeyDesign.HoverBorder;
         }
         else if (capsActive)
         {
             foreground = SoftKeyKeyDesign.PrimaryText;
             border = KeyActiveBorder;
         }
+        Brush edge = isDark ? SoftKeyKeyDesign.EnterShadow
+            : isDepressed ? SoftKeyKeyDesign.PressedShadow
+            : isHovered || isSelected ? SoftKeyKeyDesign.HoverShadow : KeyShadow;
         button.Background = background;
         button.Foreground = foreground;
         button.BorderBrush = border;
         button.BorderThickness = new Thickness(1);
         button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, indicator);
+        button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, edge);
+        button.SetValue(SoftKeyKeyDesign.KeyDepressedProperty, isDepressed);
+        button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, isDark);
     }
 
     void SyncCapsLock()
@@ -377,7 +389,7 @@ partial class KeyboardWindow : Window
         foreach (var key in btn.Keys)
         {
             if (key.Label == "Cap") { UpdateKeyVisual(key); continue; }
-            if (!KeyboardLayout.IsPrintable(key)) continue;
+            if (key.Mod || !KeyboardLayout.IsPrintable(key)) continue;
             string value = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, shift, altGr, capsLockOn);
             if (altGr)
             {
@@ -551,16 +563,32 @@ partial class KeyboardWindow : Window
         if (button.Tag is KeyDef key) { UpdateKeyVisual(key, hovered, pressed); return; }
         if (button.Template == KeyTemplate)
         {
+            bool isDepressed = hovered && pressed;
             button.Background = hovered ? (pressed ? KeyFlash : KeyHover) : SoftKeyKeyDesign.FunctionFace;
-            button.BorderBrush = hovered ? KeyActiveBorder : KeyBorder;
-            button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, hovered && pressed ? SoftKeyKeyDesign.SlateAccent : null);
+            button.BorderBrush = hovered ? (pressed ? KeyActiveBorder : SoftKeyKeyDesign.HoverBorder) : KeyBorder;
+            button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, isDepressed ? SoftKeyKeyDesign.PressedShadow
+                : hovered ? SoftKeyKeyDesign.HoverShadow : KeyShadow);
+            button.SetValue(SoftKeyKeyDesign.KeyDepressedProperty, isDepressed);
+            button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, isDepressed ? SoftKeyKeyDesign.SlateAccent : null);
             return;
         }
         string text = button.Content as string ?? (button.Content as TextBlock)?.Text;
         bool active = button.IsEnabled && !string.IsNullOrWhiteSpace(text);
-        button.Background = active && hovered ? (pressed ? KeyFlash : KeyHover) : Brushes.Transparent;
-        button.BorderBrush = Brushes.Transparent;
-        button.BorderThickness = new Thickness(0);
+        if (!active)
+        {
+            button.Background = Brushes.Transparent;
+            button.BorderBrush = Brushes.Transparent;
+            button.BorderThickness = new Thickness(0);
+            return;
+        }
+        bool isTop = ReferenceEquals(button, sugg[0]);
+        button.Background = hovered ? (pressed ? KeyFlash : KeyHover)
+            : (isTop ? SoftKeyKeyDesign.AccentFace : SoftKeyKeyDesign.LetterFace);
+        button.BorderBrush = hovered ? (pressed ? KeyActiveBorder : SoftKeyKeyDesign.HoverBorder)
+            : (isTop ? SoftKeyKeyDesign.SlateOutline : SoftKeyKeyDesign.MutedDivider);
+        button.BorderThickness = new Thickness(1);
+        button.Foreground = (isTop || hovered) ? SoftKeyKeyDesign.SlateAccentText : SoftKeyPopupDesign.PrimaryText;
+        if (button.Content is TextBlock label) label.FontWeight = isTop ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
     // En kolumn/rad som delar på utrymmet i proportion till "weight" (stjärnstorlek).
@@ -601,11 +629,9 @@ partial class KeyboardWindow : Window
         var row = new Grid();
         int nextColumn = 0;
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var statusDotBrush = new SolidColorBrush(Color.FromRgb(0x6C, 0x82, 0x6A));
-        statusDotBrush.Freeze();
         statusDot = new System.Windows.Shapes.Ellipse
         {
-            Width = 6, Height = 6, Fill = statusDotBrush,
+            Width = 6, Height = 6, Fill = SoftKeyKeyDesign.StatusReadyDot,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0), IsHitTestVisible = false
         };
@@ -906,6 +932,7 @@ partial class KeyboardWindow : Window
     {
         var button = KeySurface(key.Label, key.Fg ?? KeyText);
         ApplyKeyFace(button, key);
+        button.Tag = key;
         return button;
     }
 
@@ -913,9 +940,57 @@ partial class KeyboardWindow : Window
     {
         if (k.Label == "Win") button.Content = WindowsLogo();
         else if (k.Label == "Menu") button.Content = MenuKeyIcon();
+        else if (k.Label == "BkSp")
+        {
+            button.Content = BackspaceKeyIcon();
+            button.ToolTip = "Backsteg";
+            AutomationProperties.SetName(button, "Backsteg");
+        }
         else if (k.Label is "←" or "→" or "↑" or "↓") ApplyArrowKeyIcon(button, k.Label);
+        else if (k.Label == "Cap")
+        {
+            button.Content = "Caps";
+            button.ToolTip = "Caps Lock";
+            AutomationProperties.SetName(button, "Caps Lock");
+        }
+        else if (k.Label == "Sft")
+        {
+            button.Content = "Shift";
+            button.ToolTip = "Shift";
+            AutomationProperties.SetName(button, "Shift");
+        }
+        else if (k.Label == "Ctl")
+        {
+            button.Content = "Ctrl";
+            button.ToolTip = "Ctrl";
+            AutomationProperties.SetName(button, "Ctrl");
+        }
+        else if (k.Label == "Hme")
+        {
+            button.Content = "Home";
+            button.ToolTip = "Home";
+            AutomationProperties.SetName(button, "Home");
+        }
+        else if (k.Label == "PgU")
+        {
+            button.Content = "PgUp";
+            button.ToolTip = "Page Up";
+            AutomationProperties.SetName(button, "Page Up");
+        }
+        else if (k.Label == "PgD")
+        {
+            button.Content = "PgDn";
+            button.ToolTip = "Page Down";
+            AutomationProperties.SetName(button, "Page Down");
+        }
+        else if (k.Label == "Pse")
+        {
+            button.Content = "Pause";
+            button.ToolTip = "Pause";
+            AutomationProperties.SetName(button, "Pause");
+        }
         else if (k.Label == "AltGr") button.Padding = new Thickness(2.5, 0, 2.5, 0);
-        bool printableOrSpace = KeyboardLayout.IsPrintable(k) || k.Label == "Space";
+        bool printableOrSpace = !k.Mod && (KeyboardLayout.IsPrintable(k) || k.Label == "Space");
         button.Background = k.Mod || k.Label == "Cap" ? SoftKeyKeyDesign.ModifierFace
             : printableOrSpace ? KeyFace : SoftKeyKeyDesign.FunctionFace;
         if (!printableOrSpace && k.Label != "Enter" && k.Fg == null)
@@ -927,7 +1002,26 @@ partial class KeyboardWindow : Window
             button.Background = SoftKeyKeyDesign.EnterFace;
             button.Foreground = Brushes.White;
             button.BorderBrush = SoftKeyKeyDesign.EnterBorder;
+            button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, SoftKeyKeyDesign.EnterShadow);
+            button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, true);
         }
+    }
+
+    static Viewbox BackspaceKeyIcon()
+    {
+        var path = new System.Windows.Shapes.Path
+        {
+            Data = SignInBackspaceGlyph,
+            Width = 16, Height = 16, Stretch = Stretch.Uniform,
+            StrokeThickness = 1.65, StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+        };
+        path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground")
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1)
+        });
+        var canvas = new Canvas { Width = 16, Height = 16, Children = { path } };
+        return new Viewbox { Width = 18, Height = 18, Stretch = Stretch.Uniform, Child = canvas, IsHitTestVisible = false };
     }
 
     static void ApplyArrowKeyIcon(Button button, string label)
@@ -1039,7 +1133,16 @@ partial class KeyboardWindow : Window
             border.AppendChild(fittedContent);
             var surface = new FrameworkElementFactory(typeof(KeyboardKeySurface));
             surface.SetValue(KeyboardKeySurface.InsetProperty, new TemplateBindingExtension(KeyboardKeySurface.InsetProperty));
-            var raisedSurface = SoftKeyKeyDesign.Raised(border, surface, edgeBrush: KeyShadow);
+            var raisedSurface = SoftKeyKeyDesign.Raised(border, surface, edgeBrush: KeyShadow, dynamicEdge: true);
+            var sheen = new FrameworkElementFactory(typeof(Border), "KeySheen");
+            sheen.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+            sheen.SetValue(FrameworkElement.MarginProperty, new Thickness(1, 1, 1, 2));
+            sheen.SetValue(Border.BorderThicknessProperty, new Thickness(0, 1, 0, 0));
+            sheen.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.KeySheenLight);
+            sheen.SetValue(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenLightTopBorder);
+            sheen.SetValue(IsHitTestVisibleProperty, false);
+            sheen.SetValue(Border.SnapsToDevicePixelsProperty, true);
+            raisedSurface.AppendChild(sheen);
             var indicator = new FrameworkElementFactory(typeof(Border), "KeyIndicator");
             indicator.SetValue(WidthProperty, 4.5);
             indicator.SetValue(HeightProperty, 4.5);
@@ -1053,6 +1156,27 @@ partial class KeyboardWindow : Window
             var indicatorInactive = new Trigger { Property = SoftKeyKeyDesign.IndicatorBrushProperty, Value = null };
             indicatorInactive.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed, "KeyIndicator"));
             template.Triggers.Add(indicatorInactive);
+            var darkSurfaceTrigger = new Trigger { Property = SoftKeyKeyDesign.KeyDarkSurfaceProperty, Value = true };
+            darkSurfaceTrigger.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyKeyDesign.KeySheenDark, "KeySheen"));
+            darkSurfaceTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenDarkTopBorder, "KeySheen"));
+            template.Triggers.Add(darkSurfaceTrigger);
+            var depressedTrigger = new Trigger { Property = SoftKeyKeyDesign.KeyDepressedProperty, Value = true };
+            depressedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyKeyDesign.KeySheenDepressedLight, "KeySheen"));
+            depressedTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenDepressedLightTopBorder, "KeySheen"));
+            depressedTrigger.Setters.Add(new Setter(OpacityProperty, 0.25, "KeyEdge"));
+            template.Triggers.Add(depressedTrigger);
+            var depressedDarkTrigger = new MultiTrigger
+            {
+                Conditions =
+                {
+                    new System.Windows.Condition(SoftKeyKeyDesign.KeyDarkSurfaceProperty, true),
+                    new System.Windows.Condition(SoftKeyKeyDesign.KeyDepressedProperty, true)
+                }
+            };
+            depressedDarkTrigger.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyKeyDesign.KeySheenDepressedDark, "KeySheen"));
+            depressedDarkTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenDepressedDarkTopBorder, "KeySheen"));
+            depressedDarkTrigger.Setters.Add(new Setter(OpacityProperty, 0.25, "KeyEdge"));
+            template.Triggers.Add(depressedDarkTrigger);
             template.VisualTree = raisedSurface;
         }
         else

@@ -52,7 +52,7 @@ partial class KeyboardWindow
 
         suggestionViewport = new Canvas { Margin = new Thickness(3, 3, 9, 3), ClipToBounds = true };
         suggestionViewport.SizeChanged += (_, _) => RefreshSuggestionButtons();
-        var suggestionButtonTemplate = KeyButtonTemplate(HorizontalAlignment.Stretch, cornerRadius: 4);
+        var suggestionButtonTemplate = KeyButtonTemplate(HorizontalAlignment.Stretch, cornerRadius: 7);
         for (int i = 0; i < sugg.Length; i++)
         {
             int n = i;
@@ -61,7 +61,7 @@ partial class KeyboardWindow
             sugg[i].Content = new TextBlock
             {
                 FontFamily = FontFamily, FontWeight = FontWeights.Normal, UseLayoutRounding = true,
-                Padding = new Thickness(5, 4, 5, 4), TextWrapping = TextWrapping.Wrap,
+                Padding = new Thickness(6, 3, 6, 3), TextWrapping = TextWrapping.Wrap,
                 TextAlignment = TextAlignment.Center, IsHitTestVisible = false
             };
             sugg[i].Template = suggestionButtonTemplate;
@@ -74,11 +74,9 @@ partial class KeyboardWindow
         var suggestionArea = new Grid();
         if (!secureMode)
         {
-            var suggestionTrayBrush = new SolidColorBrush(Color.FromRgb(0xE2, 0xDF, 0xD7));
-            suggestionTrayBrush.Freeze();
             suggestionArea.Children.Add(new Border
             {
-                Background = suggestionTrayBrush,
+                Background = SoftKeyKeyDesign.TraySurface,
                 BorderBrush = SoftKeyKeyDesign.MutedDivider,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
@@ -256,7 +254,8 @@ partial class KeyboardWindow
         deck.ColumnDefinitions.Add(Col(KeyboardLayout.NavigationColumnWeight));
         var tray = new Border
         {
-            Background = KeyboardTray, CornerRadius = new CornerRadius(10),
+            Background = KeyboardTray, BorderBrush = SoftKeyKeyDesign.MutedDivider,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
             Margin = new Thickness(-2, 0, -2, 0), IsHitTestVisible = false, SnapsToDevicePixels = true
         };
         Grid.SetColumnSpan(tray, 3);
