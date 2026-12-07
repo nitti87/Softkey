@@ -165,7 +165,7 @@ partial class KeyboardWindow
             keyboardHidden || WindowState == WindowState.Minimized, KeyboardHeaderHidden);
         dragKeyDockPreview?.SetHeaderHidden(KeyboardHeaderHidden);
         RefreshParkedSignInAutoclick();
-        if (secureMode) RefreshSignInHeaderAndStatus();
+        if (secureMode) RefreshSignInGripVisual();
         if (dragKeyStatus != null)
         {
             string status = dragKeyWin?.StatusText;

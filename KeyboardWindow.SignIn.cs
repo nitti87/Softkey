@@ -15,11 +15,11 @@ partial class KeyboardWindow
 {
     const double SignInMoveGripHeight = 20;
     const double SignInFullHeaderHeight = 38, SignInCompactHeaderHeight = 32, SignInHeaderDividerHeight = 1;
-    const double SignInActionHeight = 28, SignInCompactSpacing = 3, SignInCompactStatusHeight = 16;
+    const double SignInActionHeight = 28, SignInCompactSpacing = 3, SignInFullBottomSpacing = 2, SignInCompactBottomSpacing = 0;
     const double SignInParkedWidth = 200, SignInParkedHeight = 50;
     const double SignInParkedRightMargin = 12, SignInParkedBottomMargin = 64;
-    const double SignInPinWidth = 304, SignInPinHeight = 324;
-    const double SignInPinMinWidth = 280, SignInPinMinHeight = 216;
+    const double SignInPinWidth = 304, SignInPinHeight = 303;
+    const double SignInPinMinWidth = 280, SignInPinMinHeight = 195;
     const int SignInCompactRows = 4;
     static readonly Geometry SignInFoldGlyph = FrozenGeometry("M 3.5,4.2 L 8,8.7 L 12.5,4.2 M 2.5,12.2 H 13.5");
     static readonly Geometry SignInMoveToTopGlyph = FrozenGeometry("M 3,2.5 H 13 M 8,5.2 V 13.2 M 4.8,8.4 L 8,5.2 L 11.2,8.4");
@@ -33,18 +33,11 @@ partial class KeyboardWindow
     static readonly Brush SignInCapsuleHoverBrush = FrozenBrush(0xD6, 0xD2, 0xC9);
     static readonly Brush SignInSegmentTrackBrush = FrozenBrush(0xDF, 0xDC, 0xD4);
     static readonly Brush SignInGripHoverBrush = FrozenBrush(0xE2, 0xDF, 0xD7);
-    static readonly Brush SignInMutedBrush = FrozenBrush(0x68, 0x63, 0x5A);
-    static readonly Brush SignInGreenDotBrush = SoftKeyKeyDesign.StatusReadyDot;
-    static readonly Brush SignInGrayDotBrush = FrozenBrush(0x94, 0x8F, 0x86);
-    static readonly Brush SignInAmberDotBrush = FrozenBrush(0xA1, 0x7C, 0x32);
-    static readonly Brush SignInAmberTextBrush = FrozenBrush(0x8F, 0x5A, 0x20);
-    static readonly Brush SignInErrorDotBrush = FrozenBrush(0xB3, 0x42, 0x32);
     static readonly Brush SignInParkedDotBrush = FrozenBrush(0x9A, 0x95, 0x8C);
     Border signInMoveGrip, signInMoveGripBar, signInHeaderBand, signInRightCapsule, signInLettersSegment, signInSymbolsSegment, signInPinPanel, signInParkedGrip;
     TextBlock signInLettersText, signInSymbolsText, signInPinToggleText, signInPinEnterText;
     FrameworkElement signInPinKeypadGlyph;
     Path signInPinKeyboardGlyph, signInMoveEdgeGlyph;
-    UIElement signInStatus;
     Grid signInHeader, signInRoot, signInNavigation;
     Border signInParkedBar;
     Grid[] signInKeyRows;
@@ -415,7 +408,7 @@ partial class KeyboardWindow
         signInParkedAutoclick = new Button
         {
             MinWidth = 54, Height = 36, Focusable = false, BorderThickness = new Thickness(1),
-            Padding = new Thickness(4),
+            Padding = new Thickness(2),
             Template = CreateSignInPillTemplate(new CornerRadius(9), SoftKeyKeyDesign.SlateAccent, includeIndicator: true)
         };
         AutomationProperties.SetName(signInParkedAutoclick, "Autoklick");
@@ -434,7 +427,7 @@ partial class KeyboardWindow
         };
         outer.Children.Add(signInParkedBar);
         RefreshParkedSignInAutoclick();
-        RefreshSignInHeaderAndStatus();
+        RefreshSignInGripVisual();
         return outer;
     }
 
@@ -799,43 +792,6 @@ partial class KeyboardWindow
         signInMoveGripBar.Background = dragging || signInMoveHovered ? SoftKeyKeyDesign.SlateAccent : TitleBarDragGripBrush;
     }
 
-    void RefreshSignInStatus()
-    {
-        if (!secureMode || statusDot == null || signInStateBadge == null) return;
-        bool dragging = mouseActions.IsWindowDragging && draggedWindow == this;
-        if (!string.IsNullOrEmpty(statusMessage))
-        {
-            statusDot.Fill = SignInErrorDotBrush;
-            signInStateBadge.Visibility = Visibility.Collapsed;
-        }
-        else if (dragging)
-        {
-            statusDot.Fill = SignInAmberDotBrush;
-            signInStateBadge.Text = "Flyttar · vila för att släppa";
-            signInStateBadge.Foreground = SignInAmberTextBrush;
-            signInStateBadge.Visibility = Visibility.Visible;
-        }
-        else if (!cfg.AutoClick)
-        {
-            statusDot.Fill = SignInGrayDotBrush;
-            signInStateBadge.Text = "Autoklick pausat";
-            signInStateBadge.Foreground = SignInMutedBrush;
-            signInStateBadge.Visibility = Visibility.Visible;
-        }
-        else if (capsLockOn)
-        {
-            statusDot.Fill = SoftKeyKeyDesign.SlateAccent;
-            signInStateBadge.Text = "Caps Lock på";
-            signInStateBadge.Foreground = SoftKeyKeyDesign.SlateAccentText;
-            signInStateBadge.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            statusDot.Fill = SignInGreenDotBrush;
-            signInStateBadge.Visibility = Visibility.Collapsed;
-        }
-    }
-
     void CenterSignInMoveGripBar()
     {
         if (signInHeader == null || signInMoveGrip == null || signInMoveGripBar == null) return;
@@ -854,12 +810,6 @@ partial class KeyboardWindow
             ? targetLeft
             : (signInMoveGrip.ActualWidth - barWidth) / 2.0;
         signInMoveGripBar.Margin = new Thickness(left, 0, 0, 0);
-    }
-
-    void RefreshSignInHeaderAndStatus()
-    {
-        RefreshSignInGripVisual();
-        RefreshSignInStatus();
     }
 
     void ApplySignInRows()
@@ -945,8 +895,7 @@ partial class KeyboardWindow
         signInMoveEdge.Visibility = signInHide.Visibility = Visibility.Visible;
         UpdateSignInHeaderHeight();
         headerSpacing.Height = new GridLength(compact ? SignInCompactSpacing : SignInHeaderGap);
-        signInRoot.RowDefinitions[3].Height = new GridLength(compact ? SignInCompactStatusHeight : StatusRowHeight);
-        signInStatus.ClipToBounds = compact;
+        signInRoot.RowDefinitions[3].Height = new GridLength(compact ? SignInCompactBottomSpacing : SignInFullBottomSpacing);
         ApplySignInRows();
         UpdateKeyboardMinimumSize();
         UpdateDragKeyHostLocations();

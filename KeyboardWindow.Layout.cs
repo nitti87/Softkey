@@ -47,7 +47,7 @@ partial class KeyboardWindow
         headerSpacing = new RowDefinition { Height = new GridLength(secureMode ? SignInHeaderGap : DesktopHeaderGap) };
         root.RowDefinitions.Add(headerSpacing);
         root.RowDefinitions.Add(Row1());
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(StatusRowHeight) });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(secureMode ? SignInFullBottomSpacing : StatusRowHeight) });
         var keys = keyboardKeyGrid = BuildKeyDeck(KeyBtn, out var navigation, secureMode);
 
         suggestionViewport = new Canvas { Margin = new Thickness(3, 3, 9, 3), ClipToBounds = true };
@@ -175,10 +175,12 @@ partial class KeyboardWindow
         // Both hosts share the key layout. Only the small sign-in shell differs.
         var topBar = secureMode ? BuildSignInMoveGrip() : BuildDesktopHeader(menu);
 
-        var status = StatusRow();
-        if (secureMode) signInStatus = status;
-        Grid.SetColumn(status, 0); Grid.SetColumnSpan(status, root.ColumnDefinitions.Count); Grid.SetRow(status, 3);
-        root.Children.Add(status);
+        if (!secureMode)
+        {
+            var status = StatusRow();
+            Grid.SetColumn(status, 0); Grid.SetColumnSpan(status, root.ColumnDefinitions.Count); Grid.SetRow(status, 3);
+            root.Children.Add(status);
+        }
 
         wordMenuAnchor = new Border { Background = Brushes.Transparent };
         wordMenuAnchor.MouseLeftButtonDown += (_, e) =>

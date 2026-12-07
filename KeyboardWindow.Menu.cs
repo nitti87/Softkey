@@ -592,6 +592,8 @@ partial class KeyboardWindow
                     {
                         ClearFocusedSuggestions();
                         RefreshWordFeedback();
+                        // Clicking a different place in the same field may not raise a focus event.
+                        ScheduleDesktopTypingCheck();
                     }));
                 }
                 if (openMenu >= 0)

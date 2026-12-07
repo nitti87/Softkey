@@ -14,6 +14,7 @@ enum DragKeySymbol
 sealed class DragKeyButton : Button
 {
     const double DesktopIconSize = 22, SmallDesktopIconSize = 21;
+    internal const double SignInIconSize = 26;
     public static readonly CornerRadius FaceCornerRadius = new(5);
     static readonly CornerRadius SignInFaceCornerRadius = new(8);
     static readonly ControlTemplate ButtonTemplate = CreateTemplate(FaceCornerRadius);
@@ -30,7 +31,7 @@ sealed class DragKeyButton : Button
         this.symbol = symbol;
         this.signIn = signIn;
         FitTarget(DragKeySize.Normal, vertical: false);
-        Padding = signIn ? new Thickness(3) : new Thickness(0);
+        Padding = new Thickness(0);
         BorderThickness = new Thickness(1);
         Focusable = false;
         Cursor = System.Windows.Input.Cursors.Arrow;
@@ -66,7 +67,7 @@ sealed class DragKeyButton : Button
             artwork.Style = style;
         }
         else artwork.Source = DragKeySymbols.Image(symbol);
-        double length = signIn ? 18 : DesktopIconSize;
+        double length = signIn ? SignInIconSize : DesktopIconSize;
         return new Viewbox
         {
             Width = length, Height = length, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,

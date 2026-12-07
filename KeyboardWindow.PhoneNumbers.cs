@@ -59,9 +59,10 @@ partial class KeyboardWindow
         if (phoneNumberKey?.IsVisible != true || !Native.CanSendInput()) return;
         IntPtr previous = Native.ForegroundWindow;
         var field = focusedSuggestionField;
-        if (field is not { CanInsertText: true } || Native.InputTarget() != (field.Active, field.Focus))
+        if (field is not { CanInsertText: true } || readDesktopTypingTarget() != (field.Active, field.Focus))
         {
             ClearFocusedSuggestions();
+            ScheduleDesktopTypingCheck();
             return;
         }
         if (!CancelMouseAction() || !ReleaseHeldModifiers()) return;
@@ -76,7 +77,11 @@ partial class KeyboardWindow
             phoneNumberWindow = null;
             SetMainWindowActionsAvailable(true);
             if (!desktopSessionSuspended)
-                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Native.RestoreForegroundWindow(previous)));
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    Native.RestoreForegroundWindow(previous);
+                    ScheduleDesktopTypingCheck();
+                }));
         };
         SetMainWindowActionsAvailable(false);
         SuppressCurrentDwell();

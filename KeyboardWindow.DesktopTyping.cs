@@ -13,6 +13,7 @@ partial class KeyboardWindow
     readonly DesktopWordFieldReader desktopWordFieldReader = new();
     Func<DesktopWordField> readDesktopWordField;
     Func<(IntPtr Active, IntPtr Focus), Task<(DesktopWordField Field, string EmailPrefix)>> beginDesktopWordFieldRead;
+    Func<(IntPtr Active, IntPtr Focus), Task<(DesktopWordField Field, string EmailPrefix)>> beginDisplayedWordFieldRead;
     Func<(IntPtr Active, IntPtr Focus)> readDesktopTypingTarget = Native.InputTarget;
     const uint EventObjectFocus = 0x8005;
     const uint EventObjectValueChange = 0x800E;
@@ -29,7 +30,7 @@ partial class KeyboardWindow
     bool typingCheckQueuedWhileBusy;
     bool checkingDisplayedWord;
     CancellationTokenSource emailInsertion;
-    int focusVersion;
+    int focusVersion, typingFocusEventVersion;
     DesktopWordField focusedSuggestionField;
     string[] emailSuggestions = Array.Empty<string>();
     string emailPrefix = "";
@@ -101,6 +102,7 @@ partial class KeyboardWindow
                     || (window != field.Focus && window != field.Active))
                     return;
             }
+            else typingFocusEventVersion++;
             ScheduleDesktopTypingCheck();
         }
         catch (Exception ex)
@@ -139,26 +141,16 @@ partial class KeyboardWindow
         if (completedPasswordField is { } completed && target != (completed.Active, completed.Focus))
             completedPasswordField = null;
         if (focusedSuggestionField is { } field && target != (field.Active, field.Focus)) SetFocusedSuggestionField(null);
-        int version = focusVersion;
-        var check = displayedWordFieldReader.BeginRead(target, includePassword: cfg.SpecificSuggestionsEnabled,
-            includeEmailPrefix: cfg.SpecificSuggestionsEnabled);
+        int version = focusVersion, eventVersion = typingFocusEventVersion;
+        var check = beginDisplayedWordFieldRead(target);
         if (check == null) return;
         checkingDisplayedWord = true;
         try
         {
-            // A delayed provider has not reported a focus change.
+            // Let the next focus check run even if an accessibility provider is slow.
             using var delayCancel = new CancellationTokenSource();
-            bool completedInTime = await Task.WhenAny(check, Task.Delay(160, delayCancel.Token)) == check;
+            await Task.WhenAny(check, Task.Delay(160, delayCancel.Token));
             delayCancel.Cancel();
-            if (!completedInTime) return;
-            var actual = await check;
-            if (!Dispatcher.HasShutdownStarted && IsVisible && !desktopSessionSuspended && !mainWindowActionsLocked
-                && focusVersion == version && readDesktopTypingTarget() == target)
-                SetFocusedSuggestionField(actual.Field, actual.EmailPrefix);
-        }
-        catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
-        {
-            System.Diagnostics.Trace.TraceWarning("SoftKey desktop typing poll skipped ({0}).", ex.GetType().Name);
         }
         finally
         {
@@ -169,6 +161,24 @@ partial class KeyboardWindow
                 ScheduleDesktopTypingCheck();
             }
             else typingCheckQueuedWhileBusy = false;
+        }
+        try
+        {
+            var actual = await check;
+            if (Dispatcher.HasShutdownStarted || !IsVisible || inputRecoveryPending || desktopSessionSuspended || mainWindowActionsLocked)
+                return;
+            if (eventVersion != typingFocusEventVersion || (version != focusVersion && focusedSuggestionField == null))
+            {
+                // A fresh read may have been skipped while the same provider was busy.
+                ScheduleDesktopTypingCheck();
+                return;
+            }
+            if (version == focusVersion && readDesktopTypingTarget() == target)
+                SetFocusedSuggestionField(actual.Field, actual.EmailPrefix);
+        }
+        catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+        {
+            System.Diagnostics.Trace.TraceWarning("SoftKey desktop typing poll skipped ({0}).", ex.GetType().Name);
         }
     }
 

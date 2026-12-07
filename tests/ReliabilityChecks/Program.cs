@@ -649,7 +649,7 @@ static class Program
             Check(Get(window, "wordListWin") == null, "personal word management cannot open at sign-in");
             Call(window, "SaveSettings");
             Check(Get(window, "storage") == null, "saving sign-in preferences never opens a personal data store");
-            Check(((TextBlock)Get(window, "statusText")).Text == "Inloggning", "sign-in status contains no typed word");
+            Check(Get(window, "statusText") == null, "sign-in omits the status bar");
             Check(((Button[])Get(window, "sugg")).All(b => b.Visibility == Visibility.Collapsed), "all sign-in word suggestions stay hidden");
             Check(((Image)Get(window, "emptySuggestionsIcon")).Visibility == Visibility.Collapsed, "sign-in does not display the prediction placeholder");
             var headers = (Button[])Get(window, "menuHeaders");

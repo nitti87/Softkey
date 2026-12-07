@@ -46,7 +46,6 @@ partial class KeyboardWindow : Window
     readonly DispatcherTimer dwellTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
     TextBlock statusText;
     System.Windows.Shapes.Ellipse statusDot;
-    TextBlock signInStateBadge;
     Border updateConnectionStatus;
     Viewbox updateConnectionIconBox;
     TextBlock dragKeyStatus;
@@ -82,6 +81,8 @@ partial class KeyboardWindow : Window
         {
             readDesktopWordField = desktopWordFieldReader.Read;
             beginDesktopWordFieldRead = target => desktopWordFieldReader.BeginRead(target);
+            beginDisplayedWordFieldRead = target => displayedWordFieldReader.BeginRead(target,
+                includePassword: cfg.SpecificSuggestionsEnabled, includeEmailPrefix: cfg.SpecificSuggestionsEnabled);
             savedTextStore = new SavedTextStore(storage);
             _ = Task.Run(savedTextStore.EnsureRecoveryCopy);
         }
@@ -102,7 +103,9 @@ partial class KeyboardWindow : Window
         UpdateKeyboardMinimumSize();
         var workArea = SystemParameters.WorkArea;
         Width = Math.Clamp(cfg.WindowWidth + DockWidth(cfg.DragKeyPlacement), MinWidth, Math.Max(MinWidth, workArea.Width));
-        Height = Math.Clamp(cfg.WindowHeight + DockHeight(cfg.DragKeyPlacement), MinHeight, Math.Max(MinHeight, workArea.Height));
+        double initialHeight = cfg.WindowHeight + DockHeight(cfg.DragKeyPlacement)
+            - (secureMode ? StatusRowHeight - SignInFullBottomSpacing : 0);
+        Height = Math.Clamp(initialHeight, MinHeight, Math.Max(MinHeight, workArea.Height));
         RestoreDragKeyResizeReference();
         Background = WindowSurface;
         Foreground = SoftKeyPopupDesign.PrimaryText;
@@ -224,7 +227,7 @@ partial class KeyboardWindow : Window
                 return;
             }
             MinWidth = MinimumWindowWidth() + DockWidth(cfg.DragKeyPlacement) * WindowResizeGeometry.MaxPanelScale;
-            MinHeight = MinimumWindowHeight() + (signInCompact ? CompactBottomInset : -RemovedCompactBottomPadding);
+            MinHeight = MinimumWindowHeight() + CompactBottomInset;
             return;
         }
         // Reserve room for docking and for the key faces when the gaps grow.
@@ -251,11 +254,12 @@ partial class KeyboardWindow : Window
         int gap = KeyboardLayout.ScaledGap(cfg.VerticalKeyGap, cfg.KeyFontSizePercent);
         double keyRowHeight = minKeyFontSize / 0.40 + Math.Max(0, gap - Settings.DefaultKeyGap);
         if (signInCompact)
-            return SignInHeaderTotalHeight + SignInCompactSpacing + SignInCompactStatusHeight + SignInCompactRows * keyRowHeight;
+            return SignInHeaderTotalHeight + SignInCompactSpacing + SignInCompactBottomSpacing + SignInCompactRows * keyRowHeight;
         double headerHeight = secureMode ? SignInHeaderTotalHeight
             : cfg.MenuAboveDragKey ? DesktopMenuRowHeight : 25;
         double headerGap = secureMode ? SignInHeaderGap : 8;
-        double clientHeight = headerHeight + headerGap + KeyboardLayout.Rows.Length * keyRowHeight + StatusRowHeight;
+        double bottomHeight = secureMode ? SignInFullBottomSpacing : StatusRowHeight;
+        double clientHeight = headerHeight + headerGap + KeyboardLayout.Rows.Length * keyRowHeight + bottomHeight;
         return secureMode ? clientHeight : (clientHeight + DesktopTitleBarTotalHeight + CompactBottomInset) * 1.10;
     }
 
@@ -371,7 +375,7 @@ partial class KeyboardWindow : Window
     void ApplyKeyboardLabels(IntPtr observedLayout)
     {
         RefreshModifierStatus();
-        if (secureMode) RefreshSignInHeaderAndStatus();
+        if (secureMode) RefreshSignInGripVisual();
         bool shift = held.Any(k => k.Label == "Sft");
         bool altGr = held.Any(k => k.Label == "AltGr");
         int layer = (shift ? 1 : 0) | (altGr ? 2 : 0) | (capsLockOn ? 4 : 0);
@@ -609,10 +613,13 @@ partial class KeyboardWindow : Window
             else b.FontSize = fs;
         }
         if (suggestionCandidates.Length > 0) RefreshSuggestionButtons();
-        statusText.FontSize = Math.Min(StatusFontSize, fs);
-        if (dragKeyStatus != null) dragKeyStatus.FontSize = statusText.FontSize;
-        if (updateConnectionIconBox != null)
-            updateConnectionIconBox.Width = updateConnectionIconBox.Height = Math.Clamp(statusText.FontSize + 1.5, 11, 13.5);
+        if (statusText != null)
+        {
+            statusText.FontSize = Math.Min(StatusFontSize, fs);
+            if (dragKeyStatus != null) dragKeyStatus.FontSize = statusText.FontSize;
+            if (updateConnectionIconBox != null)
+                updateConnectionIconBox.Width = updateConnectionIconBox.Height = Math.Clamp(statusText.FontSize + 1.5, 11, 13.5);
+        }
         ScaleMenuText(fs);
     }
 
@@ -643,7 +650,7 @@ partial class KeyboardWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         statusText = new TextBlock
         {
-            Text = secureMode ? "Inloggning" : "Redo",
+            Text = "Redo",
             FontFamily = new FontFamily("Segoe UI"),
             FontSize = StatusFontSize,
             FontWeight = FontWeights.SemiBold,
@@ -655,54 +662,34 @@ partial class KeyboardWindow : Window
         TextOptions.SetTextFormattingMode(statusText, TextFormattingMode.Display);
         Grid.SetColumn(statusText, nextColumn++);
         row.Children.Add(statusText);
-        if (secureMode)
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        dragKeyStatus = new TextBlock
         {
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            signInStateBadge = new TextBlock
-            {
-                FontSize = StatusFontSize,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = SoftKeyPopupDesign.SecondaryText,
-                VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed,
-                IsHitTestVisible = false
-            };
-            TextOptions.SetTextFormattingMode(signInStateBadge, TextFormattingMode.Display);
-            AutomationProperties.SetLiveSetting(signInStateBadge, AutomationLiveSetting.Polite);
-            Grid.SetColumn(signInStateBadge, nextColumn);
-            row.Children.Add(signInStateBadge);
-        }
-        if (!secureMode)
+            Foreground = SoftKeyKeyDesign.SlateAccentText, FontSize = StatusFontSize, FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 185,
+            Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false
+        };
+        AutomationProperties.SetLiveSetting(dragKeyStatus, AutomationLiveSetting.Polite);
+        Grid.SetColumn(dragKeyStatus, nextColumn++);
+        row.Children.Add(dragKeyStatus);
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        modifierStatus = new TextBlock
         {
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            dragKeyStatus = new TextBlock
-            {
-                Foreground = SoftKeyKeyDesign.SlateAccentText, FontSize = StatusFontSize, FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 185,
-                Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false
-            };
-            AutomationProperties.SetLiveSetting(dragKeyStatus, AutomationLiveSetting.Polite);
-            Grid.SetColumn(dragKeyStatus, nextColumn++);
-            row.Children.Add(dragKeyStatus);
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            modifierStatus = new TextBlock
-            {
-                Foreground = SoftKeyKeyDesign.SlateAccent, FontSize = StatusFontSize,
-                FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(modifierStatus, nextColumn++);
-            row.Children.Add(modifierStatus);
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            updateConnectionStatus = CreateDiscreetOfflineIcon(out updateConnectionIconBox);
-            Grid.SetColumn(updateConnectionStatus, nextColumn);
-            row.Children.Add(updateConnectionStatus);
-        }
+            Foreground = SoftKeyKeyDesign.SlateAccent, FontSize = StatusFontSize,
+            FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(modifierStatus, nextColumn++);
+        row.Children.Add(modifierStatus);
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        updateConnectionStatus = CreateDiscreetOfflineIcon(out updateConnectionIconBox);
+        Grid.SetColumn(updateConnectionStatus, nextColumn);
+        row.Children.Add(updateConnectionStatus);
         return new Border
         {
             Background = WindowSurface,
             BorderBrush = SoftKeyKeyDesign.MutedDivider,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = secureMode ? new Thickness(10, 0, 8, 0) : new Thickness(8, 0, 6, 0),
+            Padding = new Thickness(8, 0, 6, 0),
             UseLayoutRounding = true,
             Child = row
         };
@@ -841,7 +828,7 @@ partial class KeyboardWindow : Window
         {
             SyncCapsLock();
             RefreshKeyboardLabels();
-            RefreshSignInHeaderAndStatus();
+            RefreshSignInGripVisual();
         }
     }
 

@@ -10,7 +10,12 @@ readonly record struct DragKeySize(double HorizontalWidth, double TopHeight, dou
         new Thickness(3, 1, 3, 3), new Thickness(2), new Thickness(2, 1, 2, 1));
     public static DragKeySize Small { get; } = new(314, 35, 68, 17, 24,
         new Thickness(4, 3, 4, 4), new Thickness(1), new Thickness(1, 0, 1, 1));
-    public static DragKeySize SignInNormal { get; } = Normal with { HorizontalWidth = 44 };
+    public static DragKeySize SignInNormal { get; } = Normal with
+    {
+        HorizontalWidth = 44,
+        ButtonHeight = 30,
+        HorizontalButtonMargin = new Thickness(2, 1, 2, 1)
+    };
     public static DragKeySize FromSetting(bool small) => small ? Small : Normal;
 
     public static DragKeySize FromSetting(bool small, int buttonGap, int groupGap)

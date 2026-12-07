@@ -313,7 +313,7 @@ static class StartupChecks
             var rightCapsule = Field<Border>(keyboard, "signInRightCapsule");
             var pinButton = Field<Button>(keyboard, "signInPinButton");
             var moveEdgeButton = Field<Button>(keyboard, "signInMoveEdge");
-            var statusBadge = Field<TextBlock>(keyboard, "signInStateBadge");
+            var signInRoot = Field<Grid>(keyboard, "signInRoot");
             var moveGripBar = Field<Border>(keyboard, "signInMoveGripBar");
             double barCenter = moveGripBar.TranslatePoint(new Point(moveGripBar.ActualWidth / 2, 0), header).X;
             Check(dock.Parent == header && fold.IsVisible && fold.ActualWidth >= 48
@@ -322,18 +322,9 @@ static class StartupChecks
                 && rightCapsule.IsVisible && pinButton.IsVisible && moveEdgeButton.IsVisible
                 && Math.Abs(barCenter - header.ActualWidth / 2) <= 2,
                 "the full header pairs the compact Autoclick dock with a centered grip and the unified PIN, edge-jump and fold capsule");
-            Check(Field<TextBlock>(keyboard, "statusText").Text == "Inloggning"
-                && statusBadge.IsVisible && statusBadge.Text == "Autoklick pausat",
-                "the sign-in status row reports paused Autoclick without revealing keys");
+            Check(Field<TextBlock>(keyboard, "statusText") == null && signInRoot.RowDefinitions[3].Height.Value == 2,
+                "the full sign-in view omits the bottom status bar and keeps only a compact bottom spacer");
             Call(keyboard, "ToggleAutoClick");
-            Check(!statusBadge.IsVisible,
-                "resuming Autoclick clears the paused status badge");
-            keyboard.GetType().GetField("capsLockOn", Fields).SetValue(keyboard, true);
-            Call(keyboard, "RefreshSignInStatus");
-            Check(statusBadge.IsVisible && statusBadge.Text == "Caps Lock på",
-                "active Caps Lock is surfaced on the sign-in status bar");
-            keyboard.GetType().GetField("capsLockOn", Fields).SetValue(keyboard, false);
-            Call(keyboard, "RefreshSignInStatus");
             RenderAdaptive("signin-adaptive-full.png");
 
             Native.GetWindowRect(handle, out var beforePin);
@@ -416,8 +407,9 @@ static class StartupChecks
 
             var small = Area(854, 480);
             keyboard.ArrangeAdaptiveSignIn(workArea: small);
-            Check(Field<bool>(keyboard, "signInCompact") && !Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(small),
-                "the compact keyboard keeps the middle free at a logical 854 by 480");
+            Check(Field<bool>(keyboard, "signInCompact") && !Field<bool>(keyboard, "signInParked") && LeavesMiddleClear(small)
+                && signInRoot.RowDefinitions[3].Height.Value == 0,
+                "the compact keyboard keeps the middle free at a logical 854 by 480 without a status bar");
             var compactEnter = Field<Button>(keyboard, "signInEnter");
             Check(!compactEnter.IsVisible, "the compact letters page omits the duplicate header Enter button");
             RenderAdaptive("signin-adaptive-compact.png");
@@ -469,7 +461,9 @@ static class StartupChecks
             void CheckParkedAutoclick(bool active)
             {
                 var icon = active ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused;
-                Check(autoClick.Content is Viewbox { Child: Image artwork } && artwork.Source == DragKeySymbols.Image(icon)
+                Check(autoClick.Content is Viewbox { Child: Image artwork } viewbox
+                    && artwork.Source == DragKeySymbols.Image(icon)
+                    && viewbox.Width == DragKeyButton.SignInIconSize && viewbox.Height == DragKeyButton.SignInIconSize
                     && (autoClick.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty) == SoftKeyKeyDesign.SlateAccent) == active
                     && AutomationProperties.GetItemStatus(autoClick) == (active ? "På" : "Av"),
                     "the parked Autoclick icon, dot, and accessible status reflect the current setting");
@@ -2319,12 +2313,14 @@ static class StartupChecks
                     var control = KeyboardLayout.Rows.SelectMany(r => r).First(k => k.Label == "Ctl");
                     var alt = KeyboardLayout.Rows.SelectMany(r => r).First(k => k.Label == "Alt");
                     var delete = KeyboardLayout.NavigationKeys.Single(k => k.Label == "Del");
-                    string idleStatus = restricted ? "Inloggning" : "Redo";
+                    bool StatusRowClear() => restricted
+                        ? Field<TextBlock>(window, "statusText") == null
+                        : Field<TextBlock>(window, "statusText").Text == "Redo";
                     Call(window, "Press", control); Call(window, "Press", alt);
-                    Check(held.Count == 2 && Field<TextBlock>(window, "statusText").Text == idleStatus,
+                    Check(held.Count == 2 && StatusRowClear(),
                         "Ctrl and Alt stay active on their keys without being echoed in the status row");
                     Call(window, "Press", delete);
-                    Check(requests == 1 && ordinaryKeys == 0 && held.Count == 0 && Field<TextBlock>(window, "statusText").Text == idleStatus,
+                    Check(requests == 1 && ordinaryKeys == 0 && held.Count == 0 && StatusRowClear(),
                         "Ctrl+Alt+Delete uses SAS, clears its modifiers and leaves the status row free of key names");
                     Call(window, "Press", delete);
                     Check(ordinaryKeys == 1 && requests == 1, "ordinary Delete remains an ordinary key");
@@ -4063,11 +4059,20 @@ static class StartupChecks
         int hit = Native.HitTestAt(edge, handle);
         Check(WindowResizeGeometry.FromHitTest(hit) == WindowResizeEdges.Top,
             $"{mode}: the top edge still supports resizing ({hit})");
-        var statusGrid = (Grid)Field<TextBlock>(window, "statusText").Parent;
-        var status = (Border)statusGrid.Parent;
         double scale = VisualTreeHelper.GetDpi(window).DpiScaleY;
-        double gap = (bounds.Bottom - status.PointToScreen(new Point(0, status.ActualHeight)).Y) / scale;
-        Check(gap >= 0 && gap <= 3.5, $"{mode}: the status row ends within 3.5 DIP of the bottom edge ({gap:0.##})");
+        if (Field<TextBlock>(window, "statusText") is { } statusLabel)
+        {
+            var statusGrid = (Grid)statusLabel.Parent;
+            var status = (Border)statusGrid.Parent;
+            double gap = (bounds.Bottom - status.PointToScreen(new Point(0, status.ActualHeight)).Y) / scale;
+            Check(gap >= 0 && gap <= 3.5, $"{mode}: the status row ends within 3.5 DIP of the bottom edge ({gap:0.##})");
+        }
+        else
+        {
+            var keyGrid = Field<Grid>(window, "keyboardKeyGrid");
+            double gap = (bounds.Bottom - keyGrid.PointToScreen(new Point(0, keyGrid.ActualHeight)).Y) / scale;
+            Check(gap >= 0 && gap <= 6.5, $"{mode}: the sign-in key deck ends cleanly near the bottom edge without a status bar ({gap:0.##})");
+        }
         edge.Y = bounds.Bottom - 1;
         hit = Native.HitTestAt(edge, handle);
         Check(WindowResizeGeometry.FromHitTest(hit) == WindowResizeEdges.Bottom,
@@ -5194,10 +5199,11 @@ static class StartupChecks
             var autoClick = Field<DragKeyButton>(logonToolbar, "autoClick");
             var artwork = (Viewbox)autoClick.Content;
             Check(artwork.Child is Image icon && icon.Source == DragKeySymbols.Image(DragKeySymbol.AutoClick)
-                && artwork.Width == 18 && artwork.Height == 18 && autoClick.Padding == new Thickness(3),
-                "the sign-in panel shares the desktop AutoClick drawing inside its original icon bounds");
+                && artwork.Width == DragKeyButton.SignInIconSize && artwork.Height == DragKeyButton.SignInIconSize
+                && autoClick.Padding == new Thickness(0),
+                "the sign-in panel shares the desktop AutoClick drawing at its enlarged icon size");
             var signInIcon = (DragKeyIconImage)artwork.Child;
-            Check(signInIcon.UsesCompactArtwork == (18 * VisualTreeHelper.GetDpi(signInIcon).DpiScaleX < DragKeyIconImage.CompactPixelLimit),
+            Check(signInIcon.UsesCompactArtwork == (DragKeyButton.SignInIconSize * VisualTreeHelper.GetDpi(signInIcon).DpiScaleX < DragKeyIconImage.CompactPixelLimit),
                 "sign-in chooses the AutoClick drawing for the actual screen pixel size");
         }
         finally { logonToolbar.CloseWithApplication(); }
@@ -5478,6 +5484,7 @@ static class StartupChecks
             var field = new DesktopWordField((IntPtr)1, (IntPtr)2, "text");
             typeof(KeyboardWindow).GetField("focusedSuggestionField", Fields).SetValue(keyboard, field);
             typeof(KeyboardWindow).GetField("wordField", Fields).SetValue(keyboard, field);
+            Call(keyboard, "RefreshWordFeedback");
             typeof(KeyboardWindow).GetField("readDesktopTypingTarget", Fields)
                 .SetValue(keyboard, (Func<(IntPtr, IntPtr)>)(() => (field.Active, field.Focus)));
             Call(keyboard, "PollDesktopTyping", null, EventArgs.Empty);
@@ -5485,6 +5492,12 @@ static class StartupChecks
                 "an unavailable focus sample leaves the word and suggestions visible");
 
             var status = Field<TextBlock>(keyboard, "statusText");
+            var phoneKey = Field<Button>(keyboard, "phoneNumberKey");
+            Check(phoneKey.IsVisible, "a verified writable text field offers the phone shortcut");
+            var focusRead = new TaskCompletionSource<(DesktopWordField, string)>();
+            typeof(KeyboardWindow).GetField("beginDisplayedWordFieldRead", Fields)
+                .SetValue(keyboard, (Func<(IntPtr, IntPtr), Task<(DesktopWordField, string)>>)(_ => focusRead.Task));
+            typeof(KeyboardWindow).GetField("typingTimerCompletedOneShot", Fields).SetValue(keyboard, true);
             var margin = status.PointToScreen(new Point(status.ActualWidth - 2, status.ActualHeight / 2));
             var hookDataType = typeof(KeyboardWindow).GetNestedType("MouseHookData", BindingFlags.NonPublic);
             IntPtr click = Marshal.AllocHGlobal(Marshal.SizeOf(hookDataType));
@@ -5506,8 +5519,35 @@ static class StartupChecks
                 Check(status.Text == "Redo" && Visible().Length == 0
                     && Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
                     "the outside-click handler clears the word, suggestions and mouse hook after an external click");
+                Pump(205);
+                Check(!phoneKey.IsVisible && !Field<bool>(keyboard, "checkingDisplayedWord"),
+                    "the phone shortcut stays hidden until the asynchronous focus sample verifies the text field");
+                focusRead.SetResult((field, null));
+                Pump();
+                Check(phoneKey.IsVisible && status.Text == "Redo" && Visible().Length == 0,
+                    "clicking in the same external field restores the phone shortcut after a slow sample without restoring the cleared word");
+                phoneKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var picker = Field<PhoneNumberWindow>(keyboard, "phoneNumberWindow");
+                Check(picker is { IsVisible: true }, "the recovered phone shortcut opens the number picker");
+                picker.Close();
+                for (int attempt = 0; attempt < 20 && !phoneKey.IsVisible; attempt++) Pump(50);
+                Check(phoneKey.IsVisible, "closing the picker restores the shortcut in the same writable field");
             }
             finally { Marshal.FreeHGlobal(click); }
+
+            var staleRead = new TaskCompletionSource<(DesktopWordField, string)>();
+            var readOnlyField = field with { ElementId = "readonly", CanInsertText = false };
+            typeof(KeyboardWindow).GetField("beginDisplayedWordFieldRead", Fields)
+                .SetValue(keyboard, (Func<(IntPtr, IntPtr), Task<(DesktopWordField, string)>>)(_ =>
+                    staleRead.Task.IsCompleted ? Task.FromResult<(DesktopWordField, string)>((readOnlyField, null)) : staleRead.Task));
+            Call(keyboard, "ClearFocusedSuggestions");
+            Call(keyboard, "PollDesktopTyping", null, EventArgs.Empty);
+            Pump(200);
+            Call(keyboard, "OnDesktopTypingWinEvent", IntPtr.Zero, 0x8005u, IntPtr.Zero, 0, 0, 0u, 0u);
+            staleRead.SetResult((field, null));
+            Pump(120);
+            Check(!phoneKey.IsVisible && Field<DesktopWordField>(keyboard, "focusedSuggestionField") == readOnlyField,
+                "a late writable-field sample is replaced after focus moves to a read-only field sharing the same native window");
 
             var typingTimer = Field<DispatcherTimer>(keyboard, "desktopTypingTimer");
             if (Field<IntPtr>(keyboard, "typingForegroundHook") != IntPtr.Zero

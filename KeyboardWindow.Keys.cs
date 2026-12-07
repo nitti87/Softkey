@@ -49,10 +49,10 @@ partial class KeyboardWindow
 
     void RefreshStatusText()
     {
+        if (statusText == null) return;
         bool showingWord = HasWordOnStatusRow;
         if (openMenu == WordMenuIndex && (!showingWord || statusText.Text != currentWord)) CloseMenu();
-        statusText.Text = showingWord ? currentWord : statusMessage ?? (secureMode ? "Inloggning" : "Redo");
-        if (secureMode) RefreshSignInStatus();
+        statusText.Text = showingWord ? currentWord : statusMessage ?? "Redo";
     }
 
     void ShowStatusMessage(string message)
