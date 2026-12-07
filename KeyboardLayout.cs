@@ -8,8 +8,8 @@ static class KeyboardLayout
 {
     public const double SuggestionColumnWeight = 104;
     public const double KeyboardColumnWeight = 688;
-    public const double NavigationColumnWeight = 60;
-    public const double NavigationGapWeight = 32;
+    public const double NavigationColumnWeight = 70;
+    public const double NavigationGapWeight = 22;
     public const double KeyAreaWeight = KeyboardColumnWeight + NavigationGapWeight + NavigationColumnWeight;
     public const double KeyUnitsPerRow = 16.5;
     public const double TotalColumnWeight = SuggestionColumnWeight + KeyAreaWeight;
@@ -59,9 +59,9 @@ static class KeyboardLayout
             .ToArray(),
         new[]
         {
-            K("Ctl", 0x1D, 1.3, modifier: true), K("Win", 0x5B, 1, extended: true, modifier: true),
-            K("Alt", 0x38, 1.2, modifier: true), K("Space", 0x39, 4.35),
-            K("AltGr", 0x38, 1.35, extended: true, modifier: true), K("Win", 0x5C, 1, extended: true, modifier: true),
+            K("Ctl", 0x1D, 1.3, modifier: true), K("Win", 0x5B, 1.15, extended: true, modifier: true),
+            K("Alt", 0x38, 1.2, modifier: true), K("Space", 0x39, 4.0),
+            K("AltGr", 0x38, 1.4, extended: true, modifier: true), K("Win", 0x5C, 1.15, extended: true, modifier: true),
             K("Menu", 0x5D, 1, extended: true), K("Ctl", 0x1D, 1.3, extended: true, modifier: true),
             K("←", 0x4B, extended: true), K("→", 0x4D, extended: true), K("↑", 0x48, extended: true), K("↓", 0x50, extended: true)
         }
@@ -75,7 +75,7 @@ static class KeyboardLayout
         var numberRow = Rows[1];
         var backspace = numberRow[^2];
         var pause = numberRow[^1];
-        rows[0] = [.. Rows[0], pause];
+        rows[0] = [.. Rows[0].Select(k => k with { W = 1.33 }), pause with { W = 1.54 }];
         rows[1] = [.. numberRow[..^2], backspace with { W = backspace.W + pause.W }];
         return rows;
     }

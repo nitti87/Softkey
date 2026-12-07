@@ -38,55 +38,26 @@ static class SoftKeyKeyDesign
     public static readonly Brush HoverBorder = FrozenBrush(0x5D, 0x85, 0xA8);
     public static readonly Brush HoverShadow = FrozenBrush(0x7C, 0x9B, 0xB5);
     public static readonly Brush EnterShadow = FrozenBrush(0x19, 0x34, 0x4C);
-    public static readonly Brush PressedShadow = FrozenBrush(0x98, 0xAE, 0xC2);
+    public static readonly Brush PressedShadow = FrozenBrush(0x6E, 0x94, 0xB4);
     public static readonly Brush DockCapsuleSurface = FrozenBrush(0xE3, 0xE0, 0xD8);
     public static readonly Brush DockCapsuleBorder = FrozenBrush(0xC7, 0xC2, 0xB7);
     public static readonly Brush StatusReadyDot = FrozenBrush(0x27, 0x5A, 0x3F);
+    public static readonly Brush CapsInactiveIndicator = FrozenBrush(0xBD, 0xB8, 0xAC);
+    public static readonly Brush TopSuggestionFace = Brushes.White;
 
     public static readonly DependencyProperty EdgeBrushProperty = DependencyProperty.RegisterAttached(
         "EdgeBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(Shadow));
-    public static readonly DependencyProperty KeyDepressedProperty = DependencyProperty.RegisterAttached(
-        "KeyDepressed", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
     public static readonly DependencyProperty KeyDarkSurfaceProperty = DependencyProperty.RegisterAttached(
         "KeyDarkSurface", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
 
-    public static readonly Brush KeySheenLight = FrozenVerticalGradient(
-        (0.00, Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF)),
-        (0.24, Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF)),
-        (0.76, Color.FromArgb(0x00, 0x23, 0x21, 0x1E)),
-        (1.00, Color.FromArgb(0x16, 0x23, 0x21, 0x1E)));
-    public static readonly Brush KeySheenLightTopBorder = FrozenBrush(0xE6, 0xFF, 0xFF, 0xFF);
-    public static readonly Brush KeySheenDark = FrozenVerticalGradient(
-        (0.00, Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)),
-        (0.26, Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF)),
-        (0.72, Color.FromArgb(0x00, 0x0A, 0x18, 0x26)),
-        (1.00, Color.FromArgb(0x28, 0x0A, 0x18, 0x26)));
-    public static readonly Brush KeySheenDarkTopBorder = FrozenBrush(0x42, 0xFF, 0xFF, 0xFF);
-    public static readonly Brush KeySheenDepressedLight = FrozenVerticalGradient(
-        (0.00, Color.FromArgb(0x26, 0x1E, 0x3E, 0x5A)),
-        (0.28, Color.FromArgb(0x00, 0x1E, 0x3E, 0x5A)),
-        (1.00, Color.FromArgb(0x00, 0x1E, 0x3E, 0x5A)));
-    public static readonly Brush KeySheenDepressedLightTopBorder = FrozenBrush(0x38, 0x1E, 0x3E, 0x5A);
-    public static readonly Brush KeySheenDepressedDark = FrozenVerticalGradient(
-        (0.00, Color.FromArgb(0x40, 0x08, 0x15, 0x22)),
-        (0.30, Color.FromArgb(0x00, 0x08, 0x15, 0x22)),
-        (1.00, Color.FromArgb(0x00, 0x08, 0x15, 0x22)));
-    public static readonly Brush KeySheenDepressedDarkTopBorder = FrozenBrush(0x5A, 0x08, 0x15, 0x22);
+    public static readonly Brush KeySheenLightTopBorder = FrozenBrush(0xD9, 0xFF, 0xFF, 0xFF);
+    public static readonly Brush KeySheenDarkTopBorder = FrozenBrush(0x38, 0xFF, 0xFF, 0xFF);
 
     static Brush FrozenBrush(byte r, byte g, byte b) => FrozenBrush(0xFF, r, g, b);
 
     static Brush FrozenBrush(byte a, byte r, byte g, byte b)
     {
         var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-        brush.Freeze();
-        return brush;
-    }
-
-    static Brush FrozenVerticalGradient(params (double Offset, Color Color)[] stops)
-    {
-        var collection = new GradientStopCollection(stops.Length);
-        foreach (var (offset, color) in stops) collection.Add(new GradientStop(color, offset));
-        var brush = new LinearGradientBrush(collection, new Point(0, 0), new Point(0, 1));
         brush.Freeze();
         return brush;
     }

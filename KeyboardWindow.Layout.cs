@@ -80,7 +80,7 @@ partial class KeyboardWindow
                 BorderBrush = SoftKeyKeyDesign.MutedDivider,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
-                Margin = new Thickness(0, 0, 6, 0),
+                Margin = new Thickness(0, -1, 6, 0),
                 IsHitTestVisible = false,
                 SnapsToDevicePixels = true
             });
@@ -106,27 +106,10 @@ partial class KeyboardWindow
         };
         System.Windows.Automation.AutomationProperties.SetName(emptySuggestionsIcon, "Inga ordförslag");
 
-        var slotBarBrush = new SolidColorBrush(Color.FromRgb(0xD3, 0xCF, 0xC5));
-        slotBarBrush.Freeze();
-        Border PlaceholderBar(double widthFraction, double bottomMargin) => new()
-        {
-            Height = 4, Width = widthFraction, CornerRadius = new CornerRadius(2),
-            Background = slotBarBrush, HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 0, 0, bottomMargin), IsHitTestVisible = false
-        };
-        var placeholderSlots = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(10, 14, 16, 0),
-            IsHitTestVisible = false,
-            Children = { PlaceholderBar(46, 7), PlaceholderBar(38, 7), PlaceholderBar(42, 0) }
-        };
-        var emptyBadgeSurface = new SolidColorBrush(Color.FromRgb(0xF6, 0xF4, 0xEF));
-        emptyBadgeSurface.Freeze();
         var emptyIconBadge = new Border
         {
-            Width = 36, Height = 36, CornerRadius = new CornerRadius(8),
-            Background = emptyBadgeSurface, BorderBrush = SoftKeyKeyDesign.MutedDivider,
+            Width = 36, Height = 36, CornerRadius = new CornerRadius(9),
+            Background = SoftKeyKeyDesign.LetterFace, BorderBrush = SoftKeyKeyDesign.MutedDivider,
             BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center,
             Child = emptySuggestionsIcon, IsHitTestVisible = false
         };
@@ -140,13 +123,12 @@ partial class KeyboardWindow
         var emptyCenterStack = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(2, 16, 8, 4), IsHitTestVisible = false,
+            Margin = new Thickness(0, 2, 6, 2), IsHitTestVisible = false,
             Children = { emptyIconBadge, emptySuggestionsLabel }
         };
         var emptyStateOverlay = new Grid { IsHitTestVisible = false };
         emptyStateOverlay.SetBinding(VisibilityProperty,
             new System.Windows.Data.Binding(nameof(UIElement.Visibility)) { Source = emptySuggestionsIcon });
-        emptyStateOverlay.Children.Add(placeholderSlots);
         emptyStateOverlay.Children.Add(emptyCenterStack);
         suggestionArea.Children.Add(emptyStateOverlay);
 
@@ -183,9 +165,7 @@ partial class KeyboardWindow
             emptySuggestionsIcon.Width = emptySuggestionsIcon.Height = Math.Clamp(badgeSize * 0.5, 13, 19);
             bool showLabel = usableWidth >= 56 && e.NewSize.Height >= 115;
             emptySuggestionsLabel.Visibility = showLabel ? Visibility.Visible : Visibility.Collapsed;
-            bool showSlots = usableWidth >= 56 && e.NewSize.Height >= 185;
-            placeholderSlots.Visibility = showSlots ? Visibility.Visible : Visibility.Collapsed;
-            emptyCenterStack.Margin = new Thickness(2, showSlots ? 18 : 2, 8, 2);
+            emptyCenterStack.Margin = new Thickness(0, 2, 6, 2);
         };
         Grid.SetColumn(suggestionArea, 0); Grid.SetRow(suggestionArea, 2);
         root.Children.Add(suggestionArea);
@@ -256,7 +236,7 @@ partial class KeyboardWindow
         {
             Background = KeyboardTray, BorderBrush = SoftKeyKeyDesign.MutedDivider,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            Margin = new Thickness(-2, 0, -2, 0), IsHitTestVisible = false, SnapsToDevicePixels = true
+            Margin = new Thickness(-3, -1, -3, 0), IsHitTestVisible = false, SnapsToDevicePixels = true
         };
         Grid.SetColumnSpan(tray, 3);
         Grid.SetRowSpan(tray, rows.Length);

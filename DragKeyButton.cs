@@ -133,7 +133,7 @@ sealed class DragKeyButton : Button
         sheen.SetValue(Border.CornerRadiusProperty, new CornerRadius(System.Math.Max(0, cornerRadius.TopLeft - 1)));
         sheen.SetValue(Border.BorderThicknessProperty, new Thickness(0, 1, 0, 0));
         sheen.SetValue(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenLightTopBorder);
-        sheen.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.KeySheenLight);
+        sheen.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         sheen.SetValue(IsHitTestVisibleProperty, false);
         sheen.SetValue(Border.SnapsToDevicePixelsProperty, true);
         face.AppendChild(sheen);

@@ -600,7 +600,6 @@ partial class KeyboardWindow
         SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, face, animate: !isPressed);
         SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, outline, animate: !isPressed);
         button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, edge);
-        button.SetValue(SoftKeyKeyDesign.KeyDepressedProperty, isPressed);
         button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, isEnter);
         button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty,
             isPressed ? isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccent : null);

@@ -2544,7 +2544,7 @@ static class StartupChecks
             var desktopKeys = Field<Dictionary<KeyDef, Button>>(desktop, "btn");
             var signInKeys = Field<Dictionary<KeyDef, Button>>(signIn, "btn");
             bool UsesSharedProportions(KeyDef key) => key.Label is not ("BkSp" or "Pse")
-                && !KeyboardLayout.Rows[0].Contains(key);
+                && !KeyboardLayout.DesktopRows[0].Contains(key);
             Check(desktopKeys.Where(pair => UsesSharedProportions(pair.Key))
                 .All(pair => Near(pair.Value.ActualWidth, signInKeys[pair.Key].ActualWidth)
                 && Near(pair.Value.ActualHeight, signInKeys[pair.Key].ActualHeight)
