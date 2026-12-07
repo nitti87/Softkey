@@ -179,7 +179,7 @@ partial class KeyboardWindow
     EdgeLaunchConfiguration ReadBackupEdgeConfiguration()
     {
         if (BackupReadEdgeLaunchOverride != null) return BackupReadEdgeLaunchOverride();
-        return useInstalledLayout ? EdgeLaunch.ReadConfiguration() : new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default);
+        return useInstalledLayout ? EdgeLaunch.ReadForBackup() : new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default);
     }
 
     bool ApplyBackupEdgeConfiguration(EdgeLaunchConfiguration desired)
@@ -215,12 +215,16 @@ partial class KeyboardWindow
         if (parts.HasFlag(ProfileBackupParts.StartupAndEdge))
         {
             var service = ResolveBackupStartupService();
-            if (service != null)
+            try
             {
-                try { startupChoices = service.Read(); }
-                catch { startupChoices = new(false, false, false); }
+                if (service != null) startupChoices = service.Read();
+                edgeConfig = ReadBackupEdgeConfiguration();
+                if (startupChoices == null || edgeConfig?.Settings == null) throw new InvalidOperationException();
             }
-            edgeConfig = ReadBackupEdgeConfiguration();
+            catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+            {
+                throw new InvalidDataException("Startup och Kantstart kunde inte läsas. Säkerhetskopian har inte sparats.", ex);
+            }
         }
 
         List<PlainSavedTextItem> plainSecrets = null;
@@ -229,22 +233,21 @@ partial class KeyboardWindow
             if (parts.HasFlag(ProfileBackupParts.SavedTexts))
             {
                 plainSecrets = new List<PlainSavedTextItem>();
-                if (savedTextStore != null)
+                if (savedTextStore == null) throw new InvalidDataException("Sparade poster kunde inte läsas.");
+                var entries = savedTextStore.ReadForExport();
+                if (!authorized && entries.Any(entry => entry.Kind == SavedTextKind.Password))
+                    throw new UnauthorizedAccessException("Verifiera med Windows Hello innan sparade lösenord exporteras.");
+                foreach (var entry in entries)
                 {
-                    var entries = savedTextStore.Read();
-                    if (!authorized && entries.Any(entry => entry.Kind == SavedTextKind.Password))
-                        throw new UnauthorizedAccessException("Verifiera med Windows Hello innan sparade lösenord exporteras.");
-                    foreach (var entry in entries)
-                    {
-                        byte[] decrypted = SavedTextStore.Open(entry);
-                        if (decrypted is { Length: > 0 })
-                            plainSecrets.Add(new PlainSavedTextItem(entry.Id, entry.Name, entry.Kind, decrypted));
-                    }
+                    byte[] decrypted = SavedTextStore.Open(entry);
+                    if (decrypted == null || decrypted.Length == 0)
+                        throw new InvalidDataException($"En post i {entry.KindLabel} kunde inte öppnas. Säkerhetskopian har inte sparats.");
+                    plainSecrets.Add(new PlainSavedTextItem(entry.Id, entry.Name, entry.Kind, decrypted));
                 }
             }
 
             var backup = ProfileBackup.Create(parts, cfg, startupChoices, edgeConfig, words, plainSecrets, password);
-            backup.Write(path);
+            backup.Write(path, password);
         }
         finally
         {

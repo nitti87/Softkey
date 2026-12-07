@@ -53,6 +53,23 @@ static class EdgeLaunch
     internal static EdgeLaunchConfiguration ReadConfiguration() =>
         new(IsEnabled(AppContext.BaseDirectory), ReadSettings());
 
+    internal static EdgeLaunchConfiguration ReadForBackup()
+    {
+        var storage = SoftKeyStorage.Default;
+        var result = storage.ReadCurrent(SettingsFile, out EdgeLaunchSettings settings);
+        if (result != JsonFileStorage.ReadResult.Valid)
+        {
+            var backup = storage.ReadCurrent(SettingsFile + ".bak", out settings);
+            if (backup != JsonFileStorage.ReadResult.Valid)
+            {
+                if (result != JsonFileStorage.ReadResult.Missing || backup != JsonFileStorage.ReadResult.Missing)
+                    throw new InvalidOperationException("Inställningarna för Kantstart kunde inte läsas.");
+                settings = EdgeLaunchSettings.Default;
+            }
+        }
+        return new(ReadEnabled(AppContext.BaseDirectory), settings.Normalize());
+    }
+
     internal static EdgeLaunchHealth CheckHealth()
     {
         var root = AppContext.BaseDirectory;
@@ -83,12 +100,14 @@ static class EdgeLaunch
 
     static bool IsEnabled(string root)
     {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(RunPath);
-            return string.Equals(key?.GetValue(RunValue) as string, Command(root), StringComparison.OrdinalIgnoreCase);
-        }
+        try { return ReadEnabled(root); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException) { return false; }
+    }
+
+    static bool ReadEnabled(string root)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunPath);
+        return string.Equals(key?.GetValue(RunValue) as string, Command(root), StringComparison.OrdinalIgnoreCase);
     }
 
     static bool SetEnabled(bool enable)

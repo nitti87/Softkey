@@ -463,7 +463,7 @@ sealed class ProfileBackup
         words.Count <= 200_000
         && !words.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Key.Length > 256 || pair.Value < 1);
 
-    public void Write(string path)
+    public void Write(string path, SecureString verificationPassword = null)
     {
         if (string.IsNullOrWhiteSpace(path) || !path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
             throw new IOException();
@@ -476,7 +476,35 @@ sealed class ProfileBackup
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(stream, this);
+                if (stream.Length > MaxBytes)
+                    throw new InvalidDataException("Säkerhetskopian överskrider gränsen på 16 MiB. Välj färre delar.");
                 stream.Flush(flushToDisk: true);
+            }
+            ProfileBackup verified;
+            try { verified = Read(temporary); }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException)
+            {
+                throw new InvalidDataException("Den skrivna kopian kunde inte läsas tillbaka. Säkerhetskopian har inte sparats.", ex);
+            }
+            if (verified.AvailableParts != IncludedParts || verified.Words?.Count != Words?.Count
+                || verified.EncryptedSavedTexts != EncryptedSavedTexts)
+                throw new InvalidDataException("Alla valda delar kunde inte bekräftas. Säkerhetskopian har inte sparats.");
+            if (verified.EncryptedSavedTexts != null && verificationPassword != null)
+            {
+                try
+                {
+                    var entries = verified.EncryptedSavedTexts.Decrypt(verificationPassword);
+                    try
+                    {
+                        if (entries.Length != EncryptedSavedTexts.Count || entries.Select(e => e.Id).Distinct().Count() != entries.Length)
+                            throw new InvalidDataException();
+                    }
+                    finally { foreach (var entry in entries) CryptographicOperations.ZeroMemory(entry.Value); }
+                }
+                catch (Exception ex) when (ex is InvalidDataException or CryptographicException or JsonException or FormatException)
+                {
+                    throw new InvalidDataException("De krypterade posterna kunde inte bekräftas. Säkerhetskopian har inte sparats.", ex);
+                }
             }
             File.Move(temporary, fullPath, overwrite: true);
         }

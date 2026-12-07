@@ -28,11 +28,12 @@ static class DesktopCrashRecovery
     internal static bool TryReadAttempt(string value, out int attempt) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out attempt) && attempt is >= 1 and <= MaxRestarts;
 
-    internal static int? NextAttempt(uint exitCode, int attempted, long runMs)
+    internal static int? NextAttempt(uint exitCode, int attempted, long runMs, bool userRequested = false)
     {
         if (exitCode == 0) return null;
         if (runMs >= StableRunMs) attempted = 0;
-        return attempted < MaxRestarts ? attempted + 1 : null;
+        if (attempted < MaxRestarts) return attempted + 1;
+        return userRequested ? MaxRestarts : null;
     }
 
     public static EventWaitHandle StartWatching(int attempted)
@@ -90,15 +91,16 @@ static class DesktopCrashRecovery
         var run = Stopwatch.StartNew();
         var monitor = new DesktopHangMonitor();
         using var heartbeat = OpenHeartbeat(processId, creationTime);
+        bool userRequested = false;
         if (heartbeat != null)
         {
-            try { WatchForUnresponsiveDesktop(observed, heartbeat, processId, creationTime, process.SessionId, sid, installation, attempted, run, monitor); }
+            try { userRequested = WatchForUnresponsiveDesktop(observed, heartbeat, processId, creationTime, process.SessionId, sid, installation, attempted, run, monitor); }
             catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
             { Trace.TraceWarning("SoftKeys reservdialog kunde inte visas ({0}).", ex.GetType().Name); }
         }
         if (WaitForExit(observed) is not uint exitCode) return 1;
         if (exitCode == 0) return 0;
-        if (NextAttempt(exitCode, attempted, monitor.ResponsiveLifetime()) is not int next)
+        if (NextAttempt(exitCode, attempted, monitor.ResponsiveLifetime(), userRequested) is not int next)
         {
             SoftKeyDriftStatus.RecordDesktopRecovery(DesktopRecoveryState.Exhausted);
             LogonDiagnostics.Record("desktop-recovery-retry-limit");
@@ -156,7 +158,7 @@ static class DesktopCrashRecovery
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    static void WatchForUnresponsiveDesktop(SafeProcessHandle observed, EventWaitHandle heartbeat, int processId,
+    static bool WatchForUnresponsiveDesktop(SafeProcessHandle observed, EventWaitHandle heartbeat, int processId,
         long creationTime, int sessionId, string sid, StartupInstallation installation, int attempted, Stopwatch run, DesktopHangMonitor monitor)
     {
         long nextOffer = 0;
@@ -168,10 +170,9 @@ static class DesktopCrashRecovery
             return hung && WaitForSingleObject(observed, 0) == WaitTimeout;
         }
 
-        bool CanRestart() => NextAttempt(RestartUnresponsiveExitCode, attempted, monitor.ResponsiveLifetime()).HasValue;
         bool ConfirmRestart()
         {
-            if (!Unresponsive() || !CanRestart()) return false;
+            if (!Unresponsive()) return false;
             using var restart = OpenObservedProcess(processId, creationTime, sessionId, sid, installation.MainExecutable, canTerminate: true);
             bool stopped = restart != null && Unresponsive() && TerminateProcess(restart, RestartUnresponsiveExitCode);
             LogonDiagnostics.Record(stopped ? "desktop-recovery-restart-confirmed" : "desktop-recovery-restart-failed");
@@ -180,13 +181,33 @@ static class DesktopCrashRecovery
 
         while (WaitForSingleObject(observed, 1000) == WaitTimeout)
         {
-            if (!Unresponsive() || run.ElapsedMilliseconds < nextOffer || !CanRestart()) continue;
+            if (!Unresponsive() || run.ElapsedMilliseconds < nextOffer) continue;
             LogonDiagnostics.Record("desktop-recovery-unresponsive");
             var timing = SoftKeyStorage.Default.Load("settings.json", new Settings());
             timing.Normalize();
-            if (new DesktopRecoveryWindow(Unresponsive, ConfirmRestart, timing.DwellMs, timing.JitterPx).ShowDialog() == true)
-                return;
-            if (Unresponsive()) nextOffer = run.ElapsedMilliseconds + RecoveryPromptIntervalMs;
+            bool limitReached = !NextAttempt(RestartUnresponsiveExitCode, attempted, monitor.ResponsiveLifetime()).HasValue;
+            var dialog = new DesktopRecoveryWindow(Unresponsive, ConfirmRestart, timing.DwellMs, timing.JitterPx,
+                limitReached ? OpenWindowsKeyboard : null);
+            if (dialog.ShowDialog() == true) return true;
+            if (Unresponsive())
+                nextOffer = dialog.OpenedWindowsKeyboard ? long.MaxValue : run.ElapsedMilliseconds + RecoveryPromptIntervalMs;
+        }
+        return false;
+    }
+
+    static bool OpenWindowsKeyboard()
+    {
+        if (!StartupLauncher.IsUnlockedDesktop()) return false;
+        try
+        {
+            string path = Path.Combine(Environment.SystemDirectory, "osk.exe");
+            using var keyboard = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            LogonDiagnostics.Record("desktop-recovery-windows-keyboard-failed");
+            return false;
         }
     }
 

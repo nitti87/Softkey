@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Security;
 using System.Security.Cryptography;
@@ -41,6 +42,16 @@ sealed class SavedTextStore(JsonFileStorage storage)
             return TryReadSnapshot(out var entries) ? entries.Where(entry => IsSpecificKind(entry.Kind)).ToArray() : [];
     }
 
+    public SavedTextEntry[] ReadForExport()
+    {
+        lock (writeLock)
+        {
+            if (!TryReadSnapshot(out var entries, requireComplete: true))
+                throw new InvalidDataException("Alla sparade poster kunde inte läsas. Säkerhetskopian har inte sparats.");
+            return entries.Where(entry => IsSpecificKind(entry.Kind)).ToArray();
+        }
+    }
+
     public void EnsureRecoveryCopy()
     {
         lock (writeLock)
@@ -51,13 +62,14 @@ sealed class SavedTextStore(JsonFileStorage storage)
         }
     }
 
-    bool TryReadSnapshot(out SavedTextEntry[] entries)
+    bool TryReadSnapshot(out SavedTextEntry[] entries, bool requireComplete = false)
     {
         var primary = storage.ReadCurrent(FileName, out entries);
         if (primary == JsonFileStorage.ReadResult.Valid)
         {
+            int count = entries.Length;
             entries = ValidEntries(entries);
-            return true;
+            return !requireComplete || entries.Length == count;
         }
         entries = [];
         var reserve = storage.ReadCurrent(RecoveryFile, out byte[] protectedSnapshot);
@@ -71,7 +83,7 @@ sealed class SavedTextStore(JsonFileStorage storage)
             var snapshot = JsonSerializer.Deserialize<SavedTextEntry[]>(bytes);
             if (snapshot == null) return false;
             entries = ValidEntries(snapshot);
-            return true;
+            return !requireComplete || entries.Length == snapshot.Length;
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException) { return false; }
         finally { if (bytes != null) CryptographicOperations.ZeroMemory(bytes); }

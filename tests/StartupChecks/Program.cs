@@ -866,6 +866,35 @@ static class StartupChecks
         });
         Check(answer != true && restartRequests == 2, "the reserve dialog will not restart a keyboard that responds again");
 
+        Check(DesktopCrashRecovery.NextAttempt(1, 2, 1000) == null
+            && DesktopCrashRecovery.NextAttempt(1, 2, 1000, userRequested: true) == 2
+            && DesktopCrashRecovery.NextAttempt(0, 2, 1000, userRequested: true) == null,
+            "only an explicit restart can reuse the last attempt and it never replenishes the automatic retry budget");
+        unresponsive = true;
+        int fallbackRequests = 0;
+        var fallbackDialog = new DesktopRecoveryWindow(() => unresponsive, () => { restartRequests++; return true; },
+            800, 25, () => ++fallbackRequests == 2)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -10_000, Top = -10_000, ShowActivated = false
+        };
+        answer = Show(fallbackDialog, _ =>
+        {
+            var fallback = Descendants<Button>(fallbackDialog).Single(b => Equals(b.Content, "Windows skärmtangentbord"));
+            Check(fallback.IsVisible && fallback.ActualHeight >= 42, "the exhausted watcher offers a large independent keyboard target");
+            fallback.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(fallbackDialog.IsVisible && !fallbackDialog.OpenedWindowsKeyboard, "a failed fallback launch leaves both manual choices available");
+            var point = new Native.POINT { X = 100, Y = 40 };
+            for (int time = 0; time <= 1600; time += 100) fallbackDialog.ObserveDwell(fallback, point, time, 800, 25);
+            Check(fallbackRequests == 1, "an initially resting pointer cannot open the fallback");
+            fallbackDialog.ObserveDwell(null, new Native.POINT { X = 70, Y = 40 }, 1700, 800, 25);
+            for (int time = 1800; time < 3300; time += 100) fallbackDialog.ObserveDwell(fallback, point, time, 800, 25);
+            Check(fallbackRequests == 1 && Field<ProgressBar>(fallbackDialog, "dwellBar").Value > 0,
+                "re-entering the fallback requires the complete confirmation dwell");
+            fallbackDialog.ObserveDwell(fallback, point, 3300, 800, 25);
+        });
+        Check(answer != true && fallbackDialog.OpenedWindowsKeyboard && restartRequests == 2,
+            "opening the reserve keyboard closes the prompt without terminating SoftKey");
+
         DesktopRecoveryWindow NewDialog() => new(() => unresponsive, () => { restartRequests++; return canRestart; }, 800, 10)
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -10_000, Top = -10_000, ShowActivated = false
@@ -5308,6 +5337,19 @@ static class StartupChecks
             new ProfileBackup(1, new Settings { DwellMs = 920, JitterPx = 28, DragKeyResizeReference = resizeReference },
                 new Dictionary<string, int> { ["fönster"] = 5, ["huvud"] = 4 }).Write(path);
             var restored = ProfileBackup.Read(path);
+            var originalBytes = File.ReadAllBytes(path);
+            var largeWords = Enumerable.Range(0, 80_000).ToDictionary(i => new string('a', 225) + i, _ => 1);
+            try
+            {
+                new ProfileBackup(1, current, largeWords).Write(path);
+                throw new Exception("Oversized export unexpectedly succeeded");
+            }
+            catch (InvalidDataException ex)
+            {
+                Check(ex.Message.Contains("16 MiB") && File.ReadAllBytes(path).SequenceEqual(originalBytes)
+                    && !Directory.EnumerateFiles(directory.FullName, "*.tmp").Any(),
+                    "an oversized export preserves the previous readable backup and cleans up its temporary file");
+            }
             var words = restored.MergeWords(new Dictionary<string, int> { ["fönster"] = 12, ["bord"] = 2 });
             Check(words.Count == 3 && words["fönster"] == 12 && words["huvud"] == 4 && words["bord"] == 2,
                 "import merges words without losing current words or usage counts");
@@ -5350,6 +5392,21 @@ static class StartupChecks
                 "stark-kod").Write(selectivePath);
             Check(!File.Exists(selectivePath + ".bak"), "overwriting a profile backup file leaves no .bak file behind");
             var selectiveRead = ProfileBackup.Read(selectivePath);
+            using (var incorrectPassword = new System.Security.SecureString())
+            {
+                foreach (char c in "fel-lösenord") incorrectPassword.AppendChar(c);
+                var previous = File.ReadAllBytes(selectivePath);
+                try
+                {
+                    selectiveRead.Write(selectivePath, incorrectPassword);
+                    throw new Exception("Unverifiable encrypted export unexpectedly succeeded");
+                }
+                catch (InvalidDataException ex)
+                {
+                    Check(ex.Message.Contains("krypterade") && File.ReadAllBytes(selectivePath).SequenceEqual(previous),
+                        "the staged encrypted payload must decrypt before the previous backup is replaced");
+                }
+            }
             Check(selectiveRead.AvailableParts == (ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts)
                 && selectiveRead.Words == null && selectiveRead.Keyboard == null
                 && selectiveRead.Startup.EdgeLaunch == new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9)),
@@ -5495,8 +5552,13 @@ static class StartupChecks
             var phoneKey = Field<Button>(keyboard, "phoneNumberKey");
             Check(phoneKey.IsVisible, "a verified writable text field offers the phone shortcut");
             var focusRead = new TaskCompletionSource<(DesktopWordField, string)>();
+            bool focusReadStarted = false;
             typeof(KeyboardWindow).GetField("beginDisplayedWordFieldRead", Fields)
-                .SetValue(keyboard, (Func<(IntPtr, IntPtr), Task<(DesktopWordField, string)>>)(_ => focusRead.Task));
+                .SetValue(keyboard, (Func<(IntPtr, IntPtr), Task<(DesktopWordField, string)>>)(_ =>
+                {
+                    focusReadStarted = true;
+                    return focusRead.Task;
+                }));
             typeof(KeyboardWindow).GetField("typingTimerCompletedOneShot", Fields).SetValue(keyboard, true);
             var margin = status.PointToScreen(new Point(status.ActualWidth - 2, status.ActualHeight / 2));
             var hookDataType = typeof(KeyboardWindow).GetNestedType("MouseHookData", BindingFlags.NonPublic);
@@ -5519,8 +5581,9 @@ static class StartupChecks
                 Check(status.Text == "Redo" && Visible().Length == 0
                     && Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
                     "the outside-click handler clears the word, suggestions and mouse hook after an external click");
-                Pump(205);
-                Check(!phoneKey.IsVisible && !Field<bool>(keyboard, "checkingDisplayedWord"),
+                for (int attempt = 0; attempt < 20 && (!focusReadStarted || Field<bool>(keyboard, "checkingDisplayedWord")); attempt++)
+                    Pump(50);
+                Check(focusReadStarted && !phoneKey.IsVisible && !Field<bool>(keyboard, "checkingDisplayedWord"),
                     "the phone shortcut stays hidden until the asynchronous focus sample verifies the text field");
                 focusRead.SetResult((field, null));
                 Pump();
@@ -5695,6 +5758,21 @@ static class StartupChecks
                 && ProfileBackup.Read(fourPartPath).AvailableParts == ProfileBackupParts.DefaultExport
                 && Field<TextBlock>(backup, "status").Text == "Säkerhetskopian har sparats.",
                 "the backup dialog exports the 4 default categories including Startup and Kantstart");
+
+            var goodCopy = File.ReadAllBytes(fourPartPath);
+            keyboard.BackupReadEdgeLaunchOverride = () => throw new IOException();
+            Check(!backup.ExportToPath(fourPartPath, ProfileBackupParts.StartupAndEdge)
+                && Field<TextBlock>(backup, "status").Text.Contains("Startup")
+                && File.ReadAllBytes(fourPartPath).SequenceEqual(goodCopy),
+                "unreadable start settings leave the previous backup intact");
+            keyboard.BackupReadEdgeLaunchOverride = () => mockEdge;
+            var goodEntries = seededSecrets.Read();
+            storage.Save("saved-text.json", new[] { new SavedTextEntry(Guid.NewGuid(), "Test", SavedTextKind.Phone, [1]) });
+            Check(!backup.ExportToPath(fourPartPath, ProfileBackupParts.SavedTexts, "test-ord-123")
+                && Field<TextBlock>(backup, "status").Text.Contains("Telefonnummer")
+                && File.ReadAllBytes(fourPartPath).SequenceEqual(goodCopy),
+                "an unreadable phone entry aborts the export before replacing a good backup");
+            storage.Save("saved-text.json", goodEntries);
 
             backup.SetExportChecked(ProfileBackupParts.SavedTexts, true);
             Pump();

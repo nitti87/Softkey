@@ -573,6 +573,11 @@ sealed class ProfileBackupWindow : Window
             ShowFailure(string.IsNullOrWhiteSpace(ex.Message) ? "Säkerhetskopian kunde inte sparas." : ex.Message);
             return false;
         }
+        catch (InvalidDataException ex)
+        {
+            ShowFailure(ex.Message);
+            return false;
+        }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
             ShowFailure("Säkerhetskopian kunde inte sparas.");

@@ -11,8 +11,10 @@ sealed class DesktopRecoveryWindow : Window
     readonly DwellTracker dwell = new();
     readonly ProgressBar dwellBar;
     bool armed;
+    internal bool OpenedWindowsKeyboard { get; private set; }
 
-    public DesktopRecoveryWindow(Func<bool> stillUnresponsive, Func<bool> restart, int dwellMs, int jitterPx)
+    public DesktopRecoveryWindow(Func<bool> stillUnresponsive, Func<bool> restart, int dwellMs, int jitterPx,
+        Func<bool> openWindowsKeyboard = null)
     {
         Title = "Starta om SoftKey?";
         SoftKeyPopupDesign.ConfigureWindow(this);
@@ -25,7 +27,9 @@ sealed class DesktopRecoveryWindow : Window
             Foreground = SoftKeyPopupDesign.PrimaryText, TextWrapping = TextWrapping.Wrap
         };
         var description = SoftKeyPopupDesign.PromptCard(SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.Accent,
-            RestartOutline, heading, "Vila pekaren på OK för att starta om. Osparade ändringar i SoftKey kan försvinna.");
+            RestartOutline, heading, openWindowsKeyboard == null
+                ? "Vila pekaren på OK för att starta om. Osparade ändringar i SoftKey kan försvinna."
+                : "SoftKey har låst sig igen. Öppna Windows skärmtangentbord eller välj OK för att starta om SoftKey. Vid omstart kan osparade ändringar försvinna.");
         dwellBar = new ProgressBar
         {
             Height = 5, Minimum = 0, Maximum = 1, Value = 0,
@@ -35,7 +39,7 @@ sealed class DesktopRecoveryWindow : Window
         };
         var error = new TextBlock
         {
-            Text = "SoftKey kunde inte startas om. Försök igen.", Foreground = SoftKeyPopupDesign.ErrorText,
+            Foreground = SoftKeyPopupDesign.ErrorText,
             TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 0)
         };
         var content = new StackPanel();
@@ -49,8 +53,18 @@ sealed class DesktopRecoveryWindow : Window
         confirm.MinHeight = cancel.MinHeight = 42;
         cancel.Click += (_, _) => Close();
         confirm.Click += (_, _) => Confirm();
+        var actions = SoftKeyButtonDesign.Row(cancel, confirm);
+        Button fallback = null;
+        if (openWindowsKeyboard != null)
+        {
+            fallback = SoftKeyButtonDesign.Action("Windows skärmtangentbord");
+            fallback.Width = 178;
+            fallback.MinHeight = 42;
+            fallback.Click += (_, _) => OpenFallback();
+            actions.Children.Insert(1, fallback);
+        }
         Content = SoftKeyPopupDesign.Frame(Title,
-            SoftKeyPopupDesign.Sections(430, content, SoftKeyButtonDesign.Row(cancel, confirm)), Close, () => DragMove());
+            SoftKeyPopupDesign.Sections(430, content, actions), Close, () => DragMove());
 
         var resilience = new SoftKeyResilience(_ => { dwell.Reset(); dwellBar.Value = 0; });
         void OnDispatcherException(object _, DispatcherUnhandledExceptionEventArgs args)
@@ -69,22 +83,10 @@ sealed class DesktopRecoveryWindow : Window
                 if (Native.IsWindowAt(point, new WindowInteropHelper(this).Handle))
                 {
                     if (Contains(confirm, point)) over = confirm;
+                    else if (fallback != null && Contains(fallback, point)) over = fallback;
                     else if (Contains(cancel, point)) over = cancel;
                 }
-                // Require a fresh entry onto a button after the prompt appears.
-                double now = Environment.TickCount64;
-                if (over == null) { armed = true; dwell.ObserveMovement(point.X, point.Y, jitterPx, now); dwell.Reset(); dwellBar.Value = 0; return; }
-                if (!armed) { dwellBar.Value = 0; return; }
-                int requiredDwellMs = Math.Max(1500, dwellMs);
-                if (!dwell.Update(point.X, point.Y, DwellTarget.SoftKeyControl, now, requiredDwellMs, jitterPx, false, over))
-                {
-                    dwellBar.Value = dwell.Progress(now, requiredDwellMs);
-                    return;
-                }
-                dwellBar.Value = 1;
-                dwell.Complete(now, false);
-                if (over == confirm) Confirm();
-                else Close();
+                ObserveDwell(over, point, Environment.TickCount64, dwellMs, jitterPx);
             }
             catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
             {
@@ -107,8 +109,45 @@ sealed class DesktopRecoveryWindow : Window
         {
             if (!stillUnresponsive()) { Close(); return; }
             if (restart()) DialogResult = true;
-            else error.Visibility = Visibility.Visible;
+            else ShowError("SoftKey kunde inte startas om. Försök igen.");
         }
+
+        void OpenFallback()
+        {
+            if (!stillUnresponsive()) { Close(); return; }
+            OpenedWindowsKeyboard = openWindowsKeyboard();
+            if (OpenedWindowsKeyboard) Close();
+            else ShowError("Windows skärmtangentbord kunde inte öppnas. Försök igen eller välj OK för att starta om SoftKey.");
+        }
+
+        void ShowError(string message)
+        {
+            error.Text = message;
+            error.Visibility = Visibility.Visible;
+        }
+    }
+
+    internal void ObserveDwell(Button over, Native.POINT point, double now, int dwellMs, int jitterPx)
+    {
+        // Require a fresh entry onto a button after the prompt appears.
+        if (over == null)
+        {
+            armed = true;
+            dwell.ObserveMovement(point.X, point.Y, jitterPx, now);
+            dwell.Reset();
+            dwellBar.Value = 0;
+            return;
+        }
+        if (!armed) return;
+        int requiredDwellMs = Math.Max(1500, dwellMs);
+        if (!dwell.Update(point.X, point.Y, DwellTarget.SoftKeyControl, now, requiredDwellMs, jitterPx, false, over))
+        {
+            dwellBar.Value = dwell.Progress(now, requiredDwellMs);
+            return;
+        }
+        dwellBar.Value = 1;
+        dwell.Complete(now, false);
+        over.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
     static bool Contains(Button button, Native.POINT point)
