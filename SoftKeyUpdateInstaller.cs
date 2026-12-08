@@ -222,11 +222,13 @@ static class SoftKeyUpdateInstaller
             string runner = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
             CleanupOldRunners(main, runner);
             using var installerIdentity = WindowsIdentity.GetCurrent();
-            using var cornerPause = EdgeLaunch.PauseForUpdate(installerIdentity.User.Value);
+            string userSid = ResolveDesktopUserSid(oldDesktop) ?? installerIdentity.User.Value;
+            using var cornerPause = EdgeLaunch.PauseForUpdate(userSid);
 
             string stage = Path.Combine(main, BackupDirectoryPrefix + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);
             string pausedBroker = null;
+            EventWaitHandle brokerPause = null;
             bool brokerRestartRequested = false;
             bool completed = false;
             bool recoveryRegistered = false;
@@ -309,6 +311,9 @@ static class SoftKeyUpdateInstaller
 
                 setStep("stop-brokers");
                 PauseRunningLoginBroker(main, ref pausedBroker);
+                brokerPause = LockedDesktopBroker.PauseForUpdate(userSid, out bool activeBrokerPaused);
+                if (pausedBroker == null && activeBrokerPaused)
+                    pausedBroker = FindRegisteredLoginBroker(main, userSid);
                 setStep("wait-processes");
                 WaitForSoftKeyProcessesToExit(Environment.ProcessId, TimeSpan.FromSeconds(10));
 
@@ -360,6 +365,7 @@ static class SoftKeyUpdateInstaller
                 AssertWindowsProtection(initialSac);
                 SoftKeyUpdateRecovery.Commit(main, stage, manifest.BuildNumber, installedBuild, confirmStartup: () =>
                 {
+                    LockedDesktopBroker.ReleaseUpdatePause(ref brokerPause);
                     if (pausedBroker != null)
                     {
                         setStep("restart-lock-screen");
@@ -394,6 +400,7 @@ static class SoftKeyUpdateInstaller
             }
             finally
             {
+                LockedDesktopBroker.ReleaseUpdatePause(ref brokerPause);
                 if (!SoftKeyUpdateRecovery.IsPending(main))
                 {
                     if (recoveryRegistered) SoftKeyUpdateRecovery.RemoveTask();
@@ -645,6 +652,19 @@ static class SoftKeyUpdateInstaller
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoftKey", "Updates");
     }
 
+    static string ResolveDesktopUserSid(Process desktop)
+    {
+        try
+        {
+            if (desktop == null || desktop.HasExited || !OpenProcessToken(desktop.Handle, 0x0008, out var token))
+                return null;
+            using (token)
+            using (var identity = new WindowsIdentity(token.DangerousGetHandle()))
+                return identity.User?.Value;
+        }
+        catch { return null; }
+    }
+
     static (bool Enabled, bool Separate) ReadLogonRegistration(string main, string logon)
     {
         using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
@@ -728,6 +748,21 @@ static class SoftKeyUpdateInstaller
         throw new TimeoutException("SoftKeys låsskärmsdel bekräftade inte att den hade startat.");
     });
 
+    static string FindRegisteredLoginBroker(string main, string sid)
+    {
+        if (string.IsNullOrEmpty(sid)) return null;
+        string name = LoginBrokerPrefix + sid;
+        try
+        {
+            WithLoginBroker(main, name, _ => { });
+            return name;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or FileNotFoundException or IdentityNotMappedException)
+        {
+            return null;
+        }
+    }
+
     static void WithLoginBroker(string main, string name, Action<object> action)
     {
         object service = null, folder = null, task = null;
@@ -756,28 +791,32 @@ static class SoftKeyUpdateInstaller
         var watch = Stopwatch.StartNew();
         while (true)
         {
-            bool any = false;
+            var remaining = new List<string>();
             foreach (string name in names)
             {
+                bool active = false;
                 foreach (var process in Process.GetProcessesByName(name))
                 {
                     try
                     {
-                        if (process.Id != selfPid && !process.HasExited) any = true;
+                        if (process.Id != selfPid && !process.HasExited) active = true;
                     }
                     catch (System.ComponentModel.Win32Exception)
                     {
                         // A running protected/UIAccess/SYSTEM SoftKey process may reject HasExited queries.
-                        any = true;
+                        active = true;
                     }
                     catch (InvalidOperationException) { }
                     catch (ArgumentException) { }
                     finally { process.Dispose(); }
                 }
+                if (active) remaining.Add(name);
             }
-            if (!any) return;
+            if (remaining.Count == 0) return;
             if (watch.Elapsed >= timeout)
-                throw new TimeoutException("SoftKey är fortfarande aktivt. Försök uppdatera igen.");
+                throw new TimeoutException(remaining.Count > 0
+                    ? $"SoftKey är fortfarande aktivt ({string.Join(", ", remaining)}). Försök uppdatera igen."
+                    : "SoftKey är fortfarande aktivt. Försök uppdatera igen.");
             Thread.Sleep(150);
         }
     }

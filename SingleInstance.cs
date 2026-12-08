@@ -41,6 +41,23 @@ sealed class SingleInstance : IDisposable
         catch { created.Dispose(); throw; }
     }
 
+    public static SingleInstance UserAndAdmins(string name, string sid, int waitMilliseconds = 0)
+    {
+        var security = new MutexSecurity();
+        security.AddAccessRule(new MutexAccessRule(
+            new SecurityIdentifier(sid),
+            MutexRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new MutexAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            MutexRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new MutexAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            MutexRights.FullControl, AccessControlType.Allow));
+        var created = MutexAcl.Create(false, name, out _, security);
+        try { return new SingleInstance(created, waitMilliseconds); }
+        catch { created.Dispose(); throw; }
+    }
+
     public static void NotifyExisting()
     {
         if (RestoreMessage != 0) PostMessage(new IntPtr(0xFFFF), RestoreMessage, IntPtr.Zero, IntPtr.Zero);

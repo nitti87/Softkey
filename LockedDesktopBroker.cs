@@ -1,27 +1,94 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
 // Runs only on the user's Default desktop. Windows owns the SYSTEM keyboard on Winlogon.
 static class LockedDesktopBroker
 {
+    internal static string InstanceMutexName(string sid) => @"Local\SoftKey.Logon.Idle.v1." + sid;
+    internal static string PauseEventName(string sid) => @"Local\SoftKey.Logon.Pause.v1." + sid;
+
+    internal static bool IsUpdatePaused(string sid) => IsUpdatePausedCore(PauseEventName(sid));
+
+    internal static bool IsUpdatePausedCore(string pauseName)
+    {
+        try
+        {
+            if (!EventWaitHandleAcl.TryOpenExisting(pauseName, EventWaitHandleRights.Synchronize, out var pause))
+                return false;
+            using (pause) return pause.WaitOne(0);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
+        {
+            return false;
+        }
+    }
+
+    internal static EventWaitHandle PauseForUpdate(string sid, out bool wasRunning, int waitMilliseconds = 5000) =>
+        PauseForUpdateCore(sid, InstanceMutexName(sid), PauseEventName(sid), out wasRunning, waitMilliseconds);
+
+    // Hold this signal until file replacement has finished so any Default-desktop broker exits cooperatively.
+    internal static EventWaitHandle PauseForUpdateCore(string sid, string mutexName, string pauseName,
+        out bool wasRunning, int waitMilliseconds = 5000)
+    {
+        var access = new EventWaitHandleSecurity();
+        access.AddAccessRule(new EventWaitHandleAccessRule(
+            new SecurityIdentifier(sid),
+            EventWaitHandleRights.FullControl, AccessControlType.Allow));
+        access.AddAccessRule(new EventWaitHandleAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            EventWaitHandleRights.FullControl, AccessControlType.Allow));
+        access.AddAccessRule(new EventWaitHandleAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            EventWaitHandleRights.FullControl, AccessControlType.Allow));
+        var signal = EventWaitHandleAcl.Create(false, EventResetMode.ManualReset, pauseName, out _, access);
+        try
+        {
+            using (var probe = SingleInstance.UserAndAdmins(mutexName, sid, waitMilliseconds: 0))
+                wasRunning = !probe.IsOwner;
+            signal.Set();
+            using var check = SingleInstance.UserAndAdmins(mutexName, sid, waitMilliseconds: waitMilliseconds);
+            if (!check.IsOwner) throw new IOException("SoftKeys låsskärmsdel kunde inte pausas.");
+            return signal;
+        }
+        catch
+        {
+            try { signal.Reset(); } catch { }
+            signal.Dispose();
+            throw;
+        }
+    }
+
+    internal static void ReleaseUpdatePause(ref EventWaitHandle signal)
+    {
+        if (signal == null) return;
+        var handle = signal;
+        signal = null;
+        try { handle.Reset(); } catch { }
+        handle.Dispose();
+    }
+
     public static void Run()
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (identity.IsSystem || !string.Equals(DesktopContext.CurrentName, "Default", StringComparison.OrdinalIgnoreCase)) return;
         string userSid = identity.User.Value;
+        if (IsUpdatePaused(userSid)) return;
         using var brokerProcess = Process.GetCurrentProcess();
         int sessionId = brokerProcess.SessionId;
         using var store = new WindowsStartupStore(userSid);
         var installation = StartupInstallation.Current(store);
         string lockedDirectory = installation.LogonDirectory;
-        using var instance = new SingleInstance(@"Local\SoftKey.Logon.Idle.v1." + userSid);
-        if (!instance.IsOwner) return;
+        using var instance = SingleInstance.UserAndAdmins(InstanceMutexName(userSid), userSid);
+        if (!instance.IsOwner || IsUpdatePaused(userSid)) return;
         using var ready = DesktopStartupReady.Create(userSid, loginBroker: true);
         bool signalledReady = false;
+        bool stopping = false;
         Process child = null;
         long nextAttempt = 0;
         bool? previousLocked = null;
@@ -32,6 +99,14 @@ static class LockedDesktopBroker
         Task<bool> secureReturnLaunch = null;
         void Check()
         {
+            if (stopping) return;
+            if (IsUpdatePaused(userSid))
+            {
+                stopping = true;
+                LogonDiagnostics.Record("broker-paused-for-update");
+                Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+                return;
+            }
             bool? registered = LogonRegistration.ReadState();
             if (registered == false) { Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Background); return; }
             if (registered == null) return;

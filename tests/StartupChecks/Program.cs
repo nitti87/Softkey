@@ -71,6 +71,7 @@ static class StartupChecks
                 DesktopRecovery();
                 InterruptedUpdateRecovery();
                 SignInReserveRecovery();
+                BrokerUpdatePause();
                 CornerLaunchGesture();
                 EdgeLaunchGeometry();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -186,6 +187,7 @@ static class StartupChecks
             }
             DwellClickState();
             DesktopRecovery();
+            BrokerUpdatePause();
             Configuration();
             KeyboardAccentLabels();
             SecureKeyboardDesktopReturn();
@@ -729,6 +731,74 @@ static class StartupChecks
             }
         }
         finally { root.Delete(recursive: true); }
+    }
+
+    static void BrokerUpdatePause()
+    {
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        string sid = identity.User.Value;
+        string id = Guid.NewGuid().ToString("N");
+        string mutexName = @"Local\SoftKey.Test.Logon.Idle." + id;
+        string pauseName = @"Local\SoftKey.Test.Logon.Pause." + id;
+
+        Check(!LockedDesktopBroker.IsUpdatePausedCore(pauseName), "broker update pause starts inactive");
+        var idlePause = LockedDesktopBroker.PauseForUpdateCore(sid, mutexName, pauseName, out bool idleRunning, waitMilliseconds: 500);
+        try
+        {
+            Check(!idleRunning && LockedDesktopBroker.IsUpdatePausedCore(pauseName),
+                "broker update pause activates cleanly when no broker is running");
+        }
+        finally { LockedDesktopBroker.ReleaseUpdatePause(ref idlePause); }
+        Check(!LockedDesktopBroker.IsUpdatePausedCore(pauseName), "releasing broker update pause clears the signal");
+
+        using var holderStarted = new ManualResetEventSlim();
+        using var holderReleased = new ManualResetEventSlim();
+        var holderTask = System.Threading.Tasks.Task.Run(() =>
+        {
+            using (var holder = SingleInstance.UserAndAdmins(mutexName, sid))
+            {
+                if (!holder.IsOwner) throw new InvalidOperationException("Expected ownership of test broker mutex.");
+                holderStarted.Set();
+                SpinWait.SpinUntil(() => LockedDesktopBroker.IsUpdatePausedCore(pauseName), TimeSpan.FromSeconds(5));
+            }
+            holderReleased.Set();
+        });
+        Check(holderStarted.Wait(TimeSpan.FromSeconds(5)), "simulated broker acquired its instance mutex");
+        var activePause = LockedDesktopBroker.PauseForUpdateCore(sid, mutexName, pauseName, out bool activeRunning, waitMilliseconds: 5000);
+        try
+        {
+            Check(activeRunning && LockedDesktopBroker.IsUpdatePausedCore(pauseName) && holderReleased.Wait(TimeSpan.FromSeconds(2)),
+                "broker update pause signals an active Default-desktop broker and waits for exit");
+        }
+        finally { LockedDesktopBroker.ReleaseUpdatePause(ref activePause); }
+        holderTask.GetAwaiter().GetResult();
+        Check(!LockedDesktopBroker.IsUpdatePausedCore(pauseName), "releasing active broker update pause clears the signal");
+
+        using var stuckStarted = new ManualResetEventSlim();
+        using var releaseStuck = new ManualResetEventSlim();
+        var stuckTask = System.Threading.Tasks.Task.Run(() =>
+        {
+            using var holder = SingleInstance.UserAndAdmins(mutexName, sid);
+            stuckStarted.Set();
+            releaseStuck.Wait(TimeSpan.FromSeconds(5));
+        });
+        Check(stuckStarted.Wait(TimeSpan.FromSeconds(5)), "unresponsive broker test holder started");
+        bool timedOut = false;
+        try
+        {
+            using var unused = LockedDesktopBroker.PauseForUpdateCore(sid, mutexName, pauseName, out _, waitMilliseconds: 150);
+        }
+        catch (IOException)
+        {
+            timedOut = true;
+        }
+        finally
+        {
+            releaseStuck.Set();
+            stuckTask.GetAwaiter().GetResult();
+        }
+        Check(timedOut && !LockedDesktopBroker.IsUpdatePausedCore(pauseName),
+            "broker update pause fails cleanly and resets the pause signal if the broker does not exit");
     }
 
     static void SavedTextReplicaRecovery()
