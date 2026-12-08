@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -11,6 +12,7 @@ using System.Windows.Media;
 sealed class EmojiPickerWindow : Window
 {
     readonly Action<string> insertEmoji;
+    readonly bool colorEnabled;
     readonly TextBox searchBox = new()
     {
         FontSize = 13,
@@ -28,13 +30,14 @@ sealed class EmojiPickerWindow : Window
 
     EmojiCategory activeCategory = EmojiCategory.All;
     IReadOnlyList<string> recentEmojis;
-    bool activatingForSearch;
+    double renderedDpiScale = 1.0;
 
     public bool IsSearchFocused => IsVisible && searchBox.IsKeyboardFocusWithin;
 
-    public EmojiPickerWindow(IReadOnlyList<string> recentEmojis, bool topmost, Action<string> insertEmoji)
+    public EmojiPickerWindow(IReadOnlyList<string> recentEmojis, bool topmost, bool colorEnabled, Action<string> insertEmoji)
     {
         this.recentEmojis = recentEmojis;
+        this.colorEnabled = colorEnabled;
         this.insertEmoji = insertEmoji;
 
         Title = "Emojis";
@@ -88,7 +91,8 @@ sealed class EmojiPickerWindow : Window
             showPageBadge: true,
             flashOnClick: true,
             fadeBaseBrush: SoftKeyPopupDesign.DialogSurface,
-            onPick: entry => this.insertEmoji?.Invoke(entry.Symbol));
+            onPick: entry => this.insertEmoji?.Invoke(entry.Symbol),
+            colorEnabled: colorEnabled);
         emojiGrid.RangeChanged += () => rangeText.Text = emojiGrid.RangeText;
 
         var body = new StackPanel
@@ -99,6 +103,11 @@ sealed class EmojiPickerWindow : Window
         Content = SoftKeyPopupDesign.SurfaceFrame(body, SoftKeyPopupDesign.DialogSurface);
 
         searchBox.TextChanged += (_, _) => RefreshList(resetPosition: true);
+        Loaded += (_, _) =>
+        {
+            double dpi = CurrentDpiScale();
+            if (Math.Abs(dpi - renderedDpiScale) > 0.01) RefreshCategoryIcons();
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
@@ -106,9 +115,12 @@ sealed class EmojiPickerWindow : Window
             Close();
         };
 
+        RefreshCategoryIcons();
         RefreshCategories();
         RefreshList(resetPosition: true);
     }
+
+    double CurrentDpiScale() => IsLoaded ? VisualTreeHelper.GetDpi(this).DpiScaleX : 1.0;
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -119,7 +131,7 @@ sealed class EmojiPickerWindow : Window
 
     IntPtr FilterActivation(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (message != Native.WmMouseActivate || activatingForSearch) return IntPtr.Zero;
+        if (message != Native.WmMouseActivate) return IntPtr.Zero;
         if (Native.GetCursorPos(out var point) && IsPointInside(searchField, new Point(point.X, point.Y)))
         {
             searchBox.Focus();
@@ -132,10 +144,7 @@ sealed class EmojiPickerWindow : Window
     public bool FocusSearchInput()
     {
         if (!IsVisible) return false;
-        if (searchBox.IsKeyboardFocusWithin) return true;
-        activatingForSearch = true;
-        try { return Activate() && searchBox.Focus(); }
-        finally { activatingForSearch = false; }
+        return searchBox.IsKeyboardFocusWithin || (Activate() && searchBox.Focus());
     }
 
     public void UpdateRecent(IReadOnlyList<string> recent)
@@ -143,6 +152,16 @@ sealed class EmojiPickerWindow : Window
         recentEmojis = recent;
         if (activeCategory == EmojiCategory.Recent && string.IsNullOrWhiteSpace(searchBox.Text))
             RefreshList(resetPosition: false);
+    }
+
+    void RefreshCategoryIcons()
+    {
+        renderedDpiScale = CurrentDpiScale();
+        foreach (var info in EmojiCatalog.Categories)
+        {
+            if (categoryButtons.TryGetValue(info.Category, out var button))
+                button.Content = EmojiRenderer.CreateVisual(info.Icon, 18, renderedDpiScale, colorEnabled);
+        }
     }
 
     void RefreshCategories()
@@ -179,31 +198,46 @@ sealed class EmojiPickerWindow : Window
 
     Button CreateCloseButton()
     {
+        var icon = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 3,3 L 13,13 M 13,3 L 3,13"),
+            Width = 12,
+            Height = 12,
+            Stretch = Stretch.Uniform,
+            StrokeThickness = 1.75,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            IsHitTestVisible = false
+        };
+        icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Foreground))
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1)
+        });
+
         var button = new Button
         {
             Width = 38,
             Height = 38,
-            Margin = new Thickness(7, 0, 0, 0),
-            Background = SoftKeyPopupDesign.TitleBarSurface,
-            Foreground = SoftKeyPopupDesign.PrimaryText,
-            BorderBrush = SoftKeyPopupDesign.CardBorder,
-            BorderThickness = new Thickness(1),
-            FontSize = 17,
-            Content = "×",
+            Margin = new Thickness(6, 0, 0, 0),
+            Background = Brushes.Transparent,
+            Foreground = SoftKeyPopupDesign.SecondaryText,
+            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Content = icon,
             Focusable = false,
             ToolTip = "Stäng (Esc)",
-            Template = SoftKeyButtonDesign.ButtonTemplate(9)
+            Template = SoftKeyButtonDesign.ButtonTemplate(8)
         };
         AutomationProperties.SetName(button, "Stäng");
         button.MouseEnter += (_, _) =>
         {
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyKeyDesign.HeaderHover);
-            SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, SoftKeyPopupDesign.CardHoverBorder);
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.ErrorText);
+            SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.OnAccentText);
         };
         button.MouseLeave += (_, _) =>
         {
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.TitleBarSurface);
-            SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, SoftKeyPopupDesign.CardBorder);
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, Brushes.Transparent);
+            SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.SecondaryText);
         };
         button.Click += (_, _) => Close();
         return button;
@@ -219,9 +253,6 @@ sealed class EmojiPickerWindow : Window
             Background = SoftKeyPopupDesign.CardSurface,
             BorderBrush = SoftKeyPopupDesign.CardBorder,
             BorderThickness = new Thickness(1),
-            FontFamily = EmojiCatalog.EmojiFontFamily,
-            FontSize = 15,
-            Content = info.Icon,
             ToolTip = info.Title,
             Focusable = false,
             Template = SoftKeyButtonDesign.ButtonTemplate(8)

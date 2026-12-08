@@ -15,6 +15,10 @@ partial class KeyboardWindow
     EmojiSettingsWindow emojiSettingsWin;
     EmojiPickerWindow emojiPickerWin;
     IntPtr emojiExternalForeground;
+    double emojiKeyIconDipSize = 20;
+    double emojiKeyIconDpi = 1.0;
+    string emojiKeyDisplayedSymbol;
+    bool emojiKeyDisplayedColor;
 
     bool IsDesktopEmojiKeyActive => !secureMode && cfg.EmojiKeyEnabled;
 
@@ -22,11 +26,29 @@ partial class KeyboardWindow
     {
         if (secureMode) return null;
         emojiKey = Btn(EmojiCatalog.NormalizeSymbol(cfg.EmojiKeySymbol), KeyText, ToggleEmojiPicker);
-        emojiKey.FontFamily = EmojiCatalog.EmojiFontFamily;
         emojiKey.ToolTip = "Emojis";
         AutomationProperties.SetName(emojiKey, "Emojis");
+        UpdateEmojiKeyIcon(force: true);
         RefreshEmojiKeyVisual();
         return emojiKey;
+    }
+
+    void UpdateEmojiKeyIcon(double? dipSize = null, bool force = false)
+    {
+        if (emojiKey == null) return;
+        double targetDip = dipSize ?? emojiKeyIconDipSize;
+        double dpi = IsLoaded ? VisualTreeHelper.GetDpi(this).DpiScaleX : 1.0;
+        string symbol = EmojiCatalog.NormalizeSymbol(cfg.EmojiKeySymbol);
+        bool color = cfg.EmojiColorEnabled;
+        if (!force && Math.Abs(targetDip - emojiKeyIconDipSize) < 0.5 && Math.Abs(dpi - emojiKeyIconDpi) < 0.01
+            && string.Equals(symbol, emojiKeyDisplayedSymbol, StringComparison.Ordinal) && color == emojiKeyDisplayedColor)
+            return;
+
+        emojiKeyIconDipSize = targetDip;
+        emojiKeyIconDpi = dpi;
+        emojiKeyDisplayedSymbol = symbol;
+        emojiKeyDisplayedColor = color;
+        emojiKey.Content = EmojiRenderer.CreateVisual(symbol, targetDip, dpi, color);
     }
 
     void ApplyEmojiKeyVisuals(bool resizeWindow)
@@ -44,7 +66,7 @@ partial class KeyboardWindow
         }
 
         cfg.EmojiKeySymbol = EmojiCatalog.NormalizeSymbol(cfg.EmojiKeySymbol);
-        emojiKey.Content = cfg.EmojiKeySymbol;
+        UpdateEmojiKeyIcon(force: true);
         emojiKey.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         if (emojiKeyColumn != null)
             emojiKeyColumn.Width = new GridLength(active ? KeyboardLayout.EmojiKeyUnits : 0, GridUnitType.Star);
@@ -139,17 +161,19 @@ partial class KeyboardWindow
         }
     }
 
-    Task<bool> SaveEmojiSettingsAsync(bool enabled, string symbol)
+    Task<bool> SaveEmojiSettingsAsync(bool enabled, string symbol, bool colorEnabled)
     {
         if (secureMode || desktopSessionSuspended) return Task.FromResult(false);
         bool prevEnabled = cfg.EmojiKeyEnabled;
+        bool prevColor = cfg.EmojiColorEnabled;
         string prevSymbol = cfg.EmojiKeySymbol;
         string normalized = EmojiCatalog.NormalizeSymbol(symbol);
-        if (prevEnabled == enabled && string.Equals(prevSymbol, normalized, StringComparison.Ordinal))
+        if (prevEnabled == enabled && prevColor == colorEnabled && string.Equals(prevSymbol, normalized, StringComparison.Ordinal))
             return Task.FromResult(true);
 
         double prevWidth = cfg.WindowWidth;
         cfg.EmojiKeyEnabled = enabled;
+        cfg.EmojiColorEnabled = colorEnabled;
         cfg.EmojiKeySymbol = normalized;
         ApplyEmojiKeyVisuals(resizeWindow: enabled != prevEnabled);
         UpdateLayout();
@@ -157,6 +181,7 @@ partial class KeyboardWindow
         if (!SaveSettings())
         {
             cfg.EmojiKeyEnabled = prevEnabled;
+            cfg.EmojiColorEnabled = prevColor;
             cfg.EmojiKeySymbol = prevSymbol;
             cfg.WindowWidth = prevWidth;
             ApplyEmojiKeyVisuals(resizeWindow: enabled != prevEnabled);
@@ -186,7 +211,7 @@ partial class KeyboardWindow
         }
 
         CaptureExternalEmojiTarget();
-        var picker = new EmojiPickerWindow(cfg.RecentEmojis, cfg.AlwaysOnTop, symbol => _ = InsertEmojiAsync(symbol))
+        var picker = new EmojiPickerWindow(cfg.RecentEmojis, cfg.AlwaysOnTop, cfg.EmojiColorEnabled, symbol => _ = InsertEmojiAsync(symbol))
         {
             Owner = this
         };

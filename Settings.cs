@@ -55,6 +55,7 @@ class Settings
     public bool HideKeyboardTitleBar { get; set; }
     public bool MenuAboveDragKey { get; set; }
     public bool EmojiKeyEnabled { get; set; }
+    public bool EmojiColorEnabled { get; set; } = true;
     public string EmojiKeySymbol { get; set; } = DefaultEmojiKeySymbol;
     public string[] RecentEmojis { get; set; }
     public KeyboardAreaSize? KeyboardArea { get; set; }

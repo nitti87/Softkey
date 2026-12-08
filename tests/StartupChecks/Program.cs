@@ -5483,7 +5483,7 @@ static class StartupChecks
             var applied = storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json");
             Check(applied is { DwellMs: 920, JitterPx: 28, ShareKeyboardLayoutAtSignIn: true }
                 && applied.DragKeyResizeReference == resizeReference
-                && !applied.EmojiKeyEnabled && applied.EmojiKeySymbol == EmojiCatalog.DefaultButtonEmoji
+                && !applied.EmojiKeyEnabled && applied.EmojiColorEnabled && applied.EmojiKeySymbol == EmojiCatalog.DefaultButtonEmoji
                 && storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json") == null
                 && storage.Load("settings.json.bak", new Settings()).DwellMs == 810,
                 "first startup applies the staged configuration once and retains the preceding profile");
@@ -5492,6 +5492,7 @@ static class StartupChecks
             var emojiSettings = new Settings
             {
                 EmojiKeyEnabled = true,
+                EmojiColorEnabled = false,
                 EmojiKeySymbol = "🎉",
                 RecentEmojis = new[] { "🎉", "☕" }
             };
@@ -5500,9 +5501,10 @@ static class StartupChecks
             var readEmojiBackup = ProfileBackup.Read(emojiBackupPath);
             var appliedEmojiTarget = new Settings();
             readEmojiBackup.Keyboard.ApplyTo(appliedEmojiTarget);
-            Check(appliedEmojiTarget.EmojiKeyEnabled && appliedEmojiTarget.EmojiKeySymbol == "🎉"
+            Check(appliedEmojiTarget.EmojiKeyEnabled && !appliedEmojiTarget.EmojiColorEnabled
+                && appliedEmojiTarget.EmojiKeySymbol == "🎉"
                 && appliedEmojiTarget.RecentEmojis.SequenceEqual(new[] { "🎉", "☕" }),
-                "profile backup round-trips emoji enablement, button emoji and recent emojis");
+                "profile backup round-trips emoji enablement, color mode, button emoji and recent emojis");
             File.WriteAllText(path, """{"Schema":99,"Settings":{},"Words":{"fönster":1}}""");
             bool rejected = false;
             try { ProfileBackup.Read(path); } catch (InvalidDataException) { rejected = true; }
@@ -7533,29 +7535,62 @@ static class StartupChecks
             Check(menuLabels.Contains("Emojis…"), "Tangentbord menu includes Emojis… entry");
             Call(desktop, "CloseMenu");
 
+            var colorBitmap = EmojiRenderer.Render("😊", 32, 1.0, color: true);
+            var monoBitmap = EmojiRenderer.Render("😊", 32, 1.0, color: false);
+            Check(colorBitmap != null && monoBitmap != null && colorBitmap.PixelWidth == 32 && monoBitmap.PixelWidth == 32,
+                "Direct2D EmojiRenderer renders crisp 32x32 bitmaps for both color and monochrome modes");
+            var colorPixels = new byte[32 * 32 * 4];
+            var monoPixels = new byte[32 * 32 * 4];
+            colorBitmap.CopyPixels(colorPixels, 32 * 4, 0);
+            monoBitmap.CopyPixels(monoPixels, 32 * 4, 0);
+            int coloredCount = 0;
+            int monoVisible = 0;
+            int monoChromaSpreadMax = 0;
+            for (int i = 0; i < colorPixels.Length; i += 4)
+            {
+                if (colorPixels[i + 3] > 32 && colorPixels[i + 2] > colorPixels[i] + 40) coloredCount++;
+                if (monoPixels[i + 3] > 32)
+                {
+                    monoVisible++;
+                    byte b = monoPixels[i], g = monoPixels[i + 1], r = monoPixels[i + 2];
+                    int spread = Math.Max(Math.Abs(r - g), Math.Max(Math.Abs(g - b), Math.Abs(r - b)));
+                    if (spread > monoChromaSpreadMax) monoChromaSpreadMax = spread;
+                }
+            }
+            Check(coloredCount > 20 && monoVisible > 20 && monoChromaSpreadMax <= 12,
+                $"color emoji has warm color pixels ({coloredCount}) while monochrome emoji is free of ClearType fringes (max spread {monoChromaSpreadMax})");
+
             var saveTask = (Task<bool>)typeof(KeyboardWindow).GetMethod("SaveEmojiSettingsAsync", Fields)
-                .Invoke(desktop, new object[] { true, "🎉" });
-            Check(saveTask.GetAwaiter().GetResult(), "SaveEmojiSettingsAsync persists emoji enablement and button symbol");
+                .Invoke(desktop, new object[] { true, "🎉", false });
+            Check(saveTask.GetAwaiter().GetResult(), "SaveEmojiSettingsAsync persists emoji enablement, button symbol and color preference");
             Pump();
             desktop.UpdateLayout();
 
             double gapWidthAfter = deck.ColumnDefinitions[1].ActualWidth;
-            Check(emojiKey.Visibility == Visibility.Visible && Equals(emojiKey.Content, "🎉")
+            Check(emojiKey.Visibility == Visibility.Visible
+                && emojiKey.Content is Image
+                && Field<string>(desktop, "emojiKeyDisplayedSymbol") == "🎉"
+                && !Field<bool>(desktop, "emojiKeyDisplayedColor")
                 && desktop.ActualWidth > windowWidthBefore + 10
                 && Math.Abs(gapWidthAfter - gapWidthBefore) <= 1.5,
-                $"enabling emojis widens the keyboard ({windowWidthBefore:0.#} -> {desktop.ActualWidth:0.#}) while preserving the Enter-End gap ({gapWidthBefore:0.#} vs {gapWidthAfter:0.#})");
+                $"enabling emojis widens the keyboard ({windowWidthBefore:0.#} -> {desktop.ActualWidth:0.#}) with crisp rendered icon while preserving the Enter-End gap ({gapWidthBefore:0.#} vs {gapWidthAfter:0.#})");
 
-            var settingsWin = new EmojiSettingsWindow(desktop.CurrentSettingsSnapshot(), (_, _) => Task.FromResult(true));
+            var settingsWin = new EmojiSettingsWindow(desktop.CurrentSettingsSnapshot(), (_, _, _) => Task.FromResult(true));
             try
             {
                 ShowOffscreen(settingsWin);
                 Pump();
                 var toggle = Field<SoftKeyCheckBox>(settingsWin, "enableToggle");
+                var colorOption = Field<RadioButton>(settingsWin, "colorOption");
+                var monoOption = Field<RadioButton>(settingsWin, "monoOption");
                 var apply = Field<Button>(settingsWin, "applyButton");
-                Check(toggle.IsChecked == true && !apply.IsEnabled && !Descendants<ScrollViewer>(Field<EmojiArrowGrid>(settingsWin, "emojiGrid")).Any(),
-                    "EmojiSettingsWindow uses the SoftKey toggle switch, keeps Apply disabled until edited, and uses arrow-scroll without scrollbars");
-                toggle.IsChecked = false;
-                Check(apply.IsEnabled, "changing the toggle enables Apply");
+                Check(toggle.IsChecked == true && colorOption.IsChecked == false && monoOption.IsChecked == true
+                    && !apply.IsEnabled
+                    && !Descendants<TextBlock>(settingsWin).Any(t => t.Text == "Förhandsvisning på tangentbordet")
+                    && !Descendants<ScrollViewer>(Field<EmojiArrowGrid>(settingsWin, "emojiGrid")).Any(),
+                    "EmojiSettingsWindow omits the preview card, exposes Med färg/Utan färg radio options, keeps Apply disabled until edited, and uses arrow-scroll without scrollbars");
+                colorOption.IsChecked = true;
+                Check(apply.IsEnabled, "switching emoji color mode enables Apply");
                 settingsWin.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(settingsWin), 0, Key.Escape)
                 {
                     RoutedEvent = UIElement.PreviewKeyDownEvent
@@ -7566,14 +7601,17 @@ static class StartupChecks
             finally { if (settingsWin.IsVisible) settingsWin.Close(); }
 
             var inserted = new List<string>();
-            var pickerWin = new EmojiPickerWindow(new[] { "☕" }, false, symbol => inserted.Add(symbol));
+            var pickerWin = new EmojiPickerWindow(new[] { "☕" }, false, true, symbol => inserted.Add(symbol));
             try
             {
                 ShowOffscreen(pickerWin);
                 Pump();
+                var closeButton = Descendants<Button>(pickerWin).First(b => AutomationProperties.GetName(b) == "Stäng");
                 Check(pickerWin.WindowStyle == WindowStyle.None
+                    && closeButton.BorderThickness == new Thickness(0)
+                    && Equals(closeButton.Background, Brushes.Transparent)
                     && !Descendants<ScrollViewer>(pickerWin).Any(),
-                    "EmojiPickerWindow has no title bar and contains zero scrollbars");
+                    "EmojiPickerWindow has no title bar, uses a frameless × close button, and contains zero scrollbars");
                 var pickerGrid = Field<EmojiArrowGrid>(pickerWin, "emojiGrid");
                 var firstTile = Field<Button[]>(pickerGrid, "cells").First(b => b.Visibility == Visibility.Visible);
                 firstTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

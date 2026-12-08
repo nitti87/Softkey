@@ -39,6 +39,8 @@ sealed class EmojiArrowGrid : Grid
 
     IReadOnlyList<EmojiEntry> items = Array.Empty<EmojiEntry>();
     string selectedSymbol;
+    bool colorEnabled;
+    double renderedDpiScale = 1.0;
     int topRow;
     int totalRows;
 
@@ -62,7 +64,8 @@ sealed class EmojiArrowGrid : Grid
         bool showPageBadge,
         bool flashOnClick,
         Brush fadeBaseBrush,
-        Action<EmojiEntry> onPick)
+        Action<EmojiEntry> onPick,
+        bool colorEnabled = true)
     {
         this.columns = columns;
         this.visibleRows = visibleRows;
@@ -71,6 +74,7 @@ sealed class EmojiArrowGrid : Grid
         this.showPageBadge = showPageBadge;
         this.flashOnClick = flashOnClick;
         this.onPick = onPick;
+        this.colorEnabled = colorEnabled;
 
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -246,6 +250,20 @@ sealed class EmojiArrowGrid : Grid
         rail.PreviewMouseWheel += OnPreviewMouseWheel;
         SetColumn(rail, 1);
         Children.Add(rail);
+        Loaded += (_, _) =>
+        {
+            double dpi = CurrentDpiScale();
+            if (Math.Abs(dpi - renderedDpiScale) > 0.01) RenderVisibleSlice(slideDirection: 0);
+        };
+    }
+
+    double CurrentDpiScale() => IsLoaded ? VisualTreeHelper.GetDpi(this).DpiScaleX : 1.0;
+
+    public void SetColorEnabled(bool enabled)
+    {
+        if (colorEnabled == enabled) return;
+        colorEnabled = enabled;
+        RenderVisibleSlice(slideDirection: 0);
     }
 
     int StepAmount => Math.Max(1, visibleRows - 1);
@@ -306,6 +324,8 @@ sealed class EmojiArrowGrid : Grid
         bool hasItems = items.Count > 0;
         emptyLabel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
 
+        renderedDpiScale = CurrentDpiScale();
+        double iconDip = Math.Round(cellSize * 0.62);
         int startIndex = topRow * columns;
         for (int i = 0; i < cells.Length; i++)
         {
@@ -315,7 +335,7 @@ sealed class EmojiArrowGrid : Grid
             {
                 var entry = items[itemIndex];
                 button.Tag = entry;
-                button.Content = entry.Symbol;
+                button.Content = EmojiRenderer.CreateVisual(entry.Symbol, iconDip, renderedDpiScale, colorEnabled);
                 button.ToolTip = entry.Name;
                 AutomationProperties.SetName(button, entry.Name);
                 button.Visibility = Visibility.Visible;

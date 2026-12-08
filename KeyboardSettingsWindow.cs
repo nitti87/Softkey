@@ -16,6 +16,7 @@ sealed class KeyboardSettingsWindow : Window
     readonly Slider horizontal = new(), vertical = new(), fontSize = new();
     readonly List<Button> sampleKeys = new();
     readonly bool previewEmojiEnabled;
+    readonly bool previewEmojiColor;
     readonly string previewEmojiSymbol;
     internal bool IsSaving { get; private set; }
     readonly TextBlock error = new()
@@ -31,6 +32,7 @@ sealed class KeyboardSettingsWindow : Window
         ShowActivated = ShowInTaskbar = false;
         Topmost = settings.AlwaysOnTop;
         previewEmojiEnabled = settings.EmojiKeyEnabled;
+        previewEmojiColor = settings.EmojiColorEnabled;
         previewEmojiSymbol = EmojiCatalog.NormalizeSymbol(settings.EmojiKeySymbol);
 
         var controls = new StackPanel();
@@ -244,7 +246,7 @@ sealed class KeyboardSettingsWindow : Window
         if (previewEmojiEnabled)
         {
             previewEmojiKey = KeyboardWindow.CreatePreviewKey(new KeyDef(previewEmojiSymbol, 0, KeyboardLayout.EmojiKeyUnits));
-            previewEmojiKey.FontFamily = EmojiCatalog.EmojiFontFamily;
+            previewEmojiKey.Content = EmojiRenderer.CreateVisual(previewEmojiSymbol, 20, 1.0, previewEmojiColor);
             sampleKeys.Add(previewEmojiKey);
         }
         var sample = KeyboardWindow.BuildKeyDeck(PreviewKey, out _, emojiKey: previewEmojiKey, emojiEnabled: previewEmojiEnabled);

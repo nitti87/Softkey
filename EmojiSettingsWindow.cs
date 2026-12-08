@@ -3,25 +3,27 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
 sealed class EmojiSettingsWindow : Window
 {
-    static readonly Brush StageSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
-    static readonly Brush StageBorder = FrozenBrush(0xEC, 0xE9, 0xE1);
     static readonly Brush EnabledBadgeSurface = FrozenBrush(0xE7, 0xF1, 0xEB);
     static readonly Brush EnabledBadgeText = FrozenBrush(0x27, 0x5A, 0x3F);
 
-    readonly Func<bool, string, Task<bool>> save;
+    readonly Func<bool, string, bool, Task<bool>> save;
     readonly SoftKeyCheckBox enableToggle;
-    readonly TextBlock tileEmojiText;
+    readonly ContentControl tileIconHost = new() { IsHitTestVisible = false };
+    readonly ContentControl colorOptionIconHost = new() { IsHitTestVisible = false };
+    readonly ContentControl monoOptionIconHost = new() { IsHitTestVisible = false };
+    readonly RadioButton colorOption;
+    readonly RadioButton monoOption;
+    readonly StackPanel styleSection;
     readonly Border statusBadge;
     readonly TextBlock statusBadgeText;
-    readonly Border previewEmojiKey;
-    readonly TextBlock previewEmojiText;
-    readonly TextBlock previewHintText;
     readonly Border chosenChip;
+    readonly ContentControl chosenChipIconHost = new() { IsHitTestVisible = false, Margin = new Thickness(0, 0, 6, 0) };
     readonly TextBlock chosenChipText;
     readonly Border pickerCard;
     readonly TextBox searchBox = new()
@@ -50,8 +52,10 @@ sealed class EmojiSettingsWindow : Window
     bool saving;
     bool closed;
     bool appliedEnabled;
+    bool appliedColorEnabled;
     string appliedSymbol;
     string selectedSymbol;
+    double renderedDpiScale = 1.0;
 
     public event Action InputAvailabilityChanged;
     public bool CanType => IsVisible && !saving;
@@ -63,10 +67,11 @@ sealed class EmojiSettingsWindow : Window
         return brush;
     }
 
-    public EmojiSettingsWindow(Settings settings, Func<bool, string, Task<bool>> save)
+    public EmojiSettingsWindow(Settings settings, Func<bool, string, bool, Task<bool>> save)
     {
         this.save = save;
         appliedEnabled = settings.EmojiKeyEnabled;
+        appliedColorEnabled = settings.EmojiColorEnabled;
         appliedSymbol = selectedSymbol = EmojiCatalog.NormalizeSymbol(settings.EmojiKeySymbol);
 
         Title = "Emojis";
@@ -81,53 +86,57 @@ sealed class EmojiSettingsWindow : Window
             Child = statusBadgeText
         };
 
-        previewEmojiText = new TextBlock
-        {
-            FontFamily = EmojiCatalog.EmojiFontFamily,
-            FontSize = 16,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        previewEmojiKey = new Border
-        {
-            Width = 34,
-            Height = 30,
-            CornerRadius = new CornerRadius(6),
-            Background = SoftKeyKeyDesign.LetterFace,
-            BorderBrush = SoftKeyKeyDesign.Outline,
-            BorderThickness = new Thickness(1),
-            Margin = new Thickness(4, 0, 0, 0),
-            Child = previewEmojiText
-        };
-        previewHintText = new TextBlock
-        {
-            FontSize = 11.5,
-            Foreground = SoftKeyPopupDesign.SecondaryText,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
-        var previewCard = BuildPreviewCard();
-
-        tileEmojiText = new TextBlock
-        {
-            FontFamily = EmojiCatalog.EmojiFontFamily,
-            FontSize = 18,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
         enableToggle = SoftKeySettingsDesign.CheckOption(
             "Visa emoji-knapp på tangentbordet",
             "Placerar knappen mellan Alt och mellanslag på skrivbordet och gör tangentbordet något bredare så att mellanrummet mellan Enter och End behålls.",
-            SoftKeySettingsDesign.Icon(tileEmojiText));
+            SoftKeySettingsDesign.Icon(tileIconHost));
         enableToggle.IsChecked = appliedEnabled;
         enableToggle.Focusable = false;
-        enableToggle.Margin = new Thickness(0, 0, 0, 10);
+        enableToggle.Margin = new Thickness(0, 0, 0, 12);
+
+        colorOption = SoftKeySettingsDesign.RadioOption(
+            "EmojiColorStyle",
+            "Med färg",
+            "Färgglada Windows-emojis på knapp och i ruta.",
+            SoftKeySettingsDesign.Icon(colorOptionIconHost));
+        monoOption = SoftKeySettingsDesign.RadioOption(
+            "EmojiColorStyle",
+            "Utan färg",
+            "Stilrena, knivskarpa enfärgade symboler.",
+            SoftKeySettingsDesign.Icon(monoOptionIconHost));
+        colorOption.Focusable = monoOption.Focusable = false;
+        colorOption.MinHeight = monoOption.MinHeight = 62;
+        colorOption.Padding = monoOption.Padding = new Thickness(11, 8, 11, 8);
+        colorOption.IsChecked = appliedColorEnabled;
+        monoOption.IsChecked = !appliedColorEnabled;
+
+        var styleGrid = new UniformGrid { Columns = 2, Children = { colorOption, monoOption } };
+        void ArrangeStyleColumns(bool stack)
+        {
+            styleGrid.Columns = stack ? 1 : 2;
+            colorOption.Margin = stack ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 5, 0);
+            monoOption.Margin = stack ? new Thickness(0) : new Thickness(5, 0, 0, 0);
+        }
+        ArrangeStyleColumns(false);
+        styleGrid.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) ArrangeStyleColumns(e.NewSize.Width < 360);
+        };
+
+        var styleHeading = SoftKeySettingsDesign.Heading("Utseende på emojis");
+        styleHeading.Margin = new Thickness(2, 0, 0, 7);
+        styleSection = new StackPanel
+        {
+            Margin = new Thickness(0, 0, 0, 11),
+            Children = { styleHeading, styleGrid }
+        };
 
         chosenChipText = new TextBlock
         {
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
-            Foreground = SoftKeyPopupDesign.ActionText
+            Foreground = SoftKeyPopupDesign.ActionText,
+            VerticalAlignment = VerticalAlignment.Center
         };
         chosenChip = new Border
         {
@@ -137,7 +146,11 @@ sealed class EmojiSettingsWindow : Window
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(9, 4, 9, 4),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = chosenChipText
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { chosenChipIconHost, chosenChipText }
+            }
         };
         DockPanel.SetDock(chosenChip, Dock.Right);
 
@@ -175,7 +188,8 @@ sealed class EmojiSettingsWindow : Window
                 selectedSymbol = entry.Symbol;
                 emojiGrid.SetSelectedSymbol(selectedSymbol);
                 RefreshState();
-            });
+            },
+            colorEnabled: appliedColorEnabled);
         emojiGrid.RangeChanged += () => countText.Text = emojiGrid.TotalCount == 0
             ? "Inga emojis matchar sökningen"
             : $"{emojiGrid.RangeText}";
@@ -212,7 +226,7 @@ sealed class EmojiSettingsWindow : Window
         });
         pickerCard.Padding = new Thickness(13, 11, 13, 11);
 
-        var controls = new StackPanel { Children = { previewCard, enableToggle, pickerCard, errorText } };
+        var controls = new StackPanel { Children = { enableToggle, styleSection, pickerCard, errorText } };
         var scroll = new ScrollViewer
         {
             Content = controls,
@@ -228,8 +242,15 @@ sealed class EmojiSettingsWindow : Window
 
         enableToggle.Checked += (_, _) => RefreshState();
         enableToggle.Unchecked += (_, _) => RefreshState();
+        colorOption.Checked += (_, _) => OnColorChoiceChanged();
+        monoOption.Checked += (_, _) => OnColorChoiceChanged();
         searchBox.TextChanged += (_, _) => FilterEmojis(resetPosition: true);
 
+        Loaded += (_, _) =>
+        {
+            double dpi = CurrentDpiScale();
+            if (Math.Abs(dpi - renderedDpiScale) > 0.01) RefreshState();
+        };
         Closing += (_, e) => { if (saving && Owner?.IsVisible == true) e.Cancel = true; };
         Closed += (_, _) => closed = true;
         PreviewKeyDown += (_, e) =>
@@ -251,109 +272,15 @@ sealed class EmojiSettingsWindow : Window
         RefreshState();
     }
 
+    double CurrentDpiScale() => IsLoaded ? VisualTreeHelper.GetDpi(this).DpiScaleX : 1.0;
+
     public bool FocusSearchInput() => CanType && (searchBox.IsKeyboardFocusWithin || (Activate() && searchBox.Focus()));
 
-    Border BuildPreviewCard()
+    void OnColorChoiceChanged()
     {
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        DockPanel.SetDock(previewHintText, Dock.Right);
-        header.Children.Add(previewHintText);
-        header.Children.Add(new TextBlock
-        {
-            Text = "Förhandsvisning på tangentbordet",
-            FontSize = 12.5,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = SoftKeyPopupDesign.PrimaryText
-        });
-
-        var leftTray = new Border
-        {
-            Background = SoftKeyKeyDesign.TraySurface,
-            BorderBrush = SoftKeyKeyDesign.MutedDivider,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(6, 5, 6, 5),
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Children =
-                {
-                    PreviewChip("Alt", SoftKeyKeyDesign.ModifierFace, SoftKeyPopupDesign.SecondaryText, SoftKeyKeyDesign.Outline, 38),
-                    previewEmojiKey,
-                    PreviewChip("Space", SoftKeyKeyDesign.LetterFace, SoftKeyPopupDesign.PrimaryText, SoftKeyKeyDesign.Outline, 74, marginLeft: 4)
-                }
-            }
-        };
-
-        var gapLine = new Border
-        {
-            Width = 1,
-            Height = 18,
-            Background = SoftKeyKeyDesign.Outline,
-            Margin = new Thickness(7, 0, 7, 0),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var rightTray = new Border
-        {
-            Background = SoftKeyKeyDesign.TraySurface,
-            BorderBrush = SoftKeyKeyDesign.MutedDivider,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(6, 5, 6, 5),
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Children =
-                {
-                    PreviewChip("Enter", SoftKeyKeyDesign.EnterFace, Brushes.White, SoftKeyKeyDesign.EnterBorder, 48, bold: true),
-                    gapLine,
-                    PreviewChip("End", SoftKeyKeyDesign.FunctionFace, SoftKeyPopupDesign.SecondaryText, SoftKeyKeyDesign.Outline, 38)
-                }
-            }
-        };
-
-        var stage = new DockPanel
-        {
-            LastChildFill = false,
-            Children = { leftTray, rightTray }
-        };
-        DockPanel.SetDock(leftTray, Dock.Left);
-        DockPanel.SetDock(rightTray, Dock.Right);
-
-        var stageBox = new Border
-        {
-            Background = StageSurface,
-            BorderBrush = StageBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 8, 10, 8),
-            Child = stage
-        };
-
-        var card = SoftKeySettingsDesign.Card(new StackPanel { Children = { header, stageBox } });
-        card.Margin = new Thickness(0, 0, 0, 10);
-        return card;
+        emojiGrid.SetColorEnabled(colorOption.IsChecked == true);
+        RefreshState();
     }
-
-    static Border PreviewChip(string text, Brush background, Brush foreground, Brush border, double width, double marginLeft = 0, bool bold = false) => new()
-    {
-        Width = width,
-        Height = 30,
-        Margin = new Thickness(marginLeft, 0, 0, 0),
-        CornerRadius = new CornerRadius(6),
-        Background = background,
-        BorderBrush = border,
-        BorderThickness = new Thickness(1),
-        Child = new TextBlock
-        {
-            Text = text,
-            FontSize = 11,
-            FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-            Foreground = foreground,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        }
-    };
 
     void FilterEmojis(bool resetPosition)
     {
@@ -362,23 +289,29 @@ sealed class EmojiSettingsWindow : Window
     }
 
     bool HasChanges => (enableToggle.IsChecked == true) != appliedEnabled
+        || (colorOption.IsChecked == true) != appliedColorEnabled
         || !string.Equals(selectedSymbol, appliedSymbol, StringComparison.Ordinal);
 
     void RefreshState()
     {
         bool enabled = enableToggle.IsChecked == true;
+        bool colorEnabled = colorOption.IsChecked == true;
+        renderedDpiScale = CurrentDpiScale();
+
         statusBadgeText.Text = enabled ? "På" : "Av";
         statusBadgeText.Foreground = enabled ? EnabledBadgeText : SoftKeyPopupDesign.SecondaryText;
         statusBadge.Background = enabled ? EnabledBadgeSurface : SoftKeyKeyDesign.TraySurface;
 
-        tileEmojiText.Text = selectedSymbol;
-        previewEmojiText.Text = selectedSymbol;
-        previewEmojiKey.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        previewHintText.Text = enabled ? "Emoji-knapp synlig" : "Avstängd (standard vid nyinstallation)";
+        tileIconHost.Content = EmojiRenderer.CreateVisual(selectedSymbol, 22, renderedDpiScale, colorEnabled);
+        colorOptionIconHost.Content = EmojiRenderer.CreateVisual("😊", 21, renderedDpiScale, color: true);
+        monoOptionIconHost.Content = EmojiRenderer.CreateVisual("😊", 21, renderedDpiScale, color: false);
 
         var entry = EmojiCatalog.FindOrFallback(selectedSymbol);
-        chosenChipText.Text = $"{entry.Symbol} {entry.Name}";
+        chosenChipIconHost.Content = EmojiRenderer.CreateVisual(entry.Symbol, 16, renderedDpiScale, colorEnabled);
+        chosenChipText.Text = entry.Name;
 
+        styleSection.IsEnabled = enabled;
+        styleSection.Opacity = enabled ? 1.0 : 0.52;
         pickerCard.IsEnabled = enabled;
         pickerCard.Opacity = enabled ? 1.0 : 0.52;
         errorText.Visibility = Visibility.Collapsed;
@@ -389,6 +322,7 @@ sealed class EmojiSettingsWindow : Window
     {
         if (saving) return;
         bool desiredEnabled = enableToggle.IsChecked == true;
+        bool desiredColor = colorOption.IsChecked == true;
         string desiredSymbol = selectedSymbol;
         if (!HasChanges)
         {
@@ -399,13 +333,13 @@ sealed class EmojiSettingsWindow : Window
         saving = true;
         InputAvailabilityChanged?.Invoke();
         errorText.Visibility = Visibility.Collapsed;
-        cancelButton.IsEnabled = okButton.IsEnabled = enableToggle.IsEnabled = pickerCard.IsEnabled = false;
+        cancelButton.IsEnabled = okButton.IsEnabled = enableToggle.IsEnabled = styleSection.IsEnabled = pickerCard.IsEnabled = false;
         SoftKeyButtonDesign.SetApplyState(applyButton, hasChanges: true, saving: true);
 
         bool saved = false;
         try
         {
-            saved = await save(desiredEnabled, desiredSymbol);
+            saved = await save(desiredEnabled, desiredSymbol, desiredColor);
             if (!saved) errorText.Text = "Kunde inte spara inställningarna. Försök igen.";
         }
         catch (InvalidOperationException ex)
@@ -426,6 +360,7 @@ sealed class EmojiSettingsWindow : Window
         if (saved)
         {
             appliedEnabled = desiredEnabled;
+            appliedColorEnabled = desiredColor;
             appliedSymbol = desiredSymbol;
             RefreshState();
             if (closeAfterSave) Close();

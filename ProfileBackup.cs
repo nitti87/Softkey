@@ -74,7 +74,8 @@ sealed record KeyboardBackupSection(
     double DragKeyBottomPosition = 0.5,
     bool EmojiKeyEnabled = false,
     string EmojiKeySymbol = Settings.DefaultEmojiKeySymbol,
-    string[] RecentEmojis = null)
+    string[] RecentEmojis = null,
+    bool EmojiColorEnabled = true)
 {
     public static KeyboardBackupSection From(Settings s) => new(
         s.HorizontalKeyGap,
@@ -104,7 +105,8 @@ sealed record KeyboardBackupSection(
         s.DragKeyBottomPosition,
         s.EmojiKeyEnabled,
         s.EmojiKeySymbol,
-        s.RecentEmojis?.ToArray());
+        s.RecentEmojis?.ToArray(),
+        s.EmojiColorEnabled);
 
     public void ApplyTo(Settings target)
     {
@@ -136,6 +138,7 @@ sealed record KeyboardBackupSection(
         target.EmojiKeyEnabled = EmojiKeyEnabled;
         target.EmojiKeySymbol = EmojiKeySymbol;
         target.RecentEmojis = RecentEmojis?.ToArray();
+        target.EmojiColorEnabled = EmojiColorEnabled;
         target.Normalize();
     }
 }

@@ -609,6 +609,11 @@ partial class KeyboardWindow : Window
             if (b.Template == KeyTemplate) SetKeyLegendSize(b, keyFontSize, cfg.KeyFontSizePercent);
             else b.FontSize = fs;
         }
+        if (emojiKey != null)
+        {
+            double iconDip = Math.Clamp(keyFontSize * 1.28 * cfg.KeyFontSizePercent / Settings.DefaultKeyFontSizePercent, 14, 44);
+            UpdateEmojiKeyIcon(iconDip);
+        }
         if (suggestionCandidates.Length > 0) RefreshSuggestionButtons();
         if (statusText != null)
         {

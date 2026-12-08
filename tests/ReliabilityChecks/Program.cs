@@ -204,8 +204,9 @@ static class Program
     static void EmojiSupport()
     {
         var defaults = new Settings();
-        Check(!defaults.EmojiKeyEnabled && defaults.EmojiKeySymbol == EmojiCatalog.DefaultButtonEmoji && defaults.RecentEmojis == null,
-            "new installations keep the emoji keyboard key disabled by default with 😊 as default symbol");
+        Check(!defaults.EmojiKeyEnabled && defaults.EmojiColorEnabled
+            && defaults.EmojiKeySymbol == EmojiCatalog.DefaultButtonEmoji && defaults.RecentEmojis == null,
+            "new installations keep the emoji keyboard key disabled by default with 😊 and color enabled");
 
         var dirty = new Settings
         {
