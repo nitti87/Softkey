@@ -815,9 +815,17 @@ partial class KeyboardWindow : Window
         {
             CancelMouseAction();
             CloseEmojiPicker(restoreFocus: false);
-            if (!secureMode) { ClearFocusedSuggestions(); ClearWordBuffer(); }
+            if (!secureMode) PauseFocusedSuggestions();
         }
-        if (!secureMode) RefreshDialogKeys();
+        if (!secureMode)
+        {
+            RefreshDialogKeys();
+            if (available)
+            {
+                RefreshWordFeedback();
+                ScheduleDesktopTypingCheck();
+            }
+        }
         RefreshDragKey();
         SetMenuAvailable(available);
         SetDesktopTitleBarButtonsAvailable(available);

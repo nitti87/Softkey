@@ -126,12 +126,13 @@ partial class KeyboardWindow
         if (!secureMode) RefreshKeyboardLabels();
         bool shortcut = held.Any(m => m.Label is "Ctl" or "Alt" or "Win");
         bool plain = !shortcut && !held.Any(m => m.Label == "AltGr");
+        bool printScreen = k.Label == "PrtScr";
         string keyText = !secureMode && !shortcut && KeyboardLayout.IsPrintable(k) ? btn[k].Content as string : null;
         PendingWordKeys batch = null;
         DesktopWordField target = null;
         if (pendingWordKeys is { Check.IsCompletedSuccessfully: true } ready)
             ApplyPendingWordKeys(ready, ready.Check.Result.Field);
-        if (!secureMode && !mainWindowActionsLocked)
+        if (!secureMode && !mainWindowActionsLocked && !printScreen)
         {
             bool checkField = !shortcut && (currentWord.Length != 0 || pendingWordKeys != null
                 || keyText is { Length: 1 } && char.IsLetter(keyText[0]));
@@ -163,7 +164,8 @@ partial class KeyboardWindow
             lastSystemCapsLock = Native.CapsLockOn;
         }
         bool released = ReleaseOneShotModifiers();
-        if (secureMode || mainWindowActionsLocked || !sent || !released) { ClearWordBuffer(); return; }
+        if (printScreen || mainWindowActionsLocked) return;
+        if (secureMode || !sent || !released) { ClearWordBuffer(); return; }
         if (batch == null)
         {
             ApplyWordKey(target, k, plain, keyText);
@@ -433,7 +435,7 @@ partial class KeyboardWindow
             bool hasWord = word.Length > 0;
             // Restart a dwell when a different suggestion takes over the same button.
             button.DataContext = hasWord ? word : null;
-            button.IsEnabled = hasWord;
+            button.IsEnabled = hasWord && !mainWindowActionsLocked;
             button.Visibility = hasWord ? Visibility.Visible : Visibility.Collapsed;
             button.ToolTip = hasWord ? word : null;
             RefreshButtonVisual(button, button.IsMouseOver, button.IsPressed);

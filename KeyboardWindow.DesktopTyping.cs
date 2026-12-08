@@ -15,6 +15,7 @@ partial class KeyboardWindow
     Func<(IntPtr Active, IntPtr Focus), Task<(DesktopWordField Field, string EmailPrefix)>> beginDesktopWordFieldRead;
     Func<(IntPtr Active, IntPtr Focus), Task<(DesktopWordField Field, string EmailPrefix)>> beginDisplayedWordFieldRead;
     Func<(IntPtr Active, IntPtr Focus)> readDesktopTypingTarget = Native.InputTarget;
+    Func<IntPtr, bool> isScreenClippingWindow = Native.IsScreenClippingWindow;
     const uint EventObjectFocus = 0x8005;
     const uint EventObjectValueChange = 0x800E;
     static readonly TimeSpan InitialTypingCheckDelay = TimeSpan.FromMilliseconds(120);
@@ -138,6 +139,14 @@ partial class KeyboardWindow
         RefreshKeyboardLabels();
         if (checkingDisplayedWord || mainWindowActionsLocked) return;
         var target = readDesktopTypingTarget();
+        // Settings and screen clipping can temporarily take foreground without editing the text.
+        if (Native.OwnsWindow(target.Active) || (currentWord.Length > 0 && target != wordTarget
+            && (target.Active == IntPtr.Zero || isScreenClippingWindow(target.Active))))
+        {
+            if (focusedSuggestionField != null || pendingWordKeys != null) PauseFocusedSuggestions();
+            return;
+        }
+        if (currentWord.Length > 0 && target != wordTarget) ClearWordBuffer();
         if (completedPasswordField is { } completed && target != (completed.Active, completed.Focus))
             completedPasswordField = null;
         if (focusedSuggestionField is { } field && target != (field.Active, field.Focus)) SetFocusedSuggestionField(null);
@@ -189,29 +198,43 @@ partial class KeyboardWindow
         SetFocusedSuggestionField(null);
     }
 
+    void PauseFocusedSuggestions()
+    {
+        // A pending batch can contain letters that were sent but never verified for this word.
+        if (pendingWordKeys != null) ClearWordBuffer();
+        focusVersion++;
+        ApplySuggestionTarget(null, null);
+    }
+
     void SetFocusedSuggestionField(DesktopWordField field, string prefix = null)
     {
         if (completedEmail.Address != null && completedEmail.Field == field
             && prefix != null && prefix != completedEmail.Address)
             completedEmail = default;
-        if (focusedSuggestionField == field)
-        {
-            if (!ShowingEmailSuggestions || prefix == null || emailPrefix == prefix) return;
-            emailPrefix = prefix;
-            RefreshWordFeedback();
-            return;
-        }
-        if (field != null && field != completedPasswordField) completedPasswordField = null;
-        focusedSuggestionField = field;
-        focusVersion++;
-        emailPrefix = ShowingEmailSuggestions ? prefix ?? "" : "";
-        emailSuggestions = ShowingEmailSuggestions ? ReadEmailSuggestions() : Array.Empty<string>();
-        if (wordField != field)
+        bool wordChanged = wordField != null && wordField != field;
+        if (wordChanged)
         {
             currentWord = "";
             wordField = null;
             wordTarget = default;
         }
+        if (focusedSuggestionField != field)
+        {
+            focusVersion++;
+            ApplySuggestionTarget(field, prefix);
+            return;
+        }
+        bool emailChanged = ShowingEmailSuggestions && prefix != null && emailPrefix != prefix;
+        if (emailChanged) emailPrefix = prefix;
+        if (wordChanged || emailChanged) RefreshWordFeedback();
+    }
+
+    void ApplySuggestionTarget(DesktopWordField field, string prefix)
+    {
+        if (field != null && field != completedPasswordField) completedPasswordField = null;
+        focusedSuggestionField = field;
+        emailPrefix = ShowingEmailSuggestions ? prefix ?? "" : "";
+        emailSuggestions = ShowingEmailSuggestions ? ReadEmailSuggestions() : Array.Empty<string>();
         RefreshWordFeedback();
     }
 

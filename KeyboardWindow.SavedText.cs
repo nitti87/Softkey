@@ -59,7 +59,7 @@ partial class KeyboardWindow
             completedEmail = default;
             completedPasswordField = null;
         }
-        ClearFocusedSuggestions();
+        PauseFocusedSuggestions();
         SuppressCurrentDwell();
         return true;
     }

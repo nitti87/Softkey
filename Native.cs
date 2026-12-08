@@ -347,16 +347,30 @@ static class Native
     static IntPtr ForegroundSystemWindow(string executable)
     {
         var foreground = ForegroundWindow;
-        if (foreground == IntPtr.Zero) return IntPtr.Zero;
-        GetWindowThreadProcessId(foreground, out uint owner);
-        if (owner == 0) return IntPtr.Zero;
+        string image = WindowProcessImage(foreground);
+        return string.Equals(image, System.IO.Path.Combine(Environment.SystemDirectory, executable),
+            StringComparison.OrdinalIgnoreCase) && ForegroundWindow == foreground ? foreground : IntPtr.Zero;
+    }
+
+    internal static bool IsScreenClippingWindow(IntPtr window)
+    {
+        string image = WindowProcessImage(window);
+        return image != null && System.IO.Path.GetFileName(image).Equals("ScreenClippingHost.exe", StringComparison.OrdinalIgnoreCase)
+            && image.StartsWith(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SystemApps") + "\\",
+                StringComparison.OrdinalIgnoreCase);
+    }
+
+    static string WindowProcessImage(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return null;
+        GetWindowThreadProcessId(window, out uint owner);
+        if (owner == 0) return null;
         using var process = OpenProcess(0x1000, false, owner); // PROCESS_QUERY_LIMITED_INFORMATION
-        if (process.IsInvalid) return IntPtr.Zero;
+        if (process.IsInvalid) return null;
         var image = new StringBuilder(512);
         uint length = (uint)image.Capacity;
         return QueryFullProcessImageName(process, 0, image, ref length)
-            && string.Equals(image.ToString(), System.IO.Path.Combine(Environment.SystemDirectory, executable),
-                StringComparison.OrdinalIgnoreCase) && ForegroundWindow == foreground ? foreground : IntPtr.Zero;
+            ? image.ToString() : null;
     }
 
     public static bool IsSoftKeyWindowAt(POINT point)

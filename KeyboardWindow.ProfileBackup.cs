@@ -100,7 +100,6 @@ partial class KeyboardWindow
             return;
         }
         IntPtr previous = Native.ForegroundWindow;
-        ClearWordBuffer();
         if (!ReleaseHeldModifiers()) return;
 
         var window = new ProfileBackupWindow(

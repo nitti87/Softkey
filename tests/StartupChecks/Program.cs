@@ -5687,8 +5687,9 @@ static class StartupChecks
             typeof(KeyboardWindow).GetField("focusedSuggestionField", Fields).SetValue(keyboard, field);
             typeof(KeyboardWindow).GetField("wordField", Fields).SetValue(keyboard, field);
             Call(keyboard, "RefreshWordFeedback");
+            var inputTarget = (field.Active, field.Focus);
             typeof(KeyboardWindow).GetField("readDesktopTypingTarget", Fields)
-                .SetValue(keyboard, (Func<(IntPtr, IntPtr)>)(() => (field.Active, field.Focus)));
+                .SetValue(keyboard, (Func<(IntPtr, IntPtr)>)(() => inputTarget));
             Call(keyboard, "PollDesktopTyping", null, EventArgs.Empty);
             Check(Field<TextBlock>(keyboard, "statusText").Text == "prov" && Visible().SequenceEqual(compact),
                 "an unavailable focus sample leaves the word and suggestions visible");
@@ -5702,6 +5703,40 @@ static class StartupChecks
                 return ready();
             }
             Check(phoneKey.IsVisible, "a verified writable text field offers the phone shortcut");
+
+            var printKey = keys.Single(pair => pair.Key.Label == "PrtScr").Value;
+            bool printScreenSent = false;
+            typeof(KeyboardWindow).GetField("keyInput", Fields).SetValue(keyboard,
+                (Func<KeyDef, bool>)(key => printScreenSent = key.Label == "PrtScr"));
+            printKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(printScreenSent && status.Text == "prov" && Visible().SequenceEqual(compact),
+                "Print Screen sends the key without clearing the current word and suggestions");
+
+            var clippingWindow = new IntPtr(3);
+            typeof(KeyboardWindow).GetField("isScreenClippingWindow", Fields)
+                .SetValue(keyboard, (Func<IntPtr, bool>)(window => window == clippingWindow));
+            inputTarget = (clippingWindow, clippingWindow);
+            Call(keyboard, "PollDesktopTyping", null, EventArgs.Empty);
+            Check(status.Text == "prov" && Visible().SequenceEqual(compact) && !phoneKey.IsVisible,
+                "the Windows screen clipping overlay preserves word suggestions and hides field-specific actions");
+            inputTarget = default;
+            Call(keyboard, "PollDesktopTyping", null, EventArgs.Empty);
+            Check(status.Text == "prov" && Visible().SequenceEqual(compact),
+                "a gap in foreground focus while returning from the overlay preserves the word");
+            inputTarget = (field.Active, field.Focus);
+            Call(keyboard, "SetFocusedSuggestionField", field, null);
+
+            Call(keyboard, "OpenKeyboardSettings");
+            var settingsWindow = Field<KeyboardSettingsWindow>(keyboard, "keyboardSettingsWin");
+            Check(settingsWindow is { IsVisible: true } && status.Text == "prov"
+                && Visible().SequenceEqual(compact) && compact.All(button => !button.IsEnabled),
+                "opening SoftKey settings preserves visible word suggestions while preventing insertion");
+            settingsWindow.Close();
+            Call(keyboard, "SetFocusedSuggestionField", field, null);
+            Check(status.Text == "prov" && Visible().SequenceEqual(compact) && compact.All(button => button.IsEnabled),
+                "returning from SoftKey settings makes the same word suggestions usable again");
+            typingTimer.Stop();
+
             var focusRead = new TaskCompletionSource<(DesktopWordField, string)>();
             bool focusReadStarted = false;
             typeof(KeyboardWindow).GetField("beginDisplayedWordFieldRead", Fields)
@@ -5726,8 +5761,11 @@ static class StartupChecks
                 }
                 MouseDown(gap);
                 MouseDown(new Native.POINT { X = (int)margin.X, Y = (int)margin.Y });
+                var toolbar = Field<DragKeyWindow>(keyboard, "dragKeyWin").Surface;
+                var toolbarPoint = toolbar.PointToScreen(new Point(toolbar.ActualWidth / 2, toolbar.ActualHeight / 2));
+                MouseDown(new Native.POINT { X = (int)toolbarPoint.X, Y = (int)toolbarPoint.Y });
                 Check(status.Text == "prov" && Visible().SequenceEqual(compact),
-                    "clicking between letters or on the blank status area preserves the word and suggestions");
+                    "clicking between letters, on the blank status area or on DragKey preserves the word and suggestions");
                 MouseDown(new Native.POINT { X = -32000, Y = -32000 });
                 Check(status.Text == "Redo" && Visible().Length == 0
                     && Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,

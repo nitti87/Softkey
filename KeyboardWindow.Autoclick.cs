@@ -239,7 +239,7 @@ partial class KeyboardWindow
         if (!TryReadDwellPointer(out var current)
             || (target == DwellTarget.External ? Native.RootWindowAt(current) != window : !Native.IsWindowAt(current, window))
             || GetDwellTarget(current) != target
-            || (target == DwellTarget.External && IsClickInsideSoftKey(current, new Point(current.X, current.Y)))
+            || (target == DwellTarget.External && IsClickInsideSoftKey(window, new Point(current.X, current.Y)))
             || (localControl && !Equals(control, DesktopDwellTargets.FindLocal(current, wordAnchor))))
         {
             dwellTracker.Reset();

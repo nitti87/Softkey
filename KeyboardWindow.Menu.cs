@@ -601,11 +601,13 @@ partial class KeyboardWindow
             {
                 var mouse = Marshal.PtrToStructure<MouseHookData>(data);
                 Point screen = new(mouse.Point.X, mouse.Point.Y);
-                if (!IsClickInsideSoftKey(mouse.Point, screen))
+                var target = Native.RootWindowAt(mouse.Point);
+                if (!IsClickInsideSoftKey(target, screen))
                 {
                     if (emojiPickerWin?.IsSearchModeActive == true)
                         Dispatcher.BeginInvoke(new Action(() => emojiPickerWin?.SetSearchMode(false)));
-                    if (currentWord.Length > 0 || ShowingEmailSuggestions)
+                    if ((currentWord.Length > 0 || ShowingEmailSuggestions)
+                        && !isScreenClippingWindow(target))
                     {
                         currentWord = "";
                         Dispatcher.BeginInvoke(new Action(() =>
@@ -636,9 +638,8 @@ partial class KeyboardWindow
         return CallNextHookEx(currentHook, code, message, data);
     }
 
-    bool IsClickInsideSoftKey(Native.POINT point, Point screen)
+    bool IsClickInsideSoftKey(IntPtr target, Point screen)
     {
-        var target = Native.RootWindowAt(point);
         if (Native.OwnsWindow(target)) return true;
         // A hit on an empty part of the keyboard can resolve to the window behind it.
         return IsPointInside(this, screen)

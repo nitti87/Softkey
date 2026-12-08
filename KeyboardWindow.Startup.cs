@@ -10,7 +10,6 @@ partial class KeyboardWindow
         if (secureMode || desktopSessionSuspended) return;
         if (startupWin != null) { Native.KeepOnTop(new WindowInteropHelper(startupWin).Handle); return; }
         IntPtr previous = Native.ForegroundWindow;
-        ClearWordBuffer();
         if (!ReleaseHeldModifiers()) return;
         startupWin = new StartupSettingsWindow(
             new StartupClient(cfg),

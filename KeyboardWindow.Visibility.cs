@@ -26,7 +26,7 @@ partial class KeyboardWindow
             CaptureWindowPositions();
             CloseMenu();
             CloseEmojiPicker(restoreFocus: false);
-            ClearFocusedSuggestions();
+            PauseFocusedSuggestions();
             keyboardHidden = true;
             // Detach a docked toolbar before hiding its host, keeping the way back accessible.
             UpdateDragKeyPresentation();
@@ -41,6 +41,7 @@ partial class KeyboardWindow
             UpdateDragKeyPresentation();
             Native.RaiseWithoutActivation(new WindowInteropHelper(this).Handle);
             KeepDragKeyAboveKeyboard();
+            ScheduleDesktopTypingCheck();
         }
         RefreshDragKey();
         SuppressCurrentDwell();
