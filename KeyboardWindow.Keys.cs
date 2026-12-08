@@ -410,68 +410,121 @@ partial class KeyboardWindow
     void RefreshSuggestionButtons()
     {
         const double wordLineHeight = 17, wordRowHeight = 44;
+        const double minWordSlotWidth = 96, minEmailSlotWidth = 170;
         bool email = ShowingEmailSuggestions;
+        bool horizontal = IsHorizontalSuggestionPlacement;
         string activePrefix = email ? emailPrefix : currentWord;
         double width = suggestionViewport.ActualWidth, height = suggestionViewport.ActualHeight;
         double scale = VisualTreeHelper.GetDpi(suggestionViewport).DpiScaleY;
-        double minimumRowPixels = Math.Max(Math.Ceiling((email ? 26 : wordRowHeight) * scale),
-            Math.Floor(height * scale / sugg.Length));
-        double top = 0;
-        bool roomLeft = width > 0 && height > 0;
         var available = new Size(width, double.PositiveInfinity);
         int visibleCount = 0;
         double lastBottom = 0;
-        for (int i = 0; i < sugg.Length; i++)
+
+        if (horizontal)
         {
-            var button = sugg[i];
-            var label = (TextBlock)button.Content;
-            string word = roomLeft && i < suggestionCandidates.Length ? suggestionCandidates[i] : "";
-            label.LineHeight = email ? double.NaN : wordLineHeight;
-            label.LineStackingStrategy = email ? LineStackingStrategy.MaxHeight : LineStackingStrategy.BlockLineHeight;
-            label.TextTrimming = email ? TextTrimming.None : TextTrimming.CharacterEllipsis;
-            button.FontSize = button.FontSize;
-            label.FontSize = button.FontSize;
-            SetSuggestionLabel(label, word, activePrefix);
-            if (word.Length > 0)
+            int maxSlots = width > 0 && height > 0
+                ? Math.Clamp((int)Math.Floor(width / (email ? minEmailSlotWidth : minWordSlotWidth)), 1, sugg.Length)
+                : 0;
+            int count = Math.Min(suggestionCandidates.Length, maxSlots);
+            double slotWidth = count > 0 ? width / count : 0;
+            for (int i = 0; i < sugg.Length; i++)
             {
-                double rowPixels = minimumRowPixels;
-                if (email)
+                var button = sugg[i];
+                var label = (TextBlock)button.Content;
+                string word = i < count ? suggestionCandidates[i] : "";
+                label.LineHeight = double.NaN;
+                label.LineStackingStrategy = LineStackingStrategy.MaxHeight;
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                label.TextWrapping = TextWrapping.NoWrap;
+                label.TextAlignment = TextAlignment.Center;
+                label.Padding = new Thickness(10, 0, 10, 0);
+                label.FontSize = button.FontSize;
+                SetSuggestionLabel(label, word, activePrefix);
+
+                bool hasWord = word.Length > 0;
+                if (hasWord)
                 {
-                    // Measure the label itself because a collapsed button can still have an outdated layout.
-                    label.Measure(available);
-                    rowPixels = Math.Max(rowPixels, Math.Ceiling(label.DesiredSize.Height * scale - 0.000001));
-                }
-                double row = rowPixels / scale;
-                double bottom = top + row;
-                if (bottom <= height + 0.000001)
-                {
-                    button.Width = width;
-                    button.Height = row;
-                    Canvas.SetTop(button, top);
-                    top = bottom;
-                    lastBottom = bottom;
+                    double left = Math.Round(i * slotWidth);
+                    double right = Math.Round((i + 1) * slotWidth);
+                    Canvas.SetLeft(button, left);
+                    Canvas.SetTop(button, 0);
+                    button.Width = Math.Max(0, right - left);
+                    button.Height = height;
                     visibleCount++;
                 }
-                else
-                {
-                    roomLeft = false;
-                    word = "";
-                    SetSuggestionLabel(label, "", "");
-                }
-            }
-            bool hasWord = word.Length > 0;
-            // Restart a dwell when a different suggestion takes over the same button.
-            button.DataContext = hasWord ? word : null;
-            button.IsEnabled = hasWord && !mainWindowActionsLocked;
-            button.Visibility = hasWord ? Visibility.Visible : Visibility.Collapsed;
-            button.ToolTip = hasWord ? word : null;
-            AutomationProperties.SetName(button, hasWord ? word : "");
-            button.BorderThickness = hasWord ? new Thickness(0, 0, 0, 1) : new Thickness(0);
-            RefreshButtonVisual(button, button.IsMouseOver, button.IsPressed);
-        }
 
-        if (visibleCount > 0 && lastBottom >= height - 1)
-            sugg[visibleCount - 1].BorderThickness = new Thickness(0);
+                button.SetValue(SuggestionHorizontalProperty, true);
+                button.DataContext = hasWord ? word : null;
+                button.IsEnabled = hasWord && !mainWindowActionsLocked;
+                button.Visibility = hasWord ? Visibility.Visible : Visibility.Collapsed;
+                button.ToolTip = hasWord ? word : null;
+                AutomationProperties.SetName(button, hasWord ? word : "");
+                button.BorderThickness = hasWord && i < count - 1 ? new Thickness(0, 0, 1, 0) : new Thickness(0);
+                RefreshButtonVisual(button, button.IsMouseOver, button.IsPressed);
+            }
+        }
+        else
+        {
+            double minimumRowPixels = Math.Max(Math.Ceiling((email ? 26 : wordRowHeight) * scale),
+                Math.Floor(height * scale / sugg.Length));
+            double top = 0;
+            bool roomLeft = width > 0 && height > 0;
+            for (int i = 0; i < sugg.Length; i++)
+            {
+                var button = sugg[i];
+                var label = (TextBlock)button.Content;
+                string word = roomLeft && i < suggestionCandidates.Length ? suggestionCandidates[i] : "";
+                label.LineHeight = email ? double.NaN : wordLineHeight;
+                label.LineStackingStrategy = email ? LineStackingStrategy.MaxHeight : LineStackingStrategy.BlockLineHeight;
+                label.TextTrimming = email ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+                label.TextWrapping = TextWrapping.Wrap;
+                label.TextAlignment = TextAlignment.Left;
+                label.Padding = new Thickness(11, 3, 8, 3);
+                label.FontSize = button.FontSize;
+                SetSuggestionLabel(label, word, activePrefix);
+                if (word.Length > 0)
+                {
+                    double rowPixels = minimumRowPixels;
+                    if (email)
+                    {
+                        // Measure the label itself because a collapsed button can still have an outdated layout.
+                        label.Measure(available);
+                        rowPixels = Math.Max(rowPixels, Math.Ceiling(label.DesiredSize.Height * scale - 0.000001));
+                    }
+                    double row = rowPixels / scale;
+                    double bottom = top + row;
+                    if (bottom <= height + 0.000001)
+                    {
+                        Canvas.SetLeft(button, 0);
+                        Canvas.SetTop(button, top);
+                        button.Width = width;
+                        button.Height = row;
+                        top = bottom;
+                        lastBottom = bottom;
+                        visibleCount++;
+                    }
+                    else
+                    {
+                        roomLeft = false;
+                        word = "";
+                        SetSuggestionLabel(label, "", "");
+                    }
+                }
+                bool hasWord = word.Length > 0;
+                button.SetValue(SuggestionHorizontalProperty, false);
+                // Restart a dwell when a different suggestion takes over the same button.
+                button.DataContext = hasWord ? word : null;
+                button.IsEnabled = hasWord && !mainWindowActionsLocked;
+                button.Visibility = hasWord ? Visibility.Visible : Visibility.Collapsed;
+                button.ToolTip = hasWord ? word : null;
+                AutomationProperties.SetName(button, hasWord ? word : "");
+                button.BorderThickness = hasWord ? new Thickness(0, 0, 0, 1) : new Thickness(0);
+                RefreshButtonVisual(button, button.IsMouseOver, button.IsPressed);
+            }
+
+            if (visibleCount > 0 && lastBottom >= height - 1)
+                sugg[visibleCount - 1].BorderThickness = new Thickness(0);
+        }
 
         bool hasSuggestions = !secureMode && visibleCount > 0;
         if (suggestionCard != null)
@@ -490,7 +543,7 @@ partial class KeyboardWindow
                 suggestionHeaderCount.Text = visibleCount.ToString();
             }
         }
-        emptySuggestionsIcon.Visibility = !secureMode && passwordSuggestionAction?.Visibility != Visibility.Visible && top == 0
+        emptySuggestionsIcon.Visibility = !secureMode && passwordSuggestionAction?.Visibility != Visibility.Visible && visibleCount == 0
             ? Visibility.Visible : Visibility.Collapsed;
     }
 

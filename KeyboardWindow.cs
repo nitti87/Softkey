@@ -114,6 +114,7 @@ partial class KeyboardWindow : Window
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
         Content = Build();
+        ApplyWordSuggestionPlacement(resizeWindow: false);
         ApplyEmojiKeyVisuals(resizeWindow: false);
         ApplyKeyboardSpacing();
         RefreshKeyboardLabels();
@@ -246,9 +247,10 @@ partial class KeyboardWindow : Window
     {
         const double minKeyFontSize = 9;
         bool emojiActive = IsDesktopEmojiKeyActive;
+        bool sideSuggestions = !secureMode && !IsHorizontalSuggestionPlacement;
         int gap = KeyboardLayout.ScaledGap(cfg.HorizontalKeyGap, cfg.KeyFontSizePercent);
         double keyUnitWidth = minKeyFontSize / 0.38 + Math.Max(0, gap - Settings.DefaultKeyGap);
-        double weight = KeyboardLayout.TotalColumnWeightFor(emojiActive) - (secureMode ? KeyboardLayout.SuggestionColumnWeight : 0);
+        double weight = KeyboardLayout.KeyAreaWeightFor(emojiActive) + (sideSuggestions ? KeyboardLayout.SuggestionColumnWeight : 0);
         double clientWidth = keyUnitWidth * KeyboardLayout.UnitsPerRow(emojiActive) * weight / KeyboardLayout.MainColumnWeight(emojiActive) + 16;
         return secureMode ? clientWidth : (clientWidth + 2 * SystemParameters.ResizeFrameVerticalBorderWidth) * 1.10;
     }
@@ -263,8 +265,9 @@ partial class KeyboardWindow : Window
         double headerHeight = secureMode ? SignInHeaderTotalHeight
             : cfg.MenuAboveDragKey ? DesktopMenuRowHeight : 25;
         double headerGap = secureMode ? SignInHeaderGap : 8;
+        double suggestionBarHeight = !secureMode && IsHorizontalSuggestionPlacement ? HorizontalSuggestionBarHeight : 0;
         double bottomHeight = secureMode ? SignInFullBottomSpacing : StatusRowHeight;
-        double clientHeight = headerHeight + headerGap + KeyboardLayout.Rows.Length * keyRowHeight + bottomHeight;
+        double clientHeight = headerHeight + headerGap + suggestionBarHeight + KeyboardLayout.Rows.Length * keyRowHeight + bottomHeight;
         return secureMode ? clientHeight : (clientHeight + DesktopTitleBarTotalHeight + CompactBottomInset) * 1.10;
     }
 

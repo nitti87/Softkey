@@ -75,7 +75,8 @@ sealed record KeyboardBackupSection(
     bool EmojiKeyEnabled = false,
     string EmojiKeySymbol = Settings.DefaultEmojiKeySymbol,
     string[] RecentEmojis = null,
-    bool EmojiColorEnabled = true)
+    bool EmojiColorEnabled = true,
+    WordSuggestionPlacement WordSuggestionPlacement = WordSuggestionPlacement.Left)
 {
     public static KeyboardBackupSection From(Settings s) => new(
         s.HorizontalKeyGap,
@@ -106,7 +107,8 @@ sealed record KeyboardBackupSection(
         s.EmojiKeyEnabled,
         s.EmojiKeySymbol,
         s.RecentEmojis?.ToArray(),
-        s.EmojiColorEnabled);
+        s.EmojiColorEnabled,
+        s.WordSuggestionPlacement);
 
     public void ApplyTo(Settings target)
     {
@@ -139,6 +141,7 @@ sealed record KeyboardBackupSection(
         target.EmojiKeySymbol = EmojiKeySymbol;
         target.RecentEmojis = RecentEmojis?.ToArray();
         target.EmojiColorEnabled = EmojiColorEnabled;
+        target.WordSuggestionPlacement = WordSuggestionPlacement;
         target.Normalize();
     }
 }

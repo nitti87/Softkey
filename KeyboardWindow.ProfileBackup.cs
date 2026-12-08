@@ -465,6 +465,7 @@ partial class KeyboardWindow
                 ApplyDesktopMenuLayout(!cfg.HideKeyboardTitleBar);
 
             UpdateKeyboardMinimumSize();
+            ApplyWordSuggestionPlacement(resizeWindow: false);
             ApplyEmojiKeyVisuals(resizeWindow: false);
             ApplyKeyboardSpacing();
 

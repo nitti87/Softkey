@@ -108,6 +108,7 @@ static class StartupChecks
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 WordListRowActions();
                 SuggestionHeight();
+                WordSuggestionPlacementChecks();
                 EmojiFeatureChecks();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} word-list checks passed.");
@@ -3348,7 +3349,7 @@ static class StartupChecks
             TabControl Tabs(Window window) => Descendants<TabControl>(window).Single();
             void OpenOtherSettings(Window window)
             {
-                Tabs(window).SelectedIndex = 1;
+                Tabs(window).SelectedIndex = 2;
                 FinishTabTransition();
             }
             const string besideLabel = "Bredvid DragKey";
@@ -3386,14 +3387,17 @@ static class StartupChecks
                 "the desktop and preview use bold letters and digits with compact padding");
             var tabs = Tabs(dialog);
             var keyboardTab = (TabItem)tabs.Items[0];
-            var otherTab = (TabItem)tabs.Items[1];
+            var suggestionsTab = (TabItem)tabs.Items[1];
+            var otherTab = (TabItem)tabs.Items[2];
             var compactOption = PlacementOption(dialog, besideLabel);
             Check(tabs.SelectedIndex == 0 && Equals(keyboardTab.Header, "Tangentbord")
+                && Equals(suggestionsTab.Header, "Ordförslag")
                 && Equals(otherTab.Header, "Övriga inställningar") && h.IsVisible && !compactOption.IsVisible,
                 "the keyboard tab opens first and leaves both menu options on the other tab");
             Border SelectionMark(TabItem tab) => (Border)tab.Template.FindName("SelectionMark", tab);
             Check(Math.Abs(keyboardTab.ActualWidth - otherTab.ActualWidth) <= 1
-                && SelectionMark(keyboardTab).IsVisible && !SelectionMark(otherTab).IsVisible,
+                && Math.Abs(keyboardTab.ActualWidth - suggestionsTab.ActualWidth) <= 1
+                && SelectionMark(keyboardTab).IsVisible && !SelectionMark(suggestionsTab).IsVisible && !SelectionMark(otherTab).IsVisible,
                 "the tab strip has equal targets and marks only the selected tab");
             var applyButton = ActionButton(dialog, "Verkställ");
             Check(!applyButton.IsEnabled && applyButton.Opacity < 1, "Apply begins disabled and is visibly subdued");
@@ -5494,7 +5498,8 @@ static class StartupChecks
                 EmojiKeyEnabled = true,
                 EmojiColorEnabled = false,
                 EmojiKeySymbol = "🎉",
-                RecentEmojis = new[] { "🎉", "☕" }
+                RecentEmojis = new[] { "🎉", "☕" },
+                WordSuggestionPlacement = WordSuggestionPlacement.Top
             };
             ProfileBackup.Create(ProfileBackupParts.KeyboardAndDragKey, emojiSettings, new StartupChoices(false, false, false),
                 new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default), new Dictionary<string, int>(), null).Write(emojiBackupPath);
@@ -5503,8 +5508,9 @@ static class StartupChecks
             readEmojiBackup.Keyboard.ApplyTo(appliedEmojiTarget);
             Check(appliedEmojiTarget.EmojiKeyEnabled && !appliedEmojiTarget.EmojiColorEnabled
                 && appliedEmojiTarget.EmojiKeySymbol == "🎉"
-                && appliedEmojiTarget.RecentEmojis.SequenceEqual(new[] { "🎉", "☕" }),
-                "profile backup round-trips emoji enablement, color mode, button emoji and recent emojis");
+                && appliedEmojiTarget.RecentEmojis.SequenceEqual(new[] { "🎉", "☕" })
+                && appliedEmojiTarget.WordSuggestionPlacement == WordSuggestionPlacement.Top,
+                "profile backup round-trips emoji enablement, color mode, button emoji, recent emojis and word suggestion placement");
             File.WriteAllText(path, """{"Schema":99,"Settings":{},"Words":{"fönster":1}}""");
             bool rejected = false;
             try { ProfileBackup.Read(path); } catch (InvalidDataException) { rejected = true; }
@@ -7808,6 +7814,109 @@ static class StartupChecks
         {
             desktop.Close();
             signIn.CloseForDesktopTransition();
+            profile.Delete(true);
+        }
+    }
+
+    static void WordSuggestionPlacementChecks()
+    {
+        var profile = Directory.CreateTempSubdirectory("SoftKey-suggestion-placement-");
+        var storage = new JsonFileStorage(profile.FullName);
+        storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false });
+        storage.Save("words.json", new Dictionary<string, int>
+        {
+            ["bra"] = 50, ["bara"] = 40, ["barn"] = 30, ["bilden"] = 20, ["bättre"] = 10
+        });
+        var desktop = new KeyboardWindow(storage);
+        desktop.EnablePreviewClose();
+        try
+        {
+            ShowOffscreen(desktop);
+            Field<DispatcherTimer>(desktop, "desktopTypingTimer").Stop();
+            Field<DispatcherTimer>(desktop, "dwellTimer").Stop();
+
+            typeof(KeyboardWindow).GetField("currentWord", Fields).SetValue(desktop, "b");
+            typeof(KeyboardWindow).GetField("wordTarget", Fields).SetValue(desktop, ((IntPtr)1, (IntPtr)2));
+            Call(desktop, "RefreshWordFeedback");
+            desktop.UpdateLayout();
+
+            var keyGrid = Field<Grid>(desktop, "keyboardKeyGrid");
+            var suggestionArea = Field<Grid>(desktop, "suggestionArea");
+            var viewport = Field<Canvas>(desktop, "suggestionViewport");
+            var buttons = Field<Button[]>(desktop, "sugg");
+            Point Rel(FrameworkElement element, double x = 0, double y = 0) => element.TranslatePoint(new Point(x, y), desktop);
+            Button[] Visible() => buttons.Where(b => b.Visibility == Visibility.Visible).ToArray();
+
+            double sideMinWidth = desktop.MinWidth;
+            Check(Rel(suggestionArea).X + suggestionArea.ActualWidth <= Rel(keyGrid).X + 2,
+                "default Left placement puts word suggestions to the left of the keyboard deck");
+
+            var saveMethod = typeof(KeyboardWindow).GetMethod("SaveKeyboardLayoutAsync", Fields);
+            Task<bool> ApplySide(WordSuggestionPlacement side)
+            {
+                var task = (Task<bool>)saveMethod.Invoke(desktop,
+                    new object[] { KeyboardLayoutSettings.From(desktop.CurrentSettingsSnapshot()), false, false, side });
+                Pump();
+                desktop.UpdateLayout();
+                return task;
+            }
+
+            Check(ApplySide(WordSuggestionPlacement.Right).GetAwaiter().GetResult()
+                && Rel(suggestionArea).X >= Rel(keyGrid, keyGrid.ActualWidth).X - 2
+                && Visible().Length >= 3,
+                "Right placement moves the vertical word suggestion card to the right of the keyboard deck");
+
+            Check(ApplySide(WordSuggestionPlacement.Top).GetAwaiter().GetResult()
+                && Rel(suggestionArea, 0, suggestionArea.ActualHeight).Y <= Rel(keyGrid).Y + 2
+                && desktop.MinWidth < sideMinWidth - 40,
+                "Top placement moves the word suggestion bar above the keyboard deck and narrows the minimum width");
+            var topVisible = Visible();
+            Check(topVisible.Length >= 3
+                && Canvas.GetLeft(topVisible[1]) > Canvas.GetLeft(topVisible[0])
+                && topVisible[0].BorderThickness.Right == 1
+                && (bool)topVisible[0].GetValue(KeyboardWindow.SuggestionHorizontalProperty)
+                && topVisible.All(b => Canvas.GetLeft(b) + b.ActualWidth <= viewport.ActualWidth + 0.5),
+                "Top placement renders horizontal Alternativ A suggestion buttons with vertical dividers inside the viewport");
+
+            Check(ApplySide(WordSuggestionPlacement.Bottom).GetAwaiter().GetResult()
+                && Rel(suggestionArea).Y >= Rel(keyGrid, 0, keyGrid.ActualHeight).Y - 2,
+                "Bottom placement moves the horizontal word suggestion bar below the keyboard deck");
+
+            Call(desktop, "OpenKeyboardSettings");
+            var settingsWin = Field<KeyboardSettingsWindow>(desktop, "keyboardSettingsWin");
+            try
+            {
+                settingsWin.Left = settingsWin.Top = -10000;
+                Pump();
+                var tabs = Descendants<TabControl>(settingsWin).Single();
+                tabs.SelectedIndex = 1;
+                Pump();
+                var badgeText = Field<TextBlock>(settingsWin, "suggestionBadgeText");
+                var applyButton = Descendants<Button>(settingsWin).Single(b => Equals(b.Content, "Verkställ"));
+                Check(Equals(((TabItem)tabs.Items[1]).Header, "Ordförslag")
+                    && badgeText.Text == "Nedanför · Horisontell rad"
+                    && !applyButton.IsEnabled,
+                    "Ordförslag tab displays the current placement summary badge and keeps Apply disabled initially");
+
+                var topRadio = Descendants<RadioButton>(settingsWin).Single(r => AutomationProperties.GetName(r) == "Ovanför");
+                topRadio.IsChecked = true;
+                Pump();
+                Check(badgeText.Text == "Ovanför · Horisontell rad" && applyButton.IsEnabled,
+                    "selecting Ovanför updates the miniature preview badge and enables Apply");
+
+                applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                for (int i = 0; i < 80 && (settingsWin.IsSaving || !tabs.IsEnabled); i++) Pump(25);
+                desktop.UpdateLayout();
+                Check(storage.Load("settings.json", new Settings()).WordSuggestionPlacement == WordSuggestionPlacement.Top
+                    && Rel(suggestionArea, 0, suggestionArea.ActualHeight).Y <= Rel(keyGrid).Y + 2,
+                    "applying Ordförslag placement in KeyboardSettingsWindow persists Top placement and updates the live keyboard");
+            }
+            finally { if (settingsWin?.IsVisible == true) settingsWin.Close(); }
+        }
+        finally
+        {
+            desktop.Close();
             profile.Delete(true);
         }
     }

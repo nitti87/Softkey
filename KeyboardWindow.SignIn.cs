@@ -345,7 +345,7 @@ partial class KeyboardWindow
         root.Margin = new Thickness(0);
         if (dragKeyLayout != null) dragKeyLayout.Margin = new Thickness(KeyboardInset, 0, KeyboardInset, 0);
         signInPinPanel = BuildSignInPinPanel();
-        Grid.SetColumn(signInPinPanel, 1);
+        Grid.SetColumn(signInPinPanel, 0);
         Grid.SetRow(signInPinPanel, 2);
         root.Children.Add(signInPinPanel);
         outer.Children.Add(root);

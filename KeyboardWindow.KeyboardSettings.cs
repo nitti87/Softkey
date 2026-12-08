@@ -31,11 +31,12 @@ partial class KeyboardWindow
         }
     }
 
-    async Task<bool> SaveKeyboardLayoutAsync(KeyboardLayoutSettings layout, bool applyToSignIn, bool menuAbove)
+    async Task<bool> SaveKeyboardLayoutAsync(KeyboardLayoutSettings layout, bool applyToSignIn, bool menuAbove,
+        WordSuggestionPlacement suggestionPlacement)
     {
-        if (secureMode || desktopSessionSuspended || !layout.IsValid) return false;
+        if (secureMode || desktopSessionSuspended || !layout.IsValid || !Enum.IsDefined(suggestionPlacement)) return false;
         if (applyToSignIn && !useInstalledLayout) return false;
-        if (!SaveDesktopKeyboardLayout(layout, applyToSignIn, menuAbove)) return false;
+        if (!SaveDesktopKeyboardLayout(layout, applyToSignIn, menuAbove, suggestionPlacement)) return false;
         if (applyToSignIn)
         {
             UpdateLayout();
@@ -53,21 +54,31 @@ partial class KeyboardWindow
         return true;
     }
 
-    bool SaveDesktopKeyboardLayout(KeyboardLayoutSettings layout, bool shareLayout, bool menuAbove)
+    bool SaveDesktopKeyboardLayout(KeyboardLayoutSettings layout, bool shareLayout, bool menuAbove,
+        WordSuggestionPlacement suggestionPlacement)
     {
         var previous = KeyboardLayoutSettings.From(cfg);
         bool wasPersonal = cfg.HasPersonalKeyboardLayout;
         bool wasSharing = cfg.ShareKeyboardLayoutAtSignIn;
         bool wasAbove = cfg.MenuAboveDragKey;
+        var previousSuggestions = cfg.WordSuggestionPlacement;
         bool titleHidden = KeyboardHeaderHidden;
         if (!TrySetDesktopHeader(titleHidden, menuAbove))
             throw new InvalidOperationException("Kunde inte ändra menyplaceringen. Försök igen.");
-        if (wasPersonal && previous == layout && wasSharing == shareLayout && wasAbove == menuAbove)
+        if (wasPersonal && previous == layout && wasSharing == shareLayout && wasAbove == menuAbove
+            && previousSuggestions == suggestionPlacement)
             return true;
 
         layout.ApplyTo(cfg);
         cfg.HasPersonalKeyboardLayout = true;
         cfg.ShareKeyboardLayoutAtSignIn = shareLayout;
+        cfg.WordSuggestionPlacement = suggestionPlacement;
+        if (previousSuggestions != suggestionPlacement)
+        {
+            ApplyWordSuggestionPlacement(resizeWindow: true);
+            UpdateLayout();
+            RememberKeyboardSize();
+        }
         bool saved = false;
         try { saved = SaveSettings(); }
         finally
@@ -77,6 +88,13 @@ partial class KeyboardWindow
             if (!saved)
             {
                 cfg.ShareKeyboardLayoutAtSignIn = wasSharing;
+                cfg.WordSuggestionPlacement = previousSuggestions;
+                if (previousSuggestions != suggestionPlacement)
+                {
+                    ApplyWordSuggestionPlacement(resizeWindow: true);
+                    UpdateLayout();
+                    RememberKeyboardSize();
+                }
                 TrySetDesktopHeader(titleHidden, wasAbove);
             }
         }

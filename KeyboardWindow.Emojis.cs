@@ -71,8 +71,8 @@ partial class KeyboardWindow
         emojiKey.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         if (emojiKeyColumn != null)
             emojiKeyColumn.Width = new GridLength(active ? KeyboardLayout.EmojiKeyUnits : 0, GridUnitType.Star);
-        if (desktopBodyRoot?.ColumnDefinitions.Count >= 2)
-            desktopBodyRoot.ColumnDefinitions[1].Width = new GridLength(KeyboardLayout.KeyAreaWeightFor(active), GridUnitType.Star);
+        if (keyAreaColumn != null)
+            keyAreaColumn.Width = new GridLength(KeyboardLayout.KeyAreaWeightFor(active), GridUnitType.Star);
         if (keyboardKeyGrid?.ColumnDefinitions.Count >= 1)
             keyboardKeyGrid.ColumnDefinitions[0].Width = new GridLength(KeyboardLayout.MainColumnWeight(active), GridUnitType.Star);
 

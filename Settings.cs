@@ -2,6 +2,7 @@ using System;
 using System.IO;
 
 enum DwellMotionFilter { Standard = 0, Gentle = 1, Off = 2, Custom = 3 }
+enum WordSuggestionPlacement { Left = 0, Right = 1, Top = 2, Bottom = 3 }
 
 readonly record struct DwellMotionTuning(int RecentDistancePx, int RecentPeriodMs, int DirectionalDistancePx, int DirectionalGapMs)
 {
@@ -54,6 +55,7 @@ class Settings
     public bool ShareKeyboardLayoutAtSignIn { get; set; }
     public bool HideKeyboardTitleBar { get; set; }
     public bool MenuAboveDragKey { get; set; }
+    public WordSuggestionPlacement WordSuggestionPlacement { get; set; } = WordSuggestionPlacement.Left;
     public bool EmojiKeyEnabled { get; set; }
     public bool EmojiColorEnabled { get; set; } = true;
     public string EmojiKeySymbol { get; set; } = DefaultEmojiKeySymbol;
@@ -84,6 +86,7 @@ class Settings
         DragKeyGroupGap = Math.Clamp(DragKeyGroupGap, MinDragKeyGroupGap, MaxDragKeyGroupGap);
         if (KeyboardArea is { IsValid: false }) KeyboardArea = null;
         if (!Enum.IsDefined(DragKeyPlacement)) DragKeyPlacement = DragKeyPlacement.Top;
+        if (!Enum.IsDefined(WordSuggestionPlacement)) WordSuggestionPlacement = WordSuggestionPlacement.Left;
         DragKeyTopPosition = NormalizeDockPosition(DragKeyTopPosition);
         DragKeyLeftPosition = NormalizeDockPosition(DragKeyLeftPosition);
         DragKeyRightPosition = NormalizeDockPosition(DragKeyRightPosition);
