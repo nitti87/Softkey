@@ -8009,12 +8009,24 @@ static class StartupChecks
             var keyButtons = Field<Dictionary<KeyDef, Button>>(desktop, "btn");
             Button KeyByScan(ushort scan) => keyButtons.Single(pair => !pair.Key.Mod && pair.Key.Scan == scan).Value;
             var digitTwo = KeyByScan(0x03); // '2'
+            var lessThanKey = KeyByScan(0x56); // '<'
             var letterA = KeyByScan(0x1E);  // 'a'
             string twoTl = (string)digitTwo.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
+            var lessThanContent = (DependencyObject)lessThanKey.Template.FindName("KeyLegendContent", lessThanKey);
+            var lessThanTopLeft = (TextBlock)lessThanKey.Template.FindName("TopLeftLegend", lessThanKey);
+            var lessThanBottomRight = (TextBlock)lessThanKey.Template.FindName("BottomRightLegend", lessThanKey);
+            var lessThanFace = (Border)lessThanKey.Template.FindName("KeyFace", lessThanKey);
+            Point lessThanBrPos = lessThanBottomRight.TranslatePoint(new Point(lessThanBottomRight.ActualWidth, lessThanBottomRight.ActualHeight), lessThanFace);
+            Point lessThanTlPos = lessThanTopLeft.TranslatePoint(new Point(0, 0), lessThanFace);
             Check(!string.IsNullOrEmpty(twoTl) && (int)digitTwo.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 1
+                && (int)lessThanKey.GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) == 4
+                && TextOptions.GetTextFormattingMode(lessThanContent) == TextFormattingMode.Ideal
+                && TextOptions.GetTextRenderingMode(lessThanContent) == TextRenderingMode.Grayscale
+                && lessThanTlPos.X >= 5 && lessThanTlPos.Y >= 2.5
+                && lessThanBrPos.X <= lessThanFace.ActualWidth - 5 && lessThanBrPos.Y <= lessThanFace.ActualHeight - 2.5
                 && (string)letterA.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) == null
                 && (int)letterA.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 0,
-                "secondary legends appear in corners on symbol/digit keys while leaving simple letters clean");
+                "secondary legends stay inside rounded key borders, smooth diagonal symbols like <, and leave simple letters clean");
 
             Call(desktop, "OpenKeyboardSettings");
             var settingsWin = Field<KeyboardSettingsWindow>(desktop, "keyboardSettingsWin");

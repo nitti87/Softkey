@@ -58,8 +58,11 @@ static class SoftKeyKeyDesign
     public static readonly Brush CornerLegendAltGrStandard = FrozenBrush(0x2B, 0x57, 0x7C);
     public static readonly Brush CornerLegendAltGrHighContrast = FrozenBrush(0x1E, 0x43, 0x63);
     public static readonly Brush CornerLegendMonoStandard = FrozenBrush(0x76, 0x71, 0x68);
-    public static readonly TranslateTransform StandardLegendShift = FrozenShift(1.5);
-    public static readonly TranslateTransform HighContrastLegendShift = FrozenShift(2.5);
+    public static readonly TranslateTransform TopLeftOnlyStandardShift = FrozenShift(1, 1);
+    public static readonly TranslateTransform TopLeftOnlyHighContrastShift = FrozenShift(1, 2);
+    public static readonly TranslateTransform BottomRightOnlyShift = FrozenShift(-2, -1);
+    public static readonly TranslateTransform BothCornersStandardShift = FrozenShift(-2, 0);
+    public static readonly TranslateTransform BothCornersHighContrastShift = FrozenShift(-2, 1);
 
     public static readonly DependencyProperty TopLeftLegendProperty = DependencyProperty.RegisterAttached(
         "TopLeftLegend", typeof(string), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
@@ -70,13 +73,15 @@ static class SoftKeyKeyDesign
     public static readonly DependencyProperty BottomRightLegendBrushProperty = DependencyProperty.RegisterAttached(
         "BottomRightLegendBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(CornerLegendAltGrStandard));
     public static readonly DependencyProperty CornerLegendFontSizeProperty = DependencyProperty.RegisterAttached(
-        "CornerLegendFontSize", typeof(double), typeof(SoftKeyKeyDesign), new PropertyMetadata(9.0));
+        "CornerLegendFontSize", typeof(double), typeof(SoftKeyKeyDesign), new PropertyMetadata(8.5));
     public static readonly DependencyProperty CornerLegendOffsetLevelProperty = DependencyProperty.RegisterAttached(
         "CornerLegendOffsetLevel", typeof(int), typeof(SoftKeyKeyDesign), new PropertyMetadata(0));
+    public static readonly DependencyProperty CornerLegendLayoutModeProperty = DependencyProperty.RegisterAttached(
+        "CornerLegendLayoutMode", typeof(int), typeof(SoftKeyKeyDesign), new PropertyMetadata(0));
 
-    static TranslateTransform FrozenShift(double y)
+    static TranslateTransform FrozenShift(double x, double y)
     {
-        var transform = new TranslateTransform(0, y);
+        var transform = new TranslateTransform(x, y);
         transform.Freeze();
         return transform;
     }

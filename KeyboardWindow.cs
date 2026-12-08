@@ -468,7 +468,12 @@ partial class KeyboardWindow : Window
         button.SetValue(SoftKeyKeyDesign.TopLeftLegendBrushProperty, tlBrush);
         button.SetValue(SoftKeyKeyDesign.BottomRightLegendBrushProperty, brBrush);
         int offsetLevel = (topLeft != null || bottomRight != null) ? (secondary.HighContrast ? 2 : 1) : 0;
+        int layoutMode = topLeft != null && bottomRight != null ? (secondary.HighContrast ? 5 : 4)
+            : topLeft != null ? (secondary.HighContrast ? 2 : 1)
+            : bottomRight != null ? 3
+            : 0;
         button.SetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty, offsetLevel);
+        button.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, layoutMode);
     }
 
     static bool IsSimpleLetterCasePair(string lower, string upper) =>
@@ -681,7 +686,7 @@ partial class KeyboardWindow : Window
         double keyFontSize = KeyboardLayout.LegendFontSize(rowH, unitW);
         foreach (var b in allButtons)
         {
-            if (b.Template == KeyTemplate) SetKeyLegendSize(b, keyFontSize, cfg.KeyFontSizePercent, cfg.SecondaryKeyLegendsHighContrast);
+            if (b.Template == KeyTemplate) SetKeyLegendSize(b, keyFontSize, cfg.KeyFontSizePercent, cfg.SecondaryKeyLegendsHighContrast, rowH);
             else b.FontSize = fs;
         }
         if (emojiKey != null)
@@ -702,13 +707,18 @@ partial class KeyboardWindow : Window
         ScaleMenuText(fs);
     }
 
-    internal static void SetKeyLegendSize(Button button, double baseSize, int percent, bool highContrastCorners = false)
+    internal static void SetKeyLegendSize(Button button, double baseSize, int percent, bool highContrastCorners = false,
+        double maxKeyHeight = double.PositiveInfinity)
     {
         double textScale = button.Content is string ? SoftKeyKeyDesign.LegendTextScale : 1;
         button.FontSize = baseSize * textScale * percent / Settings.DefaultKeyFontSizePercent;
-        double cornerRatio = highContrastCorners ? 0.72 : 0.62;
-        double cornerSize = Math.Clamp(baseSize * cornerRatio * percent / Settings.DefaultKeyFontSizePercent,
-            highContrastCorners ? 8.5 : 7.5, highContrastCorners ? 14.5 : 13.0);
+        double cornerRatio = highContrastCorners ? 0.58 : 0.50;
+        double rawCorner = baseSize * cornerRatio * percent / Settings.DefaultKeyFontSizePercent;
+        double heightCap = double.IsFinite(maxKeyHeight)
+            ? Math.Max(7.0, maxKeyHeight * (highContrastCorners ? 0.29 : 0.25))
+            : double.PositiveInfinity;
+        double cornerSize = Math.Clamp(Math.Min(rawCorner, heightCap),
+            highContrastCorners ? 8.0 : 7.0, highContrastCorners ? 11.5 : 10.0);
         button.SetValue(SoftKeyKeyDesign.CornerLegendFontSizeProperty, cornerSize);
         if (button.Content is Viewbox icon)
         {
@@ -1227,7 +1237,7 @@ partial class KeyboardWindow : Window
         border.SetBinding(Border.BorderBrushProperty, TemplateBinding("BorderBrush"));
         border.SetBinding(Border.BorderThicknessProperty, TemplateBinding("BorderThickness"));
 
-        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        var content = new FrameworkElementFactory(typeof(ContentPresenter), "KeyLegendContent");
         content.SetBinding(ContentPresenter.ContentProperty, TemplateBinding("Content"));
         content.SetBinding(ContentPresenter.ContentTemplateProperty, TemplateBinding("ContentTemplate"));
         if (raised)
@@ -1255,7 +1265,8 @@ partial class KeyboardWindow : Window
             sheen.SetValue(Border.SnapsToDevicePixelsProperty, true);
             raisedSurface.AppendChild(sheen);
             var legendsOverlay = new FrameworkElementFactory(typeof(Grid), "SecondaryLegendsOverlay");
-            legendsOverlay.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 0, 1));
+            legendsOverlay.SetValue(FrameworkElement.MarginProperty, new Thickness(1, 1, 1, 2));
+            legendsOverlay.SetValue(UIElement.ClipToBoundsProperty, true);
             legendsOverlay.SetValue(IsHitTestVisibleProperty, false);
             legendsOverlay.SetValue(SnapsToDevicePixelsProperty, true);
             var topLeftLegend = new FrameworkElementFactory(typeof(TextBlock), "TopLeftLegend");
@@ -1265,8 +1276,8 @@ partial class KeyboardWindow : Window
             topLeftLegend.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
             topLeftLegend.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Left);
             topLeftLegend.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);
-            topLeftLegend.SetValue(MarginProperty, new Thickness(4.5, 2, 0, 0));
-            topLeftLegend.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display);
+            topLeftLegend.SetValue(MarginProperty, new Thickness(5.5, 2.5, 0, 0));
+            topLeftLegend.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Ideal);
             topLeftLegend.SetValue(TextOptions.TextRenderingModeProperty, TextRenderingMode.Grayscale);
             legendsOverlay.AppendChild(topLeftLegend);
             var bottomRightLegend = new FrameworkElementFactory(typeof(TextBlock), "BottomRightLegend");
@@ -1276,8 +1287,8 @@ partial class KeyboardWindow : Window
             bottomRightLegend.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
             bottomRightLegend.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Right);
             bottomRightLegend.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
-            bottomRightLegend.SetValue(MarginProperty, new Thickness(0, 0, 4.5, 2));
-            bottomRightLegend.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display);
+            bottomRightLegend.SetValue(MarginProperty, new Thickness(0, 0, 5.5, 3.0));
+            bottomRightLegend.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Ideal);
             bottomRightLegend.SetValue(TextOptions.TextRenderingModeProperty, TextRenderingMode.Grayscale);
             legendsOverlay.AppendChild(bottomRightLegend);
             raisedSurface.AppendChild(legendsOverlay);
@@ -1297,12 +1308,26 @@ partial class KeyboardWindow : Window
             var noBottomRight = new Trigger { Property = SoftKeyKeyDesign.BottomRightLegendProperty, Value = null };
             noBottomRight.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed, "BottomRightLegend"));
             template.Triggers.Add(noBottomRight);
-            var standardShift = new Trigger { Property = SoftKeyKeyDesign.CornerLegendOffsetLevelProperty, Value = 1 };
-            standardShift.Setters.Add(new Setter(RenderTransformProperty, SoftKeyKeyDesign.StandardLegendShift, "KeyLegend"));
-            template.Triggers.Add(standardShift);
-            var contrastShift = new Trigger { Property = SoftKeyKeyDesign.CornerLegendOffsetLevelProperty, Value = 2 };
-            contrastShift.Setters.Add(new Setter(RenderTransformProperty, SoftKeyKeyDesign.HighContrastLegendShift, "KeyLegend"));
-            template.Triggers.Add(contrastShift);
+            foreach (string diag in new[] { "<", ">", "/", "\\" })
+            {
+                var smoothDiag = new Trigger { Property = ContentProperty, Value = diag };
+                smoothDiag.Setters.Add(new Setter(TextOptions.TextFormattingModeProperty, TextFormattingMode.Ideal, "KeyLegendContent"));
+                template.Triggers.Add(smoothDiag);
+            }
+            (int Mode, TranslateTransform Shift)[] cornerShifts =
+            {
+                (1, SoftKeyKeyDesign.TopLeftOnlyStandardShift),
+                (2, SoftKeyKeyDesign.TopLeftOnlyHighContrastShift),
+                (3, SoftKeyKeyDesign.BottomRightOnlyShift),
+                (4, SoftKeyKeyDesign.BothCornersStandardShift),
+                (5, SoftKeyKeyDesign.BothCornersHighContrastShift)
+            };
+            foreach (var (mode, shiftTransform) in cornerShifts)
+            {
+                var shiftTrigger = new Trigger { Property = SoftKeyKeyDesign.CornerLegendLayoutModeProperty, Value = mode };
+                shiftTrigger.Setters.Add(new Setter(RenderTransformProperty, shiftTransform, "KeyLegend"));
+                template.Triggers.Add(shiftTrigger);
+            }
             var indicatorInactive = new Trigger { Property = SoftKeyKeyDesign.IndicatorBrushProperty, Value = null };
             indicatorInactive.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed, "KeyIndicator"));
             template.Triggers.Add(indicatorInactive);
