@@ -25,7 +25,7 @@ partial class KeyboardWindow
     RowDefinition topSuggestionRow, bottomSuggestionRow, suggestionHeaderRow, suggestionViewportRow;
     Border suggestionCard, suggestionHeader, emptyIconBadge;
     TextBlock suggestionHeaderPrefix, suggestionHeaderCount;
-    TextBlock emptySuggestionsLabel, emptyHorizontalHint, passwordActionCaption;
+    TextBlock emptySuggestionsLabel, passwordActionCaption;
     StackPanel emptyCenterStack, passwordActionContent;
     FrameworkElement passwordActionLockIcon;
 
@@ -291,17 +291,11 @@ partial class KeyboardWindow
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 6, 0, 0), IsHitTestVisible = false
         };
-        emptyHorizontalHint = new TextBlock
-        {
-            Text = "Visas här medan du skriver", FontSize = 11.5,
-            Foreground = SuggestionCountBrush, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false
-        };
         emptyCenterStack = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 2, 6, 2), IsHitTestVisible = false,
-            Children = { emptyIconBadge, emptySuggestionsLabel, emptyHorizontalHint }
+            Children = { emptyIconBadge, emptySuggestionsLabel }
         };
         var emptyStateOverlay = new Grid { IsHitTestVisible = false };
         emptyStateOverlay.SetBinding(VisibilityProperty,
@@ -403,7 +397,6 @@ partial class KeyboardWindow
             emptySuggestionsLabel.FontSize = 11.5;
             emptySuggestionsLabel.Margin = new Thickness(8, 0, 0, 0);
             emptySuggestionsLabel.Visibility = areaSize.Width >= 140 ? Visibility.Visible : Visibility.Collapsed;
-            emptyHorizontalHint.Visibility = areaSize.Width >= 320 ? Visibility.Visible : Visibility.Collapsed;
             emptyCenterStack.Margin = placement == WordSuggestionPlacement.Top
                 ? new Thickness(0, 0, 0, 6)
                 : new Thickness(0, 6, 0, 0);
@@ -420,7 +413,6 @@ partial class KeyboardWindow
         emptySuggestionsLabel.FontSize = 10.5;
         emptySuggestionsLabel.Margin = new Thickness(0, 6, 0, 0);
         emptySuggestionsLabel.Visibility = usableWidth >= 56 && areaSize.Height >= 115 ? Visibility.Visible : Visibility.Collapsed;
-        emptyHorizontalHint.Visibility = Visibility.Collapsed;
         emptyCenterStack.Margin = new Thickness(insetLeft, 2, insetRight, 2);
     }
 

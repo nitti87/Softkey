@@ -1073,39 +1073,31 @@ partial class KeyboardWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(button, name);
     }
 
+    static readonly Geometry WindowsFlagGlyph = FrozenGeometry(
+        "M 1.2,3.4 L 7.3,2.5 V 7.4 H 1.2 Z M 1.2,8.6 H 7.3 V 13.5 L 1.2,12.6 Z " +
+        "M 8.6,2.3 L 15,1.3 V 7.4 H 8.6 Z M 8.6,8.6 H 15 V 14.7 L 8.6,13.7 Z");
+
     static Viewbox WindowsLogo()
     {
-        var logo = new Grid { Width = 16, Height = 16 };
-        logo.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        logo.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        logo.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        logo.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        for (int row = 0; row < 2; row++)
-        for (int column = 0; column < 2; column++)
+        var icon = new System.Windows.Shapes.Path
         {
-            var pane = new Border
-            {
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(1.3),
-                CornerRadius = new CornerRadius(1.1),
-                Margin = new Thickness(0.8)
-            };
-            pane.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("Foreground")
-            {
-                RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1)
-            });
-            Grid.SetRow(pane, row);
-            Grid.SetColumn(pane, column);
-            logo.Children.Add(pane);
-        }
-
+            Data = WindowsFlagGlyph,
+            Stretch = Stretch.Uniform,
+            Width = 15,
+            Height = 15,
+            IsHitTestVisible = false
+        };
+        icon.SetBinding(System.Windows.Shapes.Shape.FillProperty, new System.Windows.Data.Binding("Foreground")
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1)
+        });
         return new Viewbox
         {
-            Width = 16,
-            Height = 16,
+            Width = 15,
+            Height = 15,
             Stretch = Stretch.Uniform,
-            Child = logo
+            Child = icon,
+            IsHitTestVisible = false
         };
     }
 

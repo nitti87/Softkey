@@ -7602,6 +7602,7 @@ static class StartupChecks
             Check(Field<Button>(signIn, "emojiKey") == null,
                 "sign-in keyboard never adds the desktop emoji key even if enabled in settings");
             var desktopBackspace = Field<Dictionary<KeyDef, Button>>(desktop, "btn").Single(pair => pair.Key.Label == "BkSp").Value;
+            var desktopWinKey = Field<Dictionary<KeyDef, Button>>(desktop, "btn").First(pair => pair.Key.Label == "Win").Value;
             var signInBackspace = Field<Dictionary<KeyDef, Button>>(signIn, "btn").Single(pair => pair.Key.Label == "BkSp").Value;
             var menuLayer = Field<StackPanel>(desktop, "menuLayer");
             var menuPanel = Field<Border>(desktop, "menuPanel");
@@ -7614,8 +7615,9 @@ static class StartupChecks
                 && TextOptions.GetTextRenderingMode(menuPanel) == TextRenderingMode.Grayscale
                 && TextOptions.GetTextFormattingMode(titleBarSurface) == TextFormattingMode.Display
                 && TextOptions.GetTextRenderingMode(titleBarSurface) == TextRenderingMode.Grayscale
-                && desktopBackspace.Content is Viewbox && signInBackspace.Content is Viewbox,
-                "desktop, menus, title bar, and sign-in use crisp grayscale Display text rendering without ClearType fringes and a crisp vector Backspace icon");
+                && desktopBackspace.Content is Viewbox && signInBackspace.Content is Viewbox
+                && desktopWinKey.Content is Viewbox { Child: System.Windows.Shapes.Path },
+                "desktop, menus, title bar, and sign-in use crisp grayscale Display text rendering without ClearType fringes and crisp vector Backspace and Windows icons");
 
             var emojiKey = Field<Button>(desktop, "emojiKey");
             var deck = Field<Grid>(desktop, "keyboardKeyGrid");
