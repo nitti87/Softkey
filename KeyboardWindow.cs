@@ -299,17 +299,17 @@ partial class KeyboardWindow : Window
         bool isLocked = isHeld && lockedModifiers.Contains(key);
         bool isSelected = isHeld || mouseWin?.IsChordModifierSelected(key) == true;
         bool isFlashing = flashingKeys.Contains(key);
-        bool isDepressed = isFlashing || (isHovered && isPressed);
+        bool capsActive = key.Label == "Cap" && capsLockOn;
+        bool isDepressed = capsActive || isFlashing || (isHovered && isPressed);
         bool isDark = isEnter || isLocked;
         var style = keyBaseStyle[key];
         Brush background = style.Background;
         Brush foreground = held.Any(m => m.Label == "AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
             ? AltGrValueColor : style.Foreground;
         Brush border = isEnter ? SoftKeyKeyDesign.EnterBorder : KeyBorder;
-        bool capsActive = key.Label == "Cap" && capsLockOn;
         Brush indicator = null;
         if (isLocked) indicator = SoftKeyKeyDesign.HeldIndicator;
-        else if (isSelected || capsActive || isFlashing || (isHovered && isPressed))
+        else if (isSelected || isDepressed)
             indicator = isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccent;
         else if (key.Label == "Cap")
             indicator = SoftKeyKeyDesign.CapsInactiveIndicator;
@@ -326,7 +326,7 @@ partial class KeyboardWindow : Window
             foreground = SoftKeyKeyDesign.SlateAccentText;
             border = KeyActiveBorder;
         }
-        else if (isFlashing)
+        else if (isDepressed)
         {
             background = isEnter ? EnterKeyPressed : KeyFlash;
             foreground = isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccentText;
@@ -334,19 +334,11 @@ partial class KeyboardWindow : Window
         }
         else if (isHovered)
         {
-            background = isEnter ? (isPressed ? EnterKeyPressed : EnterKeyHover)
-                : isPressed ? KeyFlash : KeyHover;
+            background = isEnter ? EnterKeyHover : KeyHover;
             foreground = isEnter ? Brushes.White
-                : isPressed ? SoftKeyKeyDesign.SlateAccentText
                 : held.Any(m => m.Label == "AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
                     ? AltGrValueColor : SoftKeyKeyDesign.SlateAccentText;
-            border = isEnter ? SoftKeyKeyDesign.EnterBorder
-                : isPressed ? KeyActiveBorder : SoftKeyKeyDesign.HoverBorder;
-        }
-        else if (capsActive)
-        {
-            foreground = SoftKeyKeyDesign.PrimaryText;
-            border = KeyActiveBorder;
+            border = isEnter ? SoftKeyKeyDesign.EnterBorder : SoftKeyKeyDesign.HoverBorder;
         }
         Brush edge = isDark ? SoftKeyKeyDesign.EnterShadow
             : isDepressed ? SoftKeyKeyDesign.PressedShadow

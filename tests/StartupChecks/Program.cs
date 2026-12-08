@@ -3024,6 +3024,25 @@ static class StartupChecks
                 && dots[shift].Background == SoftKeyKeyDesign.HeldIndicator, "the amber hold dot remains after the press feedback expires");
             Call(keyboard, "Press", shift);
             Check(dots[shift].Visibility == Visibility.Collapsed, "releasing a locked modifier immediately removes its indicator");
+
+            var capsButton = keys[caps];
+            typeof(KeyboardWindow).GetField("capsLockOn", Fields).SetValue(keyboard, false);
+            Call(keyboard, "UpdateKeyVisual", caps, false, false);
+            var capsFaceOff = capsButton.Background;
+            Call(keyboard, "Press", caps);
+            Pump(250);
+            bool ShowsActiveCaps() => capsButton.Background == SoftKeyKeyDesign.KeyFlash
+                && capsButton.GetValue(SoftKeyKeyDesign.EdgeBrushProperty) == SoftKeyKeyDesign.PressedShadow
+                && dots[caps].Background == SoftKeyKeyDesign.SlateAccent;
+            Call(keyboard, "UpdateKeyVisual", caps, true, false);
+            Check(ShowsActiveCaps(), "active Caps Lock keeps the pressed appearance on hover after the click flash ends");
+            Call(keyboard, "UpdateKeyVisual", caps, false, false);
+            Check(ShowsActiveCaps(), "active Caps Lock keeps the pressed appearance when the pointer leaves");
+            Call(keyboard, "Press", caps);
+            Pump(250);
+            Call(keyboard, "UpdateKeyVisual", caps, false, false);
+            Check(capsButton.Background == capsFaceOff && dots[caps].Background == SoftKeyKeyDesign.CapsInactiveIndicator,
+                "switching Caps Lock off restores the normal key face and dim indicator");
         }
         finally { keyboard.Close(); }
     }
