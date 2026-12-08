@@ -89,7 +89,15 @@ partial class KeyboardWindow
         KeepSoftKeyOnTop();
         if (mouseWin != null && mouseWin.TryType(k, RequestSecureAttention)) return;
         if (emojiSettingsWin != null && !emojiSettingsWin.FocusSearchInput()) return;
-        if (emojiPickerWin?.IsSearchFocused == true && !emojiPickerWin.FocusSearchInput()) return;
+        if (emojiPickerWin?.IsSearchModeActive == true)
+        {
+            if (!k.Mod)
+            {
+                string searchKeyText = KeyboardLayout.IsPrintable(k) ? btn[k].Content as string : null;
+                emojiPickerWin.HandleVirtualKey(k, searchKeyText);
+            }
+            return;
+        }
         if (!verifyingPassword && wordListWin != null && !wordListWin.FocusInputFromKeyboard()) return;
         if (phoneNumberWindow != null && !phoneNumberWindow.FocusSearchInput()) return;
         if (!verifyingPassword && passwordPicker != null && !passwordPicker.FocusSearchInput()) return;

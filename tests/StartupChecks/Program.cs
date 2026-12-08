@@ -5616,7 +5616,8 @@ static class StartupChecks
             ShowOffscreen(keyboard);
             Check(Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
                 "the low-level mouse hook stays detached while idle without open menus, drags or active words");
-            Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
+            var typingTimer = Field<DispatcherTimer>(keyboard, "desktopTypingTimer");
+            typingTimer.Stop();
             typeof(KeyboardWindow).GetField("currentWord", Fields).SetValue(keyboard, "prov");
             typeof(KeyboardWindow).GetField("wordTarget", Fields).SetValue(keyboard, ((IntPtr)1, (IntPtr)2));
             Call(keyboard, "RefreshWordFeedback");
@@ -5694,6 +5695,12 @@ static class StartupChecks
 
             var status = Field<TextBlock>(keyboard, "statusText");
             var phoneKey = Field<Button>(keyboard, "phoneNumberKey");
+            bool FocusReadBusy() => Field<bool>(keyboard, "checkingDisplayedWord");
+            bool PumpUntil(Func<bool> ready)
+            {
+                for (int attempt = 0; attempt < 40 && !ready(); attempt++) Pump(50);
+                return ready();
+            }
             Check(phoneKey.IsVisible, "a verified writable text field offers the phone shortcut");
             var focusRead = new TaskCompletionSource<(DesktopWordField, string)>();
             bool focusReadStarted = false;
@@ -5725,38 +5732,56 @@ static class StartupChecks
                 Check(status.Text == "Redo" && Visible().Length == 0
                     && Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
                     "the outside-click handler clears the word, suggestions and mouse hook after an external click");
-                for (int attempt = 0; attempt < 20 && (!focusReadStarted || Field<bool>(keyboard, "checkingDisplayedWord")); attempt++)
-                    Pump(50);
-                Check(focusReadStarted && !phoneKey.IsVisible && !Field<bool>(keyboard, "checkingDisplayedWord"),
+                Check(PumpUntil(() => focusReadStarted && !FocusReadBusy()) && !phoneKey.IsVisible,
                     "the phone shortcut stays hidden until the asynchronous focus sample verifies the text field");
                 focusRead.SetResult((field, null));
-                Pump();
-                Check(phoneKey.IsVisible && status.Text == "Redo" && Visible().Length == 0,
+                Check(PumpUntil(() => phoneKey.IsVisible) && status.Text == "Redo" && Visible().Length == 0,
                     "clicking in the same external field restores the phone shortcut after a slow sample without restoring the cleared word");
                 phoneKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var picker = Field<PhoneNumberWindow>(keyboard, "phoneNumberWindow");
                 Check(picker is { IsVisible: true }, "the recovered phone shortcut opens the number picker");
                 picker.Close();
-                for (int attempt = 0; attempt < 20 && !phoneKey.IsVisible; attempt++) Pump(50);
-                Check(phoneKey.IsVisible, "closing the picker restores the shortcut in the same writable field");
+                Check(PumpUntil(() => phoneKey.IsVisible), "closing the picker restores the shortcut in the same writable field");
             }
             finally { Marshal.FreeHGlobal(click); }
 
             var staleRead = new TaskCompletionSource<(DesktopWordField, string)>();
+            var freshRead = new TaskCompletionSource<(DesktopWordField, string)>();
             var readOnlyField = field with { ElementId = "readonly", CanInsertText = false };
+            bool staleReadStarted = false, retryWhileStale = false, freshReadStarted = false;
             typeof(KeyboardWindow).GetField("beginDisplayedWordFieldRead", Fields)
                 .SetValue(keyboard, (Func<(IntPtr, IntPtr), Task<(DesktopWordField, string)>>)(_ =>
-                    staleRead.Task.IsCompleted ? Task.FromResult<(DesktopWordField, string)>((readOnlyField, null)) : staleRead.Task));
+                {
+                    if (!staleReadStarted)
+                    {
+                        staleReadStarted = true;
+                        return staleRead.Task;
+                    }
+                    // The real reader rejects another request to the same busy provider.
+                    if (!staleRead.Task.IsCompleted)
+                    {
+                        retryWhileStale = true;
+                        return null;
+                    }
+                    freshReadStarted = true;
+                    return freshRead.Task;
+                }));
             Call(keyboard, "ClearFocusedSuggestions");
+            bool showedStaleShortcut = false;
+            phoneKey.IsVisibleChanged += (_, e) => showedStaleShortcut |= e.NewValue is true;
             Call(keyboard, "PollDesktopTyping", null, EventArgs.Empty);
-            Pump(200);
+            Check(PumpUntil(() => staleReadStarted && !FocusReadBusy()),
+                "a slow writable-field sample releases the focus poll while the provider remains busy");
             Call(keyboard, "OnDesktopTypingWinEvent", IntPtr.Zero, 0x8005u, IntPtr.Zero, 0, 0, 0u, 0u);
+            Check(PumpUntil(() => retryWhileStale), "the focus change tries a new read while the previous provider call is pending");
             staleRead.SetResult((field, null));
-            Pump(120);
-            Check(!phoneKey.IsVisible && Field<DesktopWordField>(keyboard, "focusedSuggestionField") == readOnlyField,
+            Check(PumpUntil(() => freshReadStarted) && !showedStaleShortcut,
+                "the late writable sample cannot reveal the phone shortcut and triggers a new read");
+            freshRead.SetResult((readOnlyField, null));
+            Check(PumpUntil(() => Field<DesktopWordField>(keyboard, "focusedSuggestionField") == readOnlyField)
+                && !phoneKey.IsVisible && !showedStaleShortcut,
                 "a late writable-field sample is replaced after focus moves to a read-only field sharing the same native window");
 
-            var typingTimer = Field<DispatcherTimer>(keyboard, "desktopTypingTimer");
             if (Field<IntPtr>(keyboard, "typingForegroundHook") != IntPtr.Zero
                 && Field<IntPtr>(keyboard, "typingFocusHook") != IntPtr.Zero)
             {
@@ -5764,8 +5789,7 @@ static class StartupChecks
                 Check(!typingTimer.IsEnabled, "event-driven focus tracking stays idle between focus changes");
                 Call(keyboard, "OnDesktopTypingWinEvent", IntPtr.Zero, 0x8005u, IntPtr.Zero, 0, 0, 0u, 0u);
                 Check(typingTimer.IsEnabled, "an EVENT_OBJECT_FOCUS notification schedules a coalesced field check");
-                Pump(80);
-                Check(!typingTimer.IsEnabled, "the coalesced focus check stops again once completed");
+                Check(PumpUntil(() => !typingTimer.IsEnabled), "the coalesced focus check stops again once completed");
             }
         }
         finally
@@ -7612,23 +7636,53 @@ static class StartupChecks
                 ShowOffscreen(pickerWin);
                 Pump();
                 var closeButton = Descendants<Button>(pickerWin).First(b => AutomationProperties.GetName(b) == "Stäng");
+                var searchButton = Descendants<Button>(pickerWin).First(b => AutomationProperties.GetName(b) == "Sök bland alla emojis");
                 Check(pickerWin.WindowStyle == WindowStyle.None
+                    && !pickerWin.IsActive
                     && closeButton.BorderThickness == new Thickness(0)
                     && Equals(closeButton.Background, Brushes.Transparent)
                     && !Descendants<ScrollViewer>(pickerWin).Any(),
-                    "EmojiPickerWindow has no title bar, uses a frameless × close button, and contains zero scrollbars");
-                var pickerGrid = Field<EmojiArrowGrid>(pickerWin, "emojiGrid");
-                var firstTile = Field<Button[]>(pickerGrid, "cells").First(b => b.Visibility == Visibility.Visible);
-                firstTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    "EmojiPickerWindow has no title bar, never activates on show, uses a frameless × close button, and contains zero scrollbars");
+
+                searchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
-                Check(inserted.Count == 1 && pickerWin.IsVisible,
-                    "clicking an emoji inserts it and keeps the emoji picker open for multiple selections");
-                pickerWin.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(pickerWin), 0, Key.Escape)
+                Check(pickerWin.IsSearchModeActive && !pickerWin.IsActive,
+                    "clicking the search field enables internal search mode without stealing Windows focus");
+
+                typeof(KeyboardWindow).GetField("emojiPickerWin", Fields).SetValue(desktop, pickerWin);
+                int externalKeySends = 0;
+                var keyInputField = typeof(KeyboardWindow).GetField("keyInput", Fields);
+                var originalKeyInput = keyInputField.GetValue(desktop);
+                keyInputField.SetValue(desktop, (Func<KeyDef, bool>)(_ => { externalKeySends++; return true; }));
+                try
                 {
-                    RoutedEvent = UIElement.PreviewKeyDownEvent
-                });
-                Pump();
-                Check(!pickerWin.IsVisible, "Escape closes EmojiPickerWindow");
+                    var keyMap = Field<Dictionary<KeyDef, Button>>(desktop, "btn");
+                    KeyDef FindLetter(string letter) => keyMap.First(p => string.Equals(p.Value.Content as string, letter, StringComparison.OrdinalIgnoreCase)).Key;
+                    foreach (string ch in new[] { "k", "a", "f", "f", "e" })
+                        Call(desktop, "Press", FindLetter(ch));
+                    Pump();
+                    Check(pickerWin.SearchQuery.Equals("kaffe", StringComparison.OrdinalIgnoreCase) && externalKeySends == 0,
+                        "typing on SoftKey while emoji search is active updates the emoji query without sending keys to the background window");
+
+                    var pickerGrid = Field<EmojiArrowGrid>(pickerWin, "emojiGrid");
+                    var visibleTiles = Field<Button[]>(pickerGrid, "cells").Where(b => b.Visibility == Visibility.Visible).ToArray();
+                    Check(visibleTiles.Any(t => t.Tag is EmojiEntry { Symbol: "☕" }),
+                        "emoji search filters the grid to matching emojis");
+                    visibleTiles[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Pump();
+                    Check(inserted.Count == 1 && !pickerWin.IsSearchModeActive && pickerWin.IsVisible,
+                        "clicking an emoji inserts it, exits search mode so normal typing resumes, and keeps the emoji picker open");
+
+                    var escKey = keyMap.Keys.First(k => k.Label == "Esc");
+                    Call(desktop, "Press", escKey);
+                    Pump();
+                    Check(!pickerWin.IsVisible, "pressing SoftKey Esc closes EmojiPickerWindow");
+                }
+                finally
+                {
+                    keyInputField.SetValue(desktop, originalKeyInput);
+                    typeof(KeyboardWindow).GetField("emojiPickerWin", Fields).SetValue(desktop, null);
+                }
             }
             finally { if (pickerWin.IsVisible) pickerWin.Close(); }
         }

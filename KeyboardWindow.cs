@@ -825,8 +825,7 @@ partial class KeyboardWindow : Window
     {
         bool editingWords = wordListWin?.CanType == true || phoneNumberWindow?.CanType == true
             || passwordPicker?.CanType == true || profileBackupWindow?.CanType == true
-            || emojiSettingsWin?.CanType == true
-            || emojiPickerWin?.IsSearchFocused == true;
+            || emojiSettingsWin?.CanType == true;
         foreach (var (key, button) in btn)
         {
             bool enabled = !mainWindowActionsLocked || mouseWin?.CanUseKey(key) == true

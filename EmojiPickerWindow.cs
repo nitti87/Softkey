@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -8,21 +9,19 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 sealed class EmojiPickerWindow : Window
 {
     readonly Action<string> insertEmoji;
     readonly bool colorEnabled;
-    readonly TextBox searchBox = new()
-    {
-        FontSize = 13,
-        BorderThickness = new Thickness(0),
-        Background = Brushes.Transparent,
-        Padding = new Thickness(2, 6, 4, 6),
-        VerticalContentAlignment = VerticalAlignment.Center,
-        MaxLength = 64
-    };
     readonly Border searchField;
+    readonly Button searchButton;
+    readonly Button clearSearchButton;
+    readonly TextBlock searchDisplayText;
+    readonly TextBlock searchPlaceholderText;
+    readonly Border searchCaret;
+    readonly DispatcherTimer caretTimer = new() { Interval = TimeSpan.FromMilliseconds(530) };
     readonly Dictionary<EmojiCategory, Button> categoryButtons = new();
     readonly TextBlock categoryTitle = new() { FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.SecondaryText };
     readonly TextBlock rangeText = new() { FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText };
@@ -31,8 +30,12 @@ sealed class EmojiPickerWindow : Window
     EmojiCategory activeCategory = EmojiCategory.All;
     IReadOnlyList<string> recentEmojis;
     double renderedDpiScale = 1.0;
+    string searchQuery = "";
+    bool caretVisible = true;
 
-    public bool IsSearchFocused => IsVisible && searchBox.IsKeyboardFocusWithin;
+    public bool IsSearchModeActive { get; private set; }
+    public string SearchQuery => searchQuery;
+    public event Action SearchModeChanged;
 
     public EmojiPickerWindow(IReadOnlyList<string> recentEmojis, bool topmost, bool colorEnabled, Action<string> insertEmoji)
     {
@@ -53,8 +56,88 @@ sealed class EmojiPickerWindow : Window
         Foreground = SoftKeyPopupDesign.PrimaryText;
         FontFamily = new FontFamily("Segoe UI");
 
-        searchField = SavedSuggestionPickerDesign.SearchField(searchBox, "Sök bland alla emojis…");
-        searchField.Margin = new Thickness(0);
+        var searchIcon = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 11,11 L 15,15 M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7"),
+            Stroke = SoftKeyPopupDesign.ActionText,
+            StrokeThickness = 1.5,
+            Stretch = Stretch.Uniform,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Width = 15,
+            Height = 15,
+            Margin = new Thickness(10, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+
+        clearSearchButton = CreateClearSearchButton();
+        DockPanel.SetDock(clearSearchButton, Dock.Right);
+
+        searchDisplayText = new TextBlock
+        {
+            FontSize = 13,
+            Foreground = SoftKeyPopupDesign.PrimaryText,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        searchCaret = new Border
+        {
+            Width = 1.6,
+            Height = 16,
+            CornerRadius = new CornerRadius(0.8),
+            Background = SoftKeyPopupDesign.Accent,
+            Margin = new Thickness(1, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false
+        };
+        searchPlaceholderText = new TextBlock
+        {
+            FontSize = 13,
+            Foreground = SoftKeyPopupDesign.ActionText,
+            Opacity = 0.72,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+
+        var searchRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { searchDisplayText, searchCaret }
+        };
+        var searchContent = new Grid
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { searchPlaceholderText, searchRow }
+        };
+        searchButton = new Button
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(2, 6, 4, 6),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Focusable = false,
+            Template = SoftKeyButtonDesign.ButtonTemplate(6, HorizontalAlignment.Stretch),
+            Content = searchContent,
+            ToolTip = "Sök med SoftKey-tangentbordet utan att lämna ditt skrivfält"
+        };
+        AutomationProperties.SetName(searchButton, "Sök bland alla emojis");
+        searchButton.Click += (_, _) => SetSearchMode(true);
+
+        DockPanel.SetDock(searchIcon, Dock.Left);
+        var fieldDock = new DockPanel { Children = { searchIcon, clearSearchButton, searchButton } };
+        searchField = new Border
+        {
+            Height = 38,
+            Background = SoftKeyPopupDesign.CardSurface,
+            BorderBrush = SoftKeyPopupDesign.ControlOutline,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Child = fieldDock
+        };
 
         var closeButton = CreateCloseButton();
         DockPanel.SetDock(closeButton, Dock.Right);
@@ -91,7 +174,11 @@ sealed class EmojiPickerWindow : Window
             showPageBadge: true,
             flashOnClick: true,
             fadeBaseBrush: SoftKeyPopupDesign.DialogSurface,
-            onPick: entry => this.insertEmoji?.Invoke(entry.Symbol),
+            onPick: entry =>
+            {
+                SetSearchMode(false);
+                this.insertEmoji?.Invoke(entry.Symbol);
+            },
             colorEnabled: colorEnabled);
         emojiGrid.RangeChanged += () => rangeText.Text = emojiGrid.RangeText;
 
@@ -102,11 +189,20 @@ sealed class EmojiPickerWindow : Window
         };
         Content = SoftKeyPopupDesign.SurfaceFrame(body, SoftKeyPopupDesign.DialogSurface);
 
-        searchBox.TextChanged += (_, _) => RefreshList(resetPosition: true);
+        caretTimer.Tick += (_, _) =>
+        {
+            caretVisible = !caretVisible;
+            SyncSearchFieldUi();
+        };
         Loaded += (_, _) =>
         {
             double dpi = CurrentDpiScale();
             if (Math.Abs(dpi - renderedDpiScale) > 0.01) RefreshCategoryIcons();
+        };
+        Closed += (_, _) =>
+        {
+            caretTimer.Stop();
+            IsSearchModeActive = false;
         };
         PreviewKeyDown += (_, e) =>
         {
@@ -117,6 +213,7 @@ sealed class EmojiPickerWindow : Window
 
         RefreshCategoryIcons();
         RefreshCategories();
+        SyncSearchFieldUi();
         RefreshList(resetPosition: true);
     }
 
@@ -126,32 +223,122 @@ sealed class EmojiPickerWindow : Window
     {
         base.OnSourceInitialized(e);
         var handle = new WindowInteropHelper(this).Handle;
+        Native.NoActivate(handle);
         HwndSource.FromHwnd(handle)?.AddHook(FilterActivation);
     }
 
-    IntPtr FilterActivation(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    static IntPtr FilterActivation(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (message != Native.WmMouseActivate) return IntPtr.Zero;
-        if (Native.GetCursorPos(out var point) && IsPointInside(searchField, new Point(point.X, point.Y)))
-        {
-            searchBox.Focus();
-            return new IntPtr(1); // MA_ACTIVATE
-        }
         handled = true;
         return new IntPtr(Native.MaNoActivate);
     }
 
-    public bool FocusSearchInput()
+    public void SetSearchMode(bool active)
     {
-        if (!IsVisible) return false;
-        return searchBox.IsKeyboardFocusWithin || (Activate() && searchBox.Focus());
+        if (IsSearchModeActive == active)
+        {
+            if (active)
+            {
+                caretVisible = true;
+                SyncSearchFieldUi();
+            }
+            return;
+        }
+
+        IsSearchModeActive = active;
+        caretVisible = active;
+        if (active) caretTimer.Start();
+        else caretTimer.Stop();
+        SyncSearchFieldUi();
+        SearchModeChanged?.Invoke();
+    }
+
+    public bool HandleVirtualKey(KeyDef key, string keyText)
+    {
+        if (!IsSearchModeActive) return false;
+        if (key.Label == "Enter")
+        {
+            SetSearchMode(false);
+            return true;
+        }
+        if (key.Label == "BkSp")
+        {
+            if (searchQuery.Length > 0)
+            {
+                int prevLen = searchQuery.Length;
+                var info = new StringInfo(searchQuery);
+                searchQuery = info.LengthInTextElements <= 1
+                    ? ""
+                    : info.SubstringByTextElements(0, info.LengthInTextElements - 1);
+                if (searchQuery.Length != prevLen)
+                {
+                    ResetCaretBlink();
+                    SyncSearchFieldUi();
+                    RefreshList(resetPosition: true);
+                }
+            }
+            return true;
+        }
+        if (key.Label == "Del")
+        {
+            if (searchQuery.Length > 0)
+            {
+                searchQuery = "";
+                ResetCaretBlink();
+                SyncSearchFieldUi();
+                RefreshList(resetPosition: true);
+            }
+            return true;
+        }
+        if (key.Label == "Space")
+        {
+            if (searchQuery.Length > 0 && searchQuery.Length < 64 && !searchQuery.EndsWith(' '))
+            {
+                searchQuery += " ";
+                ResetCaretBlink();
+                SyncSearchFieldUi();
+                RefreshList(resetPosition: true);
+            }
+            return true;
+        }
+        if (!string.IsNullOrEmpty(keyText) && !char.IsControl(keyText[0]) && searchQuery.Length + keyText.Length <= 64)
+        {
+            searchQuery += keyText;
+            ResetCaretBlink();
+            SyncSearchFieldUi();
+            RefreshList(resetPosition: true);
+        }
+        return true;
     }
 
     public void UpdateRecent(IReadOnlyList<string> recent)
     {
         recentEmojis = recent;
-        if (activeCategory == EmojiCategory.Recent && string.IsNullOrWhiteSpace(searchBox.Text))
+        if (activeCategory == EmojiCategory.Recent && string.IsNullOrWhiteSpace(searchQuery))
             RefreshList(resetPosition: false);
+    }
+
+    void ResetCaretBlink()
+    {
+        if (!IsSearchModeActive) return;
+        caretVisible = true;
+        caretTimer.Stop();
+        caretTimer.Start();
+    }
+
+    void SyncSearchFieldUi()
+    {
+        bool empty = searchQuery.Length == 0;
+        searchDisplayText.Text = searchQuery;
+        searchPlaceholderText.Text = IsSearchModeActive
+            ? "Skriv på tangentbordet för att söka…"
+            : "Sök bland alla emojis…";
+        searchPlaceholderText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        clearSearchButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        searchCaret.Visibility = IsSearchModeActive && caretVisible ? Visibility.Visible : Visibility.Collapsed;
+        searchField.BorderBrush = IsSearchModeActive ? SoftKeyPopupDesign.Accent : SoftKeyPopupDesign.ControlOutline;
+        searchField.BorderThickness = new Thickness(IsSearchModeActive ? 1.5 : 1);
     }
 
     void RefreshCategoryIcons()
@@ -177,23 +364,62 @@ sealed class EmojiPickerWindow : Window
 
     void RefreshList(bool resetPosition)
     {
-        string query = searchBox.Text;
-        var filtered = EmojiCatalog.Filter(activeCategory, query, recentEmojis);
-        string empty = !string.IsNullOrWhiteSpace(query)
-            ? $"Inga emojis matchar ”{query.Trim()}”."
+        var filtered = EmojiCatalog.Filter(activeCategory, searchQuery, recentEmojis);
+        string empty = !string.IsNullOrWhiteSpace(searchQuery)
+            ? $"Inga emojis matchar ”{searchQuery.Trim()}”."
             : activeCategory == EmojiCategory.Recent
                 ? "Inga nyligen använda emojis ännu. Klicka på en emoji för att spara den här."
                 : "Inga emojis i den här kategorin.";
 
         emojiGrid.SetItems(filtered, empty, resetPosition: resetPosition);
 
-        if (!string.IsNullOrWhiteSpace(query))
+        if (!string.IsNullOrWhiteSpace(searchQuery))
             categoryTitle.Text = $"Sökresultat ({filtered.Length})";
         else
         {
             var info = Array.Find(EmojiCatalog.Categories, c => c.Category == activeCategory);
             categoryTitle.Text = $"{info?.Title ?? "Emojis"} ({filtered.Length})";
         }
+    }
+
+    Button CreateClearSearchButton()
+    {
+        var button = new Button
+        {
+            Width = 30,
+            Height = 30,
+            Margin = new Thickness(2, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Focusable = false,
+            ToolTip = "Rensa sökning",
+            Visibility = Visibility.Collapsed,
+            Template = SoftKeyButtonDesign.ButtonTemplate(6),
+            Content = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M 3,3 L 11,11 M 11,3 L 3,11"),
+                Width = 10,
+                Height = 10,
+                Stretch = Stretch.Uniform,
+                Stroke = SoftKeyPopupDesign.SecondaryText,
+                StrokeThickness = 1.5,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                IsHitTestVisible = false
+            }
+        };
+        AutomationProperties.SetName(button, "Rensa sökning");
+        button.MouseEnter += (_, _) => SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.ActionSurface);
+        button.MouseLeave += (_, _) => SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, Brushes.Transparent);
+        button.Click += (_, _) =>
+        {
+            searchQuery = "";
+            SetSearchMode(true);
+            SyncSearchFieldUi();
+            RefreshList(resetPosition: true);
+        };
+        return button;
     }
 
     Button CreateCloseButton()
@@ -273,16 +499,12 @@ sealed class EmojiPickerWindow : Window
         button.Click += (_, _) =>
         {
             activeCategory = info.Category;
+            searchQuery = "";
+            SetSearchMode(false);
+            SyncSearchFieldUi();
             RefreshCategories();
             RefreshList(resetPosition: true);
         };
         return button;
-    }
-
-    static bool IsPointInside(FrameworkElement element, Point screen)
-    {
-        if (element == null || !element.IsVisible || PresentationSource.FromVisual(element) == null) return false;
-        Point p = element.PointFromScreen(screen);
-        return p.X >= 0 && p.Y >= 0 && p.X <= element.ActualWidth && p.Y <= element.ActualHeight;
     }
 }

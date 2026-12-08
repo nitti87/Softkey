@@ -522,7 +522,8 @@ partial class KeyboardWindow
     }
 
     bool NeedsOutsideClickHook => !IsKeyboardActivitySuspended && IsSourceInitialized
-        && (mouseActions?.IsWindowDragging == true || openMenu >= 0 || currentWord.Length > 0 || ShowingEmailSuggestions);
+        && (mouseActions?.IsWindowDragging == true || openMenu >= 0 || currentWord.Length > 0
+            || ShowingEmailSuggestions || emojiPickerWin?.IsSearchModeActive == true);
 
     bool IsSourceInitialized => PresentationSource.FromVisual(this) != null;
 
@@ -584,21 +585,26 @@ partial class KeyboardWindow
             if (message.ToInt32() == WmMouseMove && mouseActions.IsWindowDragging)
                 TrackWindowDragPointer(Marshal.PtrToStructure<MouseHookData>(data).Point);
             const int WmLeftButtonDown = 0x0201, WmRightButtonDown = 0x0204, WmMiddleButtonDown = 0x0207;
-            if ((openMenu >= 0 || currentWord.Length > 0 || ShowingEmailSuggestions)
+            if ((openMenu >= 0 || currentWord.Length > 0 || ShowingEmailSuggestions || emojiPickerWin?.IsSearchModeActive == true)
                 && message.ToInt32() is WmLeftButtonDown or WmRightButtonDown or WmMiddleButtonDown)
             {
                 var mouse = Marshal.PtrToStructure<MouseHookData>(data);
                 Point screen = new(mouse.Point.X, mouse.Point.Y);
-                if ((currentWord.Length > 0 || ShowingEmailSuggestions) && !IsClickInsideSoftKey(mouse.Point, screen))
+                if (!IsClickInsideSoftKey(mouse.Point, screen))
                 {
-                    currentWord = "";
-                    Dispatcher.BeginInvoke(new Action(() =>
+                    if (emojiPickerWin?.IsSearchModeActive == true)
+                        Dispatcher.BeginInvoke(new Action(() => emojiPickerWin?.SetSearchMode(false)));
+                    if (currentWord.Length > 0 || ShowingEmailSuggestions)
                     {
-                        ClearFocusedSuggestions();
-                        RefreshWordFeedback();
-                        // Clicking a different place in the same field may not raise a focus event.
-                        ScheduleDesktopTypingCheck();
-                    }));
+                        currentWord = "";
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            ClearFocusedSuggestions();
+                            RefreshWordFeedback();
+                            // Clicking a different place in the same field may not raise a focus event.
+                            ScheduleDesktopTypingCheck();
+                        }));
+                    }
                 }
                 if (openMenu >= 0)
                 {

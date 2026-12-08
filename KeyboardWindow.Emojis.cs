@@ -216,10 +216,13 @@ partial class KeyboardWindow
             Owner = this
         };
         emojiPickerWin = picker;
+        picker.SearchModeChanged += RefreshOutsideClickHook;
         picker.SizeChanged += (_, _) => PositionEmojiPicker();
         picker.Closed += (_, _) =>
         {
+            picker.SearchModeChanged -= RefreshOutsideClickHook;
             emojiPickerWin = null;
+            RefreshOutsideClickHook();
             RefreshEmojiKeyVisual();
             SuppressCurrentDwell();
         };
@@ -301,6 +304,7 @@ partial class KeyboardWindow
 
         if (ReportInputResult(Native.SendText(symbol)))
         {
+            ClearWordBuffer();
             cfg.RecentEmojis = EmojiCatalog.RecordRecent(cfg.RecentEmojis, symbol);
             emojiPickerWin?.UpdateRecent(cfg.RecentEmojis);
             positionSaveTimer.Stop();
