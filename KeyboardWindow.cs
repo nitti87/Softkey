@@ -111,6 +111,7 @@ partial class KeyboardWindow : Window
         Foreground = SoftKeyPopupDesign.PrimaryText;
         FontFamily = new FontFamily("Segoe UI");
         UseLayoutRounding = true;
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
         Content = Build();
         ApplyEmojiKeyVisuals(resizeWindow: false);
         ApplyKeyboardSpacing();
@@ -631,8 +632,16 @@ partial class KeyboardWindow : Window
         button.FontSize = baseSize * textScale * percent / Settings.DefaultKeyFontSizePercent;
         if (button.Content is Viewbox icon)
         {
-            double iconScale = button.Tag is KeyDef { Label: "Win" or "Menu" } ? 1.10 : 1.42;
-            icon.Width = icon.Height = baseSize * iconScale;
+            if (button.Tag is KeyDef { Label: "BkSp" })
+            {
+                icon.Height = baseSize * 1.18;
+                icon.Width = icon.Height * (22.0 / 16.0);
+            }
+            else
+            {
+                double iconScale = button.Tag is KeyDef { Label: "Win" or "Menu" } ? 1.10 : 1.42;
+                icon.Width = icon.Height = baseSize * iconScale;
+            }
         }
     }
 
@@ -948,7 +957,7 @@ partial class KeyboardWindow : Window
         else if (k.Label == "Menu") button.Content = MenuKeyIcon();
         else if (k.Label == "BkSp")
         {
-            button.Content = "⌫";
+            button.Content = BackspaceKeyIcon();
             button.ToolTip = "Backsteg";
             AutomationProperties.SetName(button, "Backsteg");
         }
@@ -1103,6 +1112,22 @@ partial class KeyboardWindow : Window
         return new Viewbox { Width = 16, Height = 16, Child = icon };
     }
 
+    static Viewbox BackspaceKeyIcon()
+    {
+        var icon = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 7.5,2.5 H 19 Q 20.5,2.5 20.5,4 V 12 Q 20.5,13.5 19,13.5 H 7.5 Q 6.7,13.5 6.1,12.9 L 2.2,8.6 Q 1.7,8 2.2,7.4 L 6.1,3.1 Q 6.7,2.5 7.5,2.5 Z M 10.5,5.5 L 15.5,10.5 M 15.5,5.5 L 10.5,10.5"),
+            StrokeThickness = 1.55, StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            Width = 22, Height = 16, IsHitTestVisible = false
+        };
+        icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground")
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1)
+        });
+        return new Viewbox { Width = 22, Height = 16, Stretch = Stretch.Uniform, Child = icon, IsHitTestVisible = false };
+    }
+
     static ControlTemplate KeyButtonTemplate(HorizontalAlignment contentAlignment = HorizontalAlignment.Center,
         double cornerRadius = 2, bool raised = false)
     {
@@ -1130,6 +1155,7 @@ partial class KeyboardWindow : Window
             fittedContent.SetBinding(HorizontalAlignmentProperty, TemplateBinding("HorizontalContentAlignment"));
             fittedContent.SetBinding(MarginProperty, TemplateBinding("Padding"));
             content.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display);
+            content.SetValue(TextOptions.TextRenderingModeProperty, TextRenderingMode.Grayscale);
             fittedContent.AppendChild(content);
             border.AppendChild(fittedContent);
             var surface = new FrameworkElementFactory(typeof(KeyboardKeySurface));

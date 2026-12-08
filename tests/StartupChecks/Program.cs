@@ -7520,6 +7520,11 @@ static class StartupChecks
 
             Check(Field<Button>(signIn, "emojiKey") == null,
                 "sign-in keyboard never adds the desktop emoji key even if enabled in settings");
+            var desktopBackspace = Field<Dictionary<KeyDef, Button>>(desktop, "btn").Single(pair => pair.Key.Label == "BkSp").Value;
+            var signInBackspace = Field<Dictionary<KeyDef, Button>>(signIn, "btn").Single(pair => pair.Key.Label == "BkSp").Value;
+            Check(TextOptions.GetTextRenderingMode(desktop) == TextRenderingMode.Grayscale
+                && desktopBackspace.Content is Viewbox && signInBackspace.Content is Viewbox,
+                "desktop and sign-in use grayscale text rendering without ClearType fringes and a crisp vector Backspace icon");
 
             var emojiKey = Field<Button>(desktop, "emojiKey");
             var deck = Field<Grid>(desktop, "keyboardKeyGrid");
