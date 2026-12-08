@@ -111,6 +111,7 @@ partial class KeyboardWindow : Window
         Foreground = SoftKeyPopupDesign.PrimaryText;
         FontFamily = new FontFamily("Segoe UI");
         UseLayoutRounding = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
         Content = Build();
         ApplyEmojiKeyVisuals(resizeWindow: false);
@@ -612,7 +613,9 @@ partial class KeyboardWindow : Window
         }
         if (emojiKey != null)
         {
-            double iconDip = Math.Clamp(keyFontSize * 1.28 * cfg.KeyFontSizePercent / Settings.DefaultKeyFontSizePercent, 14, 44);
+            double slotMin = Math.Min(rowH, unitW);
+            double maxIconDip = Math.Max(22, slotMin * 0.82);
+            double iconDip = Math.Clamp(slotMin * 0.72 * cfg.KeyFontSizePercent / Settings.DefaultKeyFontSizePercent, 22, maxIconDip);
             UpdateEmojiKeyIcon(iconDip);
         }
         if (suggestionCandidates.Length > 0) RefreshSuggestionButtons();
@@ -1192,6 +1195,8 @@ partial class KeyboardWindow : Window
             content.SetValue(HorizontalAlignmentProperty, contentAlignment);
             content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
             content.SetBinding(MarginProperty, TemplateBinding("Padding"));
+            content.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display);
+            content.SetValue(TextOptions.TextRenderingModeProperty, TextRenderingMode.Grayscale);
             border.AppendChild(content);
             template.VisualTree = border;
         }

@@ -44,8 +44,11 @@ partial class KeyboardWindow
         {
             Height = DesktopTitleBarHeight,
             Background = SoftKeyPopupDesign.TitleBarSurface,
-            SnapsToDevicePixels = true
+            SnapsToDevicePixels = true,
+            UseLayoutRounding = true
         };
+        TextOptions.SetTextFormattingMode(desktopTitleBarSurface, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(desktopTitleBarSurface, TextRenderingMode.Grayscale);
 
         var identity = new StackPanel
         {

@@ -15,7 +15,7 @@ partial class KeyboardWindow
     EmojiSettingsWindow emojiSettingsWin;
     EmojiPickerWindow emojiPickerWin;
     IntPtr emojiExternalForeground;
-    double emojiKeyIconDipSize = 20;
+    double emojiKeyIconDipSize = 28;
     double emojiKeyIconDpi = 1.0;
     string emojiKeyDisplayedSymbol;
     bool emojiKeyDisplayedColor;
@@ -26,6 +26,7 @@ partial class KeyboardWindow
     {
         if (secureMode) return null;
         emojiKey = Btn(EmojiCatalog.NormalizeSymbol(cfg.EmojiKeySymbol), KeyText, ToggleEmojiPicker);
+        emojiKey.Padding = new Thickness(0);
         emojiKey.ToolTip = "Emojis";
         AutomationProperties.SetName(emojiKey, "Emojis");
         UpdateEmojiKeyIcon(force: true);

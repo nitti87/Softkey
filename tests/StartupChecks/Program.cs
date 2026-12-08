@@ -7546,9 +7546,19 @@ static class StartupChecks
                 "sign-in keyboard never adds the desktop emoji key even if enabled in settings");
             var desktopBackspace = Field<Dictionary<KeyDef, Button>>(desktop, "btn").Single(pair => pair.Key.Label == "BkSp").Value;
             var signInBackspace = Field<Dictionary<KeyDef, Button>>(signIn, "btn").Single(pair => pair.Key.Label == "BkSp").Value;
+            var menuLayer = Field<StackPanel>(desktop, "menuLayer");
+            var menuPanel = Field<Border>(desktop, "menuPanel");
+            var titleBarSurface = Field<Grid>(desktop, "desktopTitleBarSurface");
             Check(TextOptions.GetTextRenderingMode(desktop) == TextRenderingMode.Grayscale
+                && TextOptions.GetTextFormattingMode(desktop) == TextFormattingMode.Display
+                && TextOptions.GetTextFormattingMode(menuLayer) == TextFormattingMode.Display
+                && TextOptions.GetTextRenderingMode(menuLayer) == TextRenderingMode.Grayscale
+                && TextOptions.GetTextFormattingMode(menuPanel) == TextFormattingMode.Display
+                && TextOptions.GetTextRenderingMode(menuPanel) == TextRenderingMode.Grayscale
+                && TextOptions.GetTextFormattingMode(titleBarSurface) == TextFormattingMode.Display
+                && TextOptions.GetTextRenderingMode(titleBarSurface) == TextRenderingMode.Grayscale
                 && desktopBackspace.Content is Viewbox && signInBackspace.Content is Viewbox,
-                "desktop and sign-in use grayscale text rendering without ClearType fringes and a crisp vector Backspace icon");
+                "desktop, menus, title bar, and sign-in use crisp grayscale Display text rendering without ClearType fringes and a crisp vector Backspace icon");
 
             var emojiKey = Field<Button>(desktop, "emojiKey");
             var deck = Field<Grid>(desktop, "keyboardKeyGrid");
@@ -7559,19 +7569,21 @@ static class StartupChecks
 
             typeof(KeyboardWindow).GetMethod("OpenMenu", Fields, null, new[] { typeof(int) }, null)
                 .Invoke(desktop, new object[] { 1 });
-            var menuPanel = Field<Border>(desktop, "menuPanel");
             var menuLabels = Descendants<Button>(menuPanel).Select(b => b.Content as string).ToArray();
             Check(menuLabels.Contains("Emojis…"), "Tangentbord menu includes Emojis… entry");
             Call(desktop, "CloseMenu");
 
             var colorBitmap = EmojiRenderer.Render("😊", 32, 1.0, color: true);
             var monoBitmap = EmojiRenderer.Render("😊", 32, 1.0, color: false);
-            Check(colorBitmap != null && monoBitmap != null && colorBitmap.PixelWidth == 32 && monoBitmap.PixelWidth == 32,
-                "Direct2D EmojiRenderer renders crisp 32x32 bitmaps for both color and monochrome modes");
-            var colorPixels = new byte[32 * 32 * 4];
-            var monoPixels = new byte[32 * 32 * 4];
-            colorBitmap.CopyPixels(colorPixels, 32 * 4, 0);
-            monoBitmap.CopyPixels(monoPixels, 32 * 4, 0);
+            Check(colorBitmap != null && monoBitmap != null
+                && colorBitmap.PixelWidth == 64 && monoBitmap.PixelWidth == 64
+                && Math.Abs(colorBitmap.Width - 32) < 0.5 && Math.Abs(monoBitmap.Width - 32) < 0.5,
+                "Direct2D EmojiRenderer renders crisp 2x supersampled (64x64 px / 32 DIP) bitmaps for both color and monochrome modes");
+            int stride = colorBitmap.PixelWidth * 4;
+            var colorPixels = new byte[stride * colorBitmap.PixelHeight];
+            var monoPixels = new byte[stride * monoBitmap.PixelHeight];
+            colorBitmap.CopyPixels(colorPixels, stride, 0);
+            monoBitmap.CopyPixels(monoPixels, stride, 0);
             int coloredCount = 0;
             int monoVisible = 0;
             int monoChromaSpreadMax = 0;
@@ -7597,12 +7609,13 @@ static class StartupChecks
 
             double gapWidthAfter = deck.ColumnDefinitions[1].ActualWidth;
             Check(emojiKey.Visibility == Visibility.Visible
-                && emojiKey.Content is Image
+                && emojiKey.Content is Image emojiImage
+                && emojiImage.Width >= 22
                 && Field<string>(desktop, "emojiKeyDisplayedSymbol") == "🎉"
                 && !Field<bool>(desktop, "emojiKeyDisplayedColor")
                 && desktop.ActualWidth > windowWidthBefore + 10
                 && Math.Abs(gapWidthAfter - gapWidthBefore) <= 1.5,
-                $"enabling emojis widens the keyboard ({windowWidthBefore:0.#} -> {desktop.ActualWidth:0.#}) with crisp rendered icon while preserving the Enter-End gap ({gapWidthBefore:0.#} vs {gapWidthAfter:0.#})");
+                $"enabling emojis widens the keyboard ({windowWidthBefore:0.#} -> {desktop.ActualWidth:0.#}) with large crisp rendered icon ({(emojiKey.Content as Image)?.Width:0.#} DIP) while preserving the Enter-End gap ({gapWidthBefore:0.#} vs {gapWidthAfter:0.#})");
 
             var settingsWin = new EmojiSettingsWindow(desktop.CurrentSettingsSnapshot(), (_, _, _) => Task.FromResult(true));
             try

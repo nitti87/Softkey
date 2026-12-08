@@ -122,6 +122,8 @@ partial class KeyboardWindow
         var content = new FrameworkElementFactory(typeof(ContentPresenter));
         content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
         content.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
+        content.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display);
+        content.SetValue(TextOptions.TextRenderingModeProperty, TextRenderingMode.Grayscale);
         content.SetBinding(ContentPresenter.ContentProperty, TemplateBinding("Content"));
         row.AppendChild(content);
 
@@ -170,8 +172,15 @@ partial class KeyboardWindow
 
     UIElement TopMenu()
     {
-        menuLayer = new StackPanel { Orientation = Orientation.Horizontal, Background = SoftKeyKeyDesign.WindowSurface,
-            Visibility = secureMode ? Visibility.Collapsed : Visibility.Visible };
+        menuLayer = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Background = SoftKeyKeyDesign.WindowSurface,
+            UseLayoutRounding = true,
+            Visibility = secureMode ? Visibility.Collapsed : Visibility.Visible
+        };
+        TextOptions.SetTextFormattingMode(menuLayer, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(menuLayer, TextRenderingMode.Grayscale);
         menuHeaders[0] = MenuHeader("Arkiv", 0);
         if (!secureMode)
         {
@@ -216,6 +225,8 @@ partial class KeyboardWindow
                 ShadowDepth = 4, Direction = 270
             }
         };
+        TextOptions.SetTextFormattingMode(menuPanel, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(menuPanel, TextRenderingMode.Grayscale);
         menuPopup = new Popup
         {
             Child = menuPanel, PlacementTarget = menuLayer, Placement = PlacementMode.Custom,

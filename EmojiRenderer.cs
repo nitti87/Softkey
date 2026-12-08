@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 static class EmojiRenderer
 {
     const int MaxCacheEntries = 1024;
+    const int Supersample = 2;
     const uint ClsctxInprocServer = 1;
     const uint D2D1FactoryTypeMultiThreaded = 1;
     const uint DWriteFactoryTypeShared = 0;
@@ -150,7 +151,7 @@ static class EmojiRenderer
         if (string.IsNullOrWhiteSpace(symbol)) return null;
         double safeDpi = double.IsFinite(dpiScale) && dpiScale > 0 ? dpiScale : 1.0;
         double safeDip = double.IsFinite(dipSize) && dipSize > 0 ? dipSize : 20.0;
-        int pixelSize = Math.Clamp((int)Math.Round(safeDip * safeDpi), 16, 128);
+        int pixelSize = Math.Clamp((int)Math.Round(safeDip * safeDpi * Supersample), 32, 256);
         var key = (symbol, pixelSize, color);
 
         lock (RenderLock)
@@ -242,7 +243,7 @@ static class EmojiRenderer
             if (createBrush(renderTarget, ref inkColor, IntPtr.Zero, out brush) < 0 || brush == IntPtr.Zero)
                 return null;
 
-            float fontSize = pixelSize * 0.78f;
+            float fontSize = pixelSize * 0.86f;
             var createTextFormat = VtableMethod<CreateTextFormatDelegate>(dwriteFactory, 15);
             if (createTextFormat(dwriteFactory, "Segoe UI Emoji", IntPtr.Zero, 400, 0, 5, fontSize, "sv-SE", out textFormat) < 0
                 || textFormat == IntPtr.Zero)
@@ -271,7 +272,7 @@ static class EmojiRenderer
             if (copyPixels(wicBitmap, IntPtr.Zero, stride, (uint)pixels.Length, pixels) < 0)
                 return null;
 
-            double dpi = 96.0 * dpiScale;
+            double dpi = 96.0 * dpiScale * Supersample;
             var source = BitmapSource.Create(pixelSize, pixelSize, dpi, dpi, PixelFormats.Pbgra32, null, pixels, (int)stride);
             source.Freeze();
             return source;
