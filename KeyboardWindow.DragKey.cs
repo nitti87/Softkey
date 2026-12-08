@@ -394,6 +394,7 @@ partial class KeyboardWindow
             || IsSignInActionAt(screen)
             || IsPointInside(passwordSuggestionAction, new Point(point.X, point.Y))
             || IsPointInside(phoneNumberKey, new Point(point.X, point.Y))
+            || IsPointInside(emojiKey, new Point(point.X, point.Y))
             || (ShowingEmailSuggestions && sugg[0].IsVisible && IsPointInside(suggestionViewport, screen))
             || mainWindowActionsLocked ? DwellTarget.SoftKeyControl : DwellTarget.SoftKeyRepeat;
     }

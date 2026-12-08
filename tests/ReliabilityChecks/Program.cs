@@ -54,6 +54,7 @@ static class Program
             LockedSessionBoundary();
             Snapping();
             ToolbarGeometry();
+            EmojiSupport();
             Instances();
             Interface(Path.GetFullPath(args[0]));
             LogonBoundary(Path.GetFullPath(args[0]));
@@ -122,6 +123,12 @@ static class Program
             Check(Native.SetRightMouseButton(true) && lastMouseFlags == 0x08
                 && Native.SetRightMouseButton(false) && lastMouseFlags == 0x10,
                 "right drag sends the Windows right-button down and up flags, without real input");
+            nativeSendCalls = 0;
+            Check(Native.SendText("😊") && nativeSendCalls == 1 && !Native.SendText("\n"),
+                "SendText sends emoji surrogate pairs via SendInput and rejects control characters");
+            Native.AdditionalInputGuard = () => false;
+            Check(!Native.SendText("👍") && nativeSendCalls == 1,
+                "the final session guard also blocks SendText before the native sender");
         }
         finally
         {
@@ -192,6 +199,47 @@ static class Program
             foreach (string file in Directory.GetFiles(folder)) { File.SetAttributes(file, FileAttributes.Normal); File.Delete(file); }
             Directory.Delete(folder);
         }
+    }
+
+    static void EmojiSupport()
+    {
+        var defaults = new Settings();
+        Check(!defaults.EmojiKeyEnabled && defaults.EmojiKeySymbol == EmojiCatalog.DefaultButtonEmoji && defaults.RecentEmojis == null,
+            "new installations keep the emoji keyboard key disabled by default with 😊 as default symbol");
+
+        var dirty = new Settings
+        {
+            EmojiKeyEnabled = true,
+            EmojiKeySymbol = "bad\n",
+            RecentEmojis = Enumerable.Range(0, EmojiCatalog.MaxRecentEmojis + 5).Select(i => "😊" + i).ToArray()
+        };
+        dirty.Normalize();
+        Check(dirty.EmojiKeySymbol == EmojiCatalog.DefaultButtonEmoji
+            && dirty.RecentEmojis.Length == EmojiCatalog.MaxRecentEmojis,
+            "settings normalization resets invalid emoji symbols and caps recent emojis");
+
+        var coffee = EmojiCatalog.Filter(EmojiCategory.All, "kaffe", null);
+        var thumbs = EmojiCatalog.Filter(EmojiCategory.All, "thumbs up", null);
+        Check(coffee.Any(e => e.Symbol == "☕") && thumbs.Any(e => e.Symbol == "👍"),
+            "emoji catalog search matches both Swedish and English keywords");
+
+        var beforeRecent = new[] { "👍", "❤️" };
+        var afterRecent = EmojiCatalog.RecordRecent(beforeRecent, "🎉");
+        Check(beforeRecent.Length == 2 && afterRecent.SequenceEqual(new[] { "🎉", "👍", "❤️" }),
+            "recording a recent emoji returns a new array without mutating the snapshot");
+
+        var workArea = new Native.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1040 };
+        var leftKeyboard = new Native.RECT { Left = 80, Top = 600, Right = 940, Bottom = 930 };
+        var rightPlaced = EmojiPickerPlacement.PlaceBeside(leftKeyboard, workArea, 360, 340, 10);
+        Check(rightPlaced.Left == 950 && rightPlaced.Right == 1310
+            && rightPlaced.Top >= workArea.Top && rightPlaced.Bottom <= workArea.Bottom,
+            "emoji picker opens on the right side when more space is available there");
+
+        var rightKeyboard = new Native.RECT { Left = 980, Top = 600, Right = 1880, Bottom = 930 };
+        var leftPlaced = EmojiPickerPlacement.PlaceBeside(rightKeyboard, workArea, 360, 340, 10);
+        Check(leftPlaced.Right == 970 && leftPlaced.Left == 610
+            && leftPlaced.Top >= workArea.Top && leftPlaced.Bottom <= workArea.Bottom,
+            "emoji picker opens on the left side when more space is available there");
     }
 
     static void Instances()
@@ -337,8 +385,8 @@ static class Program
         var buttons = (IDictionary)Get(window, "btn");
         object key = buttons.Keys.Cast<object>().First(k => (string)k.GetType().GetProperty("Label").GetValue(k) == "Sft");
         var menu = (System.Windows.Controls.Panel)Call(window, "BuildMenuPanel", 1);
-        Check(menu.Children.OfType<Button>().Select(button => button.Content).SequenceEqual(new object[] { "Inställningar…", "Ordlista…" })
-            && !menu.Children.OfType<CheckBox>().Any(), "the keyboard menu offers settings and the combined word list");
+        Check(menu.Children.OfType<Button>().Select(button => button.Content).SequenceEqual(new object[] { "Inställningar…", "Ordlista…", "Emojis…" })
+            && !menu.Children.OfType<CheckBox>().Any(), "the keyboard menu offers settings, the combined word list, and emojis");
 
         var input = type.GetField("modifierInput", Members);
         var keyParameter = Expression.Parameter(key.GetType());

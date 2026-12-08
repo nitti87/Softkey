@@ -112,6 +112,7 @@ partial class KeyboardWindow : Window
         FontFamily = new FontFamily("Segoe UI");
         UseLayoutRounding = true;
         Content = Build();
+        ApplyEmojiKeyVisuals(resizeWindow: false);
         ApplyKeyboardSpacing();
         RefreshKeyboardLabels();
         InitializePositionTracking();
@@ -142,6 +143,7 @@ partial class KeyboardWindow : Window
             InvalidateIdleDwellPoint();
             RememberKeyboardSize();
             RefreshKeyboardMoveDestination();
+            PositionEmojiPicker();
         };
 
         // Fångar även tillståndsbyten som Windows gör utan ett systemkommando.
@@ -241,10 +243,11 @@ partial class KeyboardWindow : Window
     double MinimumWindowWidth()
     {
         const double minKeyFontSize = 9;
+        bool emojiActive = IsDesktopEmojiKeyActive;
         int gap = KeyboardLayout.ScaledGap(cfg.HorizontalKeyGap, cfg.KeyFontSizePercent);
         double keyUnitWidth = minKeyFontSize / 0.38 + Math.Max(0, gap - Settings.DefaultKeyGap);
-        double weight = KeyboardLayout.TotalColumnWeight - (secureMode ? KeyboardLayout.SuggestionColumnWeight : 0);
-        double clientWidth = keyUnitWidth * KeyboardLayout.KeyUnitsPerRow * weight / KeyboardLayout.KeyboardColumnWeight + 16;
+        double weight = KeyboardLayout.TotalColumnWeightFor(emojiActive) - (secureMode ? KeyboardLayout.SuggestionColumnWeight : 0);
+        double clientWidth = keyUnitWidth * KeyboardLayout.UnitsPerRow(emojiActive) * weight / KeyboardLayout.MainColumnWeight(emojiActive) + 16;
         return secureMode ? clientWidth : (clientWidth + 2 * SystemParameters.ResizeFrameVerticalBorderWidth) * 1.10;
     }
 
@@ -519,6 +522,7 @@ partial class KeyboardWindow : Window
         StopWindowDragTracking();
         dragKeyWin?.CloseWithApplication();
         dragKeyWin = null;
+        CloseEmojiPicker(restoreFocus: false);
         keyFeedbackTimer.Stop();
         if (Application.Current != null) Application.Current.SessionEnding -= OnSessionEnding;
         CloseMenu();
@@ -557,6 +561,7 @@ partial class KeyboardWindow : Window
 
     void RefreshButtonVisual(Button button, bool hovered, bool pressed = false)
     {
+        if (button == emojiKey) { RefreshEmojiKeyVisual(hovered, pressed); return; }
         if (button.Tag is KeyDef key) { UpdateKeyVisual(key, hovered, pressed); return; }
         if (button.Template == KeyTemplate)
         {
@@ -595,7 +600,7 @@ partial class KeyboardWindow : Window
     void ScaleText(Grid g)
     {
         double rowH = g.RowDefinitions.Take(KeyboardLayout.Rows.Length).Where(r => r.Height.Value > 0).Average(r => r.ActualHeight);
-        double unitW = g.ColumnDefinitions[0].ActualWidth / KeyboardLayout.KeyUnitsPerRow;
+        double unitW = g.ColumnDefinitions[0].ActualWidth / KeyboardLayout.UnitsPerRow(IsDesktopEmojiKeyActive);
         if (rowH <= 0 || unitW <= 0) return; // A parked sign-in view can briefly arrange the keys at zero size.
         double fs = Math.Min(rowH * 0.40, unitW * 0.38);
         double keyFontSize = KeyboardLayout.LegendFontSize(rowH, unitW);
@@ -792,6 +797,7 @@ partial class KeyboardWindow : Window
         if (!available)
         {
             CancelMouseAction();
+            CloseEmojiPicker(restoreFocus: false);
             if (!secureMode) { ClearFocusedSuggestions(); ClearWordBuffer(); }
         }
         if (!secureMode) RefreshDialogKeys();
@@ -804,7 +810,9 @@ partial class KeyboardWindow : Window
     void RefreshDialogKeys()
     {
         bool editingWords = wordListWin?.CanType == true || phoneNumberWindow?.CanType == true
-            || passwordPicker?.CanType == true || profileBackupWindow?.CanType == true;
+            || passwordPicker?.CanType == true || profileBackupWindow?.CanType == true
+            || emojiSettingsWin?.CanType == true
+            || emojiPickerWin?.IsSearchFocused == true;
         foreach (var (key, button) in btn)
         {
             bool enabled = !mainWindowActionsLocked || mouseWin?.CanUseKey(key) == true
@@ -815,6 +823,11 @@ partial class KeyboardWindow : Window
             button.IsEnabled = enabled;
             button.Opacity = enabled ? 1 : 0.45;
             UpdateKeyVisual(key);
+        }
+        if (emojiKey != null)
+        {
+            emojiKey.IsEnabled = !mainWindowActionsLocked;
+            emojiKey.Opacity = emojiKey.IsEnabled ? 1 : 0.45;
         }
         if (secureMode)
         {
@@ -840,7 +853,8 @@ partial class KeyboardWindow : Window
     }
 
     Window UtilityDialog => (Window)driftStatusWindow ?? (Window)updateWindow ?? (Window)startupWin ?? (Window)wordListWin ?? (Window)mouseWin
-        ?? (Window)keyboardSettingsWin ?? (Window)dragKeySettingsWin ?? (Window)passwordPicker ?? (Window)phoneNumberWindow ?? profileBackupWindow;
+        ?? (Window)keyboardSettingsWin ?? (Window)dragKeySettingsWin ?? (Window)emojiSettingsWin ?? (Window)emojiPickerWin
+        ?? (Window)passwordPicker ?? (Window)phoneNumberWindow ?? profileBackupWindow;
 
     bool ConfirmClose(Window owner)
     {
@@ -881,6 +895,11 @@ partial class KeyboardWindow : Window
         {
             mouseWin.Topmost = cfg.AlwaysOnTop;
             Native.SetTopmost(new WindowInteropHelper(mouseWin).Handle, cfg.AlwaysOnTop);
+        }
+        if (emojiPickerWin != null)
+        {
+            emojiPickerWin.Topmost = cfg.AlwaysOnTop;
+            Native.SetTopmost(new WindowInteropHelper(emojiPickerWin).Handle, cfg.AlwaysOnTop);
         }
         if (cfg.AlwaysOnTop) StartTopmostEnforcement();
         else StopTopmostEnforcement();

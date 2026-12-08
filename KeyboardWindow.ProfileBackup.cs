@@ -158,7 +158,9 @@ partial class KeyboardWindow
     {
         string filter = cfg.MotionFilter == DwellMotionFilter.Off ? "rörelsefilter av" : "rörelsefilter på";
         string autoclickDetail = $"Viloklickstid ({cfg.DwellMs} ms), tolerans ({cfg.JitterPx} px), upprepning och {filter}.";
-        string keyboardDetail = "Utseende, storlek, fönsterplacering, menyrad och DragKey-knappar.";
+        string keyboardDetail = cfg.EmojiKeyEnabled
+            ? "Utseende, storlek, emojis, fönsterplacering, menyrad och DragKey-knappar."
+            : "Utseende, storlek, fönsterplacering, menyrad och DragKey-knappar.";
 
         string startupDetail = "Automatisk start, inloggningsskärm samt kantstartens plats och storlek.";
         try
@@ -464,6 +466,7 @@ partial class KeyboardWindow
                 ApplyDesktopMenuLayout(!cfg.HideKeyboardTitleBar);
 
             UpdateKeyboardMinimumSize();
+            ApplyEmojiKeyVisuals(resizeWindow: false);
             ApplyKeyboardSpacing();
 
             hasFloatingDragKeyPosition = false;

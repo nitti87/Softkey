@@ -71,7 +71,10 @@ sealed record KeyboardBackupSection(
     DragKeyResizeReference? DragKeyResizeReference = null,
     int DragKeyButtonGap = Settings.DefaultDragKeyButtonGap,
     int DragKeyGroupGap = Settings.DefaultDragKeyGroupGap,
-    double DragKeyBottomPosition = 0.5)
+    double DragKeyBottomPosition = 0.5,
+    bool EmojiKeyEnabled = false,
+    string EmojiKeySymbol = Settings.DefaultEmojiKeySymbol,
+    string[] RecentEmojis = null)
 {
     public static KeyboardBackupSection From(Settings s) => new(
         s.HorizontalKeyGap,
@@ -98,7 +101,10 @@ sealed record KeyboardBackupSection(
         s.DragKeyResizeReference,
         s.DragKeyButtonGap,
         s.DragKeyGroupGap,
-        s.DragKeyBottomPosition);
+        s.DragKeyBottomPosition,
+        s.EmojiKeyEnabled,
+        s.EmojiKeySymbol,
+        s.RecentEmojis?.ToArray());
 
     public void ApplyTo(Settings target)
     {
@@ -127,6 +133,9 @@ sealed record KeyboardBackupSection(
         target.DragKeyResizeReference = DragKeyResizeReference;
         target.DragKeyButtonGap = DragKeyButtonGap;
         target.DragKeyGroupGap = DragKeyGroupGap;
+        target.EmojiKeyEnabled = EmojiKeyEnabled;
+        target.EmojiKeySymbol = EmojiKeySymbol;
+        target.RecentEmojis = RecentEmojis?.ToArray();
         target.Normalize();
     }
 }

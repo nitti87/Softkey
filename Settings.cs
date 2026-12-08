@@ -31,6 +31,7 @@ class Settings
     public const int MinKeyFontSizePercent = 75, DefaultKeyFontSizePercent = 100, MaxKeyFontSizePercent = 125;
     public const int MinDragKeyButtonGap = 0, DefaultDragKeyButtonGap = 4, MaxDragKeyButtonGap = 10;
     public const int MinDragKeyGroupGap = 0, DefaultDragKeyGroupGap = 6, MaxDragKeyGroupGap = 20;
+    public const string DefaultEmojiKeySymbol = EmojiCatalog.DefaultButtonEmoji;
 
     public bool AutoClick { get; set; } = true;
     public int DwellMs { get; set; } = DefaultDwellMs;  // tid pekaren ska vara stilla innan klick
@@ -53,6 +54,9 @@ class Settings
     public bool ShareKeyboardLayoutAtSignIn { get; set; }
     public bool HideKeyboardTitleBar { get; set; }
     public bool MenuAboveDragKey { get; set; }
+    public bool EmojiKeyEnabled { get; set; }
+    public string EmojiKeySymbol { get; set; } = DefaultEmojiKeySymbol;
+    public string[] RecentEmojis { get; set; }
     public KeyboardAreaSize? KeyboardArea { get; set; }
     public WindowPosition KeyboardPosition { get; set; }
     public WindowPosition DragKeyPosition { get; set; } // Position of the floating toolbar, independent of docking.
@@ -86,6 +90,8 @@ class Settings
         if (!double.IsFinite(WindowWidth) || WindowWidth <= 0) WindowWidth = 860;
         if (!double.IsFinite(WindowHeight) || WindowHeight <= 0) WindowHeight = 330;
         if (DragKeyResizeReference is { IsValid: false }) DragKeyResizeReference = null;
+        EmojiKeySymbol = EmojiCatalog.NormalizeSymbol(EmojiKeySymbol);
+        RecentEmojis = EmojiCatalog.NormalizeRecent(RecentEmojis);
     }
 
     static double NormalizeDockPosition(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;

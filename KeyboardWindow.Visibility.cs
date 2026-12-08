@@ -25,6 +25,7 @@ partial class KeyboardWindow
             if (!ReleaseHeldModifiers()) return;
             CaptureWindowPositions();
             CloseMenu();
+            CloseEmojiPicker(restoreFocus: false);
             ClearFocusedSuggestions();
             keyboardHidden = true;
             // Detach a docked toolbar before hiding its host, keeping the way back accessible.

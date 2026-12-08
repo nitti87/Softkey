@@ -73,6 +73,7 @@ partial class KeyboardWindow
         if (startupWin != null || keyboardSettingsWin != null || dragKeySettingsWin != null) return;
         if (inputRecoveryPending || desktopSessionSuspended || (secureMode && !inputDesktopActive())) return;
         if (!secureMode && mainWindowActionsLocked && !btn[k].IsEnabled) return;
+        if (emojiPickerWin?.IsVisible == true && k.Label == "Esc") { CloseEmojiPicker(); return; }
         bool verifyingPassword = passwordVerification != null;
         var pinWindow = verifyingPassword ? Native.WindowsHelloInputWindow() : IntPtr.Zero;
         if (verifyingPassword && (!EnteringWindowsHello || !IsPasswordPromptKey(k) || pinWindow == IntPtr.Zero)) return;
@@ -87,6 +88,8 @@ partial class KeyboardWindow
         // Håll både tangentbordet och en öppen meny ovanpå när en tangent trycks.
         KeepSoftKeyOnTop();
         if (mouseWin != null && mouseWin.TryType(k, RequestSecureAttention)) return;
+        if (emojiSettingsWin != null && !emojiSettingsWin.FocusSearchInput()) return;
+        if (emojiPickerWin?.IsSearchFocused == true && !emojiPickerWin.FocusSearchInput()) return;
         if (!verifyingPassword && wordListWin != null && !wordListWin.FocusInputFromKeyboard()) return;
         if (phoneNumberWindow != null && !phoneNumberWindow.FocusSearchInput()) return;
         if (!verifyingPassword && passwordPicker != null && !passwordPicker.FocusSearchInput()) return;

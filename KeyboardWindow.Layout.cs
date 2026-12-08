@@ -36,19 +36,21 @@ partial class KeyboardWindow
     {
         foreach (var button in btn.Values) SetKeySpacing(button, cfg.HorizontalKeyGap, cfg.VerticalKeyGap, cfg.KeyFontSizePercent);
         if (phoneNumberKey != null) SetKeySpacing(phoneNumberKey, cfg.HorizontalKeyGap, cfg.VerticalKeyGap, cfg.KeyFontSizePercent);
+        if (emojiKey != null) SetKeySpacing(emojiKey, cfg.HorizontalKeyGap, cfg.VerticalKeyGap, cfg.KeyFontSizePercent);
     }
 
     UIElement Build()
     {
         var root = new Grid { Margin = new Thickness(KeyboardInset, 0, KeyboardInset, 0) };
         root.ColumnDefinitions.Add(secureMode ? new ColumnDefinition { Width = new GridLength(0) } : Col(KeyboardLayout.SuggestionColumnWeight));
-        root.ColumnDefinitions.Add(Col(KeyboardLayout.KeyAreaWeight));
+        root.ColumnDefinitions.Add(Col(KeyboardLayout.KeyAreaWeightFor(IsDesktopEmojiKeyActive)));
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         headerSpacing = new RowDefinition { Height = new GridLength(secureMode ? SignInHeaderGap : DesktopHeaderGap) };
         root.RowDefinitions.Add(headerSpacing);
         root.RowDefinitions.Add(Row1());
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(secureMode ? SignInFullBottomSpacing : StatusRowHeight) });
-        var keys = keyboardKeyGrid = BuildKeyDeck(KeyBtn, out var navigation, secureMode);
+        var keys = keyboardKeyGrid = BuildKeyDeck(KeyBtn, out var navigation, secureMode,
+            BuildEmojiKeyButton(), col => emojiKeyColumn = col, IsDesktopEmojiKeyActive);
 
         suggestionViewport = new Canvas { Margin = new Thickness(3, 3, 9, 3), ClipToBounds = true };
         suggestionViewport.SizeChanged += (_, _) => RefreshSuggestionButtons();
@@ -227,11 +229,12 @@ partial class KeyboardWindow
         positionSaveTimer.Start();
     }
 
-    internal static Grid BuildKeyDeck(Func<KeyDef, Button> createKey, out Grid navigation, bool secureMode = false)
+    internal static Grid BuildKeyDeck(Func<KeyDef, Button> createKey, out Grid navigation, bool secureMode = false,
+        Button emojiKey = null, Action<ColumnDefinition> registerEmojiColumn = null, bool emojiEnabled = false)
     {
         var rows = secureMode ? KeyboardLayout.Rows : KeyboardLayout.DesktopRows;
         var deck = new Grid();
-        deck.ColumnDefinitions.Add(Col(KeyboardLayout.KeyboardColumnWeight));
+        deck.ColumnDefinitions.Add(Col(KeyboardLayout.MainColumnWeight(!secureMode && emojiEnabled)));
         deck.ColumnDefinitions.Add(Col(KeyboardLayout.NavigationGapWeight));
         deck.ColumnDefinitions.Add(Col(KeyboardLayout.NavigationColumnWeight));
         var tray = new Border
@@ -246,7 +249,10 @@ partial class KeyboardWindow
         for (int i = 0; i < rows.Length; i++)
         {
             deck.RowDefinitions.Add(Row1());
-            var row = BuildKeyRow(rows[i], createKey, groupFunctions: i == 0);
+            var row = BuildKeyRow(rows[i], createKey, groupFunctions: i == 0,
+                emojiKey: !secureMode && i == rows.Length - 1 ? emojiKey : null,
+                registerEmojiColumn: registerEmojiColumn,
+                emojiEnabled: emojiEnabled);
             Grid.SetRow(row, i);
             deck.Children.Add(row);
         }
@@ -270,7 +276,8 @@ partial class KeyboardWindow
         return deck;
     }
 
-    static Grid BuildKeyRow(KeyDef[] keys, Func<KeyDef, Button> createKey, bool groupFunctions)
+    static Grid BuildKeyRow(KeyDef[] keys, Func<KeyDef, Button> createKey, bool groupFunctions,
+        Button emojiKey = null, Action<ColumnDefinition> registerEmojiColumn = null, bool emojiEnabled = false)
     {
         var grid = new Grid();
         for (int i = 0; i < keys.Length; i++)
@@ -280,6 +287,17 @@ partial class KeyboardWindow
             Grid.SetColumn(button, grid.ColumnDefinitions.Count);
             grid.ColumnDefinitions.Add(Col(keys[i].W));
             grid.Children.Add(button);
+            if (!groupFunctions && emojiKey != null && keys[i].Label == "Alt")
+            {
+                var emojiColumn = new ColumnDefinition
+                {
+                    Width = new GridLength(emojiEnabled ? KeyboardLayout.EmojiKeyUnits : 0, GridUnitType.Star)
+                };
+                registerEmojiColumn?.Invoke(emojiColumn);
+                Grid.SetColumn(emojiKey, grid.ColumnDefinitions.Count);
+                grid.ColumnDefinitions.Add(emojiColumn);
+                grid.Children.Add(emojiKey);
+            }
         }
         return grid;
     }

@@ -535,6 +535,21 @@ static class Native
         finally { Array.Clear(inputs); }
     }
 
+    public static bool SendText(string text)
+    {
+        if (string.IsNullOrEmpty(text) || text.Length > 64) return false;
+        var inputs = new INPUT[text.Length * 2];
+        for (int i = 0; i < text.Length; i++)
+        {
+            char character = text[i];
+            if (char.IsControl(character)) return false;
+            INPUT down = UnicodeInput(character);
+            inputs[i * 2] = down;
+            inputs[i * 2 + 1] = ReleasedKey(down);
+        }
+        return SendPairs(inputs);
+    }
+
     static INPUT UnicodeInput(char c) => new() { type = 1, u = new() { ki = new() { wScan = c, dwFlags = 4 } } };
 
     // mode: 0 = vänsterklick, 1 = dubbelklick, 2 = högerklick

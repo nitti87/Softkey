@@ -101,6 +101,7 @@ partial class KeyboardWindow
             passwordVerification?.Cancel();
             passwordPicker?.Close();
             phoneNumberWindow?.Close();
+            CloseEmojiPicker(restoreFocus: false);
             completedPasswordField = null;
             CloseMenu(); ClearFocusedSuggestions(); ClearWordBuffer();
             mouseWin?.ResetDwellPreview();

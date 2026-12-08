@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="../../JsonFileStorage.cs" Link="JsonFileStorage.cs" />
+    <Compile Include="../../EmojiCatalog.cs" Link="EmojiCatalog.cs" />
     <Compile Include="../../Settings.cs" Link="Settings.cs" />
     <Compile Include="../../SingleInstance.cs" Link="SingleInstance.cs" />
     <Compile Include="../../DragKeyPlacement.cs" Link="DragKeyPlacement.cs" />

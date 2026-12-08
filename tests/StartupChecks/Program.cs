@@ -108,6 +108,7 @@ static class StartupChecks
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 WordListRowActions();
                 SuggestionHeight();
+                EmojiFeatureChecks();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} word-list checks passed.");
                 return 0;
@@ -5482,9 +5483,26 @@ static class StartupChecks
             var applied = storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json");
             Check(applied is { DwellMs: 920, JitterPx: 28, ShareKeyboardLayoutAtSignIn: true }
                 && applied.DragKeyResizeReference == resizeReference
+                && !applied.EmojiKeyEnabled && applied.EmojiKeySymbol == EmojiCatalog.DefaultButtonEmoji
                 && storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json") == null
                 && storage.Load("settings.json.bak", new Settings()).DwellMs == 810,
                 "first startup applies the staged configuration once and retains the preceding profile");
+
+            var emojiBackupPath = Path.Combine(directory.FullName, "emoji-backup" + ProfileBackup.Extension);
+            var emojiSettings = new Settings
+            {
+                EmojiKeyEnabled = true,
+                EmojiKeySymbol = "🎉",
+                RecentEmojis = new[] { "🎉", "☕" }
+            };
+            ProfileBackup.Create(ProfileBackupParts.KeyboardAndDragKey, emojiSettings, new StartupChoices(false, false, false),
+                new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default), new Dictionary<string, int>(), null).Write(emojiBackupPath);
+            var readEmojiBackup = ProfileBackup.Read(emojiBackupPath);
+            var appliedEmojiTarget = new Settings();
+            readEmojiBackup.Keyboard.ApplyTo(appliedEmojiTarget);
+            Check(appliedEmojiTarget.EmojiKeyEnabled && appliedEmojiTarget.EmojiKeySymbol == "🎉"
+                && appliedEmojiTarget.RecentEmojis.SequenceEqual(new[] { "🎉", "☕" }),
+                "profile backup round-trips emoji enablement, button emoji and recent emojis");
             File.WriteAllText(path, """{"Schema":99,"Settings":{},"Words":{"fönster":1}}""");
             bool rejected = false;
             try { ProfileBackup.Read(path); } catch (InvalidDataException) { rejected = true; }
@@ -7480,6 +7498,102 @@ static class StartupChecks
         finally
         {
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    static void EmojiFeatureChecks()
+    {
+        var profile = Directory.CreateTempSubdirectory("SoftKey-emoji-checks-");
+        var storage = new JsonFileStorage(profile.FullName);
+        storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false });
+        var desktop = new KeyboardWindow(storage);
+        desktop.EnablePreviewClose();
+        var signIn = new KeyboardWindow(null, true, new Settings { AutoClick = false, EmojiKeyEnabled = true });
+        signIn.EnablePreviewClose();
+        try
+        {
+            ShowOffscreen(desktop);
+            Field<DispatcherTimer>(desktop, "dwellTimer").Stop();
+            desktop.UpdateLayout();
+
+            Check(Field<Button>(signIn, "emojiKey") == null,
+                "sign-in keyboard never adds the desktop emoji key even if enabled in settings");
+
+            var emojiKey = Field<Button>(desktop, "emojiKey");
+            var deck = Field<Grid>(desktop, "keyboardKeyGrid");
+            double gapWidthBefore = deck.ColumnDefinitions[1].ActualWidth;
+            double windowWidthBefore = desktop.ActualWidth;
+            Check(emojiKey != null && emojiKey.Visibility == Visibility.Collapsed,
+                "desktop keyboard starts with emoji key collapsed when disabled");
+
+            typeof(KeyboardWindow).GetMethod("OpenMenu", Fields, null, new[] { typeof(int) }, null)
+                .Invoke(desktop, new object[] { 1 });
+            var menuPanel = Field<Border>(desktop, "menuPanel");
+            var menuLabels = Descendants<Button>(menuPanel).Select(b => b.Content as string).ToArray();
+            Check(menuLabels.Contains("Emojis…"), "Tangentbord menu includes Emojis… entry");
+            Call(desktop, "CloseMenu");
+
+            var saveTask = (Task<bool>)typeof(KeyboardWindow).GetMethod("SaveEmojiSettingsAsync", Fields)
+                .Invoke(desktop, new object[] { true, "🎉" });
+            Check(saveTask.GetAwaiter().GetResult(), "SaveEmojiSettingsAsync persists emoji enablement and button symbol");
+            Pump();
+            desktop.UpdateLayout();
+
+            double gapWidthAfter = deck.ColumnDefinitions[1].ActualWidth;
+            Check(emojiKey.Visibility == Visibility.Visible && Equals(emojiKey.Content, "🎉")
+                && desktop.ActualWidth > windowWidthBefore + 10
+                && Math.Abs(gapWidthAfter - gapWidthBefore) <= 1.5,
+                $"enabling emojis widens the keyboard ({windowWidthBefore:0.#} -> {desktop.ActualWidth:0.#}) while preserving the Enter-End gap ({gapWidthBefore:0.#} vs {gapWidthAfter:0.#})");
+
+            var settingsWin = new EmojiSettingsWindow(desktop.CurrentSettingsSnapshot(), (_, _) => Task.FromResult(true));
+            try
+            {
+                ShowOffscreen(settingsWin);
+                Pump();
+                var toggle = Field<SoftKeyCheckBox>(settingsWin, "enableToggle");
+                var apply = Field<Button>(settingsWin, "applyButton");
+                Check(toggle.IsChecked == true && !apply.IsEnabled && !Descendants<ScrollViewer>(Field<EmojiArrowGrid>(settingsWin, "emojiGrid")).Any(),
+                    "EmojiSettingsWindow uses the SoftKey toggle switch, keeps Apply disabled until edited, and uses arrow-scroll without scrollbars");
+                toggle.IsChecked = false;
+                Check(apply.IsEnabled, "changing the toggle enables Apply");
+                settingsWin.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(settingsWin), 0, Key.Escape)
+                {
+                    RoutedEvent = UIElement.PreviewKeyDownEvent
+                });
+                Pump();
+                Check(!settingsWin.IsVisible, "Escape closes EmojiSettingsWindow");
+            }
+            finally { if (settingsWin.IsVisible) settingsWin.Close(); }
+
+            var inserted = new List<string>();
+            var pickerWin = new EmojiPickerWindow(new[] { "☕" }, false, symbol => inserted.Add(symbol));
+            try
+            {
+                ShowOffscreen(pickerWin);
+                Pump();
+                Check(pickerWin.WindowStyle == WindowStyle.None
+                    && !Descendants<ScrollViewer>(pickerWin).Any(),
+                    "EmojiPickerWindow has no title bar and contains zero scrollbars");
+                var pickerGrid = Field<EmojiArrowGrid>(pickerWin, "emojiGrid");
+                var firstTile = Field<Button[]>(pickerGrid, "cells").First(b => b.Visibility == Visibility.Visible);
+                firstTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                Check(inserted.Count == 1 && pickerWin.IsVisible,
+                    "clicking an emoji inserts it and keeps the emoji picker open for multiple selections");
+                pickerWin.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(pickerWin), 0, Key.Escape)
+                {
+                    RoutedEvent = UIElement.PreviewKeyDownEvent
+                });
+                Pump();
+                Check(!pickerWin.IsVisible, "Escape closes EmojiPickerWindow");
+            }
+            finally { if (pickerWin.IsVisible) pickerWin.Close(); }
+        }
+        finally
+        {
+            desktop.Close();
+            signIn.CloseForDesktopTransition();
+            profile.Delete(true);
         }
     }
 }

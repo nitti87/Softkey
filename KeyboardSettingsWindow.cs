@@ -15,6 +15,8 @@ sealed class KeyboardSettingsWindow : Window
     readonly record struct Choices(KeyboardLayoutSettings Layout, bool ApplyToSignIn, bool MenuAbove);
     readonly Slider horizontal = new(), vertical = new(), fontSize = new();
     readonly List<Button> sampleKeys = new();
+    readonly bool previewEmojiEnabled;
+    readonly string previewEmojiSymbol;
     internal bool IsSaving { get; private set; }
     readonly TextBlock error = new()
     {
@@ -28,6 +30,8 @@ sealed class KeyboardSettingsWindow : Window
         Title = "Tangentbordsinställningar";
         ShowActivated = ShowInTaskbar = false;
         Topmost = settings.AlwaysOnTop;
+        previewEmojiEnabled = settings.EmojiKeyEnabled;
+        previewEmojiSymbol = EmojiCatalog.NormalizeSymbol(settings.EmojiKeySymbol);
 
         var controls = new StackPanel();
         controls.Children.Add(BuildPreview());
@@ -236,8 +240,15 @@ sealed class KeyboardSettingsWindow : Window
 
     FrameworkElement BuildPreview()
     {
-        var sample = KeyboardWindow.BuildKeyDeck(PreviewKey, out _);
-        sample.Width = KeyboardLayout.KeyAreaWeight;
+        Button previewEmojiKey = null;
+        if (previewEmojiEnabled)
+        {
+            previewEmojiKey = KeyboardWindow.CreatePreviewKey(new KeyDef(previewEmojiSymbol, 0, KeyboardLayout.EmojiKeyUnits));
+            previewEmojiKey.FontFamily = EmojiCatalog.EmojiFontFamily;
+            sampleKeys.Add(previewEmojiKey);
+        }
+        var sample = KeyboardWindow.BuildKeyDeck(PreviewKey, out _, emojiKey: previewEmojiKey, emojiEnabled: previewEmojiEnabled);
+        sample.Width = KeyboardLayout.KeyAreaWeightFor(previewEmojiEnabled);
         sample.Height = PreviewKeyboardHeight;
         sample.UseLayoutRounding = sample.SnapsToDevicePixels = true;
         var content = new StackPanel();
@@ -266,7 +277,7 @@ sealed class KeyboardSettingsWindow : Window
     void UpdatePreview()
     {
         double baseline = KeyboardLayout.LegendFontSize(PreviewKeyboardHeight / KeyboardLayout.Rows.Length,
-            KeyboardLayout.KeyboardColumnWeight / KeyboardLayout.KeyUnitsPerRow);
+            KeyboardLayout.MainColumnWeight(previewEmojiEnabled) / KeyboardLayout.UnitsPerRow(previewEmojiEnabled));
         int percent = (int)fontSize.Value;
         foreach (var key in sampleKeys)
         {

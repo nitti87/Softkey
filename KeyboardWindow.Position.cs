@@ -19,6 +19,7 @@ partial class KeyboardWindow
             InvalidateIdleDwellPoint();
             RememberWindowPosition(this);
             RefreshKeyboardMoveDestination();
+            PositionEmojiPicker();
         };
         positionSaveTimer.Tick += (_, _) =>
         {

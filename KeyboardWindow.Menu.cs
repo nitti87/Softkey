@@ -41,6 +41,9 @@ partial class KeyboardWindow
     internal static readonly Geometry WordListMenuIcon = FrozenGeometry(
         "M 2.8,4.2 H 3.2 M 2.8,8.0 H 3.2 M 2.8,11.8 H 3.2 " +
         "M 5.8,4.2 H 13.5 M 5.8,8.0 H 12.0 M 5.8,11.8 H 13.5");
+    internal static readonly Geometry EmojiMenuIcon = FrozenGeometry(
+        "M 8,2 A 6,6 0 1 0 8,14 A 6,6 0 1 0 8,2 " +
+        "M 5.6,9.5 Q 8,11.8 10.4,9.5 M 5.9,6.2 H 6.1 M 9.9,6.2 H 10.1");
     static readonly Geometry PinMenuIcon = FrozenGeometry(
         "M 9.4,2.4 L 13.6,6.6 M 12.6,5.6 L 9.8,8.8 L 10.8,11.2 L 4.8,5.2 L 7.2,6.2 L 10.4,3.4 M 7.8,8.2 L 2.4,13.6");
     static readonly Geometry AutoclickMenuIcon = FrozenGeometry(
@@ -451,6 +454,7 @@ partial class KeyboardWindow
         {
             items.Children.Add(MenuAction("Inställningar…", OpenKeyboardSettings, KeyboardSettingsMenuIcon));
             items.Children.Add(MenuAction("Ordlista…", OpenWordList, WordListMenuIcon));
+            items.Children.Add(MenuAction("Emojis…", OpenEmojiSettings, EmojiMenuIcon));
         }
         else if (index == 2)
         {
@@ -636,6 +640,8 @@ partial class KeyboardWindow
             || IsPointInside(startupWin, screen)
             || IsPointInside(keyboardSettingsWin, screen)
             || IsPointInside(dragKeySettingsWin, screen)
+            || IsPointInside(emojiSettingsWin, screen)
+            || IsPointInside(emojiPickerWin, screen)
             || IsPointInside(updateWindow, screen)
             || IsPointInside(driftStatusWindow, screen)
             || (openMenu >= 0 && IsPointInside(menuPanel, screen));

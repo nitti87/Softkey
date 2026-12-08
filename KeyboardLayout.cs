@@ -12,7 +12,13 @@ static class KeyboardLayout
     public const double NavigationGapWeight = 22;
     public const double KeyAreaWeight = KeyboardColumnWeight + NavigationGapWeight + NavigationColumnWeight;
     public const double KeyUnitsPerRow = 16.5;
+    public const double EmojiKeyUnits = 1.0;
     public const double TotalColumnWeight = SuggestionColumnWeight + KeyAreaWeight;
+
+    public static double UnitsPerRow(bool emojiEnabled) => KeyUnitsPerRow + (emojiEnabled ? EmojiKeyUnits : 0);
+    public static double MainColumnWeight(bool emojiEnabled) => KeyboardColumnWeight * UnitsPerRow(emojiEnabled) / KeyUnitsPerRow;
+    public static double KeyAreaWeightFor(bool emojiEnabled) => MainColumnWeight(emojiEnabled) + NavigationGapWeight + NavigationColumnWeight;
+    public static double TotalColumnWeightFor(bool emojiEnabled) => SuggestionColumnWeight + KeyAreaWeightFor(emojiEnabled);
     public static double LegendFontSize(double rowHeight, double keyUnitWidth)
         => Math.Min(rowHeight * 0.44, keyUnitWidth * 0.41);
 
