@@ -8030,20 +8030,38 @@ static class StartupChecks
 
                 SoftKeyCheckBox Toggle(string name) => Descendants<SoftKeyCheckBox>(settingsWin)
                     .Single(box => AutomationProperties.GetName(box) == name);
+                RadioButton StyleCard(string name) => Descendants<RadioButton>(settingsWin)
+                    .Single(card => AutomationProperties.GetName(card) == name);
                 var mainToggle = Toggle("Visa sekundära tecken på tangenterna");
                 var altGrToggle = Toggle("Visa även AltGr-tecken (@ £ $ { [)");
-                var contrastToggle = Toggle("Tydligare hörntecken (hög kontrast)");
+                var standardCard = StyleCard("Standard");
+                var subtleCard = StyleCard("Diskret");
+                var contrastCard = StyleCard("Tydlig");
                 var badgeText = Field<TextBlock>(settingsWin, "secondaryBadgeText");
                 var applyButton = Descendants<Button>(settingsWin).Single(b => Equals(b.Content, "Verkställ"));
 
-                Check(mainToggle.IsChecked == true && altGrToggle.IsChecked == true && contrastToggle.IsChecked == false
+                Check(mainToggle.IsChecked == true && altGrToggle.IsChecked == true
+                    && standardCard.IsChecked == true && subtleCard.IsChecked == false && contrastCard.IsChecked == false
+                    && standardCard.ActualHeight <= 64 && subtleCard.ActualHeight <= 64 && contrastCard.ActualHeight <= 64
                     && badgeText.Text == "Aktiv" && !applyButton.IsEnabled,
-                    "Sekundära tecken tab opens with defaults active and Apply disabled");
+                    "Sekundära tecken tab opens with defaults active, compact style cards and Apply disabled");
 
-                contrastToggle.IsChecked = true;
+                subtleCard.IsChecked = true;
+                Pump();
+                applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                for (int i = 0; i < 80 && (settingsWin.IsSaving || !tabs.IsEnabled); i++) Pump(25);
+                var savedSubtle = storage.Load("settings.json", new Settings());
+                Check(!savedSubtle.SecondaryAltGrSlateColor && !savedSubtle.SecondaryKeyLegendsHighContrast
+                    && digitTwo.GetValue(SoftKeyKeyDesign.BottomRightLegendBrushProperty) == SoftKeyKeyDesign.CornerLegendMonoStandard,
+                    "selecting Diskret applies monochrome stone color for AltGr corners");
+
+                contrastCard.IsChecked = true;
                 altGrToggle.IsChecked = false;
                 Pump();
-                Check(applyButton.IsEnabled, "toggling secondary key legend switches enables Apply");
+                Check(applyButton.IsEnabled
+                    && Descendants<TextBlock>(standardCard).All(tb => tb.Text != "@" || tb.Visibility == Visibility.Collapsed),
+                    "choosing Tydlig and turning off AltGr updates style cards and enables Apply");
 
                 applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
@@ -8052,12 +8070,12 @@ static class StartupChecks
                 Check(!saved.SecondaryAltGrLegendsEnabled && saved.SecondaryKeyLegendsHighContrast
                     && (string)digitTwo.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty) == null
                     && (int)digitTwo.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 2,
-                    "applying secondary legend options persists settings and updates live keycaps");
+                    "applying Tydlig and disabled AltGr persists settings and updates live keycaps");
 
                 mainToggle.IsChecked = false;
                 Pump();
-                Check(badgeText.Text == "Avstängd" && !altGrToggle.IsEnabled && applyButton.IsEnabled,
-                    "turning off secondary key legends updates the preview badge and disables sub-toggles");
+                Check(badgeText.Text == "Avstängd" && !altGrToggle.IsEnabled && !contrastCard.IsEnabled && applyButton.IsEnabled,
+                    "turning off secondary key legends updates the preview badge and disables style cards and AltGr toggle");
 
                 applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();

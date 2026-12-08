@@ -197,11 +197,9 @@ sealed class KeyboardSettingsWindow : Window
             }
         };
 
-        // Flik 3: Sekundära tecken (Toggle-design)
+        // Flik 3: Sekundära tecken (Kompakta stilkort + SoftKey toggle-växlare)
         const string secondaryMainLabel = "Visa sekundära tecken på tangenterna";
         const string secondaryAltGrLabel = "Visa även AltGr-tecken (@ £ $ { [)";
-        const string secondarySlateLabel = "Färgkoda AltGr i skifferblått";
-        const string secondaryContrastLabel = "Tydligare hörntecken (hög kontrast)";
         const string secondarySignInLabel = "Visa sekundära tecken vid Windows-inloggning";
         const string keyCornerGlyph =
             "M 3,4 H 17 Q 18.5,4 18.5,5.5 V 15 Q 18.5,16.5 17,16.5 H 3 Q 1.5,16.5 1.5,15 V 5.5 Q 1.5,4 3,4 Z " +
@@ -215,47 +213,115 @@ sealed class KeyboardSettingsWindow : Window
         secondaryEnabled.IsChecked = settings.SecondaryKeyLegendsEnabled;
         secondaryEnabled.Margin = new Thickness(0, 10, 0, 10);
 
+        var styleOptions = new (string Name, string Detail, bool SlateAltGr, bool HighContrast)[]
+        {
+            ("Standard", "Skifferblå AltGr", true, false),
+            ("Diskret", "Enhetlig varmgrå", false, false),
+            ("Tydlig", "Hög kontrast", true, true)
+        };
+        var styleButtons = new List<(RadioButton Button, TextBlock AltGrCorner, bool SlateAltGr, bool HighContrast)>(3);
+        var styleGrid = new UniformGrid { Columns = 3 };
+        for (int i = 0; i < styleOptions.Length; i++)
+        {
+            var opt = styleOptions[i];
+            Brush tlBrush = opt.HighContrast ? SoftKeyKeyDesign.CornerLegendHighContrast : SoftKeyKeyDesign.CornerLegendStandard;
+            Brush brBrush = opt.SlateAltGr
+                ? (opt.HighContrast ? SoftKeyKeyDesign.CornerLegendAltGrHighContrast : SoftKeyKeyDesign.CornerLegendAltGrStandard)
+                : (opt.HighContrast ? SoftKeyKeyDesign.CornerLegendHighContrast : SoftKeyKeyDesign.CornerLegendMonoStandard);
+            double cornerFont = opt.HighContrast ? 9.5 : 8.5;
+            double mainFont = opt.HighContrast ? 12.5 : 13.0;
+            var mainGlyph = new TextBlock
+            {
+                Text = "2", FontSize = mainFont, FontWeight = FontWeights.Bold,
+                Foreground = SoftKeyPopupDesign.PrimaryText,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                RenderTransform = new TranslateTransform(0, opt.HighContrast ? 2.2 : 1.4)
+            };
+            var altGrCorner = new TextBlock
+            {
+                Text = "@", FontSize = cornerFont, FontWeight = FontWeights.SemiBold, Foreground = brBrush,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 3.5, 1.5)
+            };
+            var miniKey = new Border
+            {
+                Width = 36, Height = 32, CornerRadius = new CornerRadius(5.5),
+                Background = SoftKeyPopupDesign.CardSurface, BorderBrush = MiniKeyIdleBorder,
+                BorderThickness = new Thickness(1, 1, 1, 1.6), Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new Grid
+                {
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = "\"", FontSize = cornerFont, FontWeight = FontWeights.SemiBold, Foreground = tlBrush,
+                            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                            Margin = new Thickness(3.5, 1.5, 0, 0)
+                        },
+                        mainGlyph,
+                        altGrCorner
+                    }
+                }
+            };
+            DockPanel.SetDock(miniKey, Dock.Left);
+            var textStack = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = opt.Name, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText },
+                    new TextBlock { Text = opt.Detail, FontSize = 11, Foreground = SoftKeyPopupDesign.SecondaryText, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis }
+                }
+            };
+            var card = new RadioButton
+            {
+                GroupName = "SecondaryKeyLegendStyle",
+                Content = new DockPanel { Children = { miniKey, textStack } },
+                Padding = new Thickness(9, 7, 9, 7),
+                MinHeight = 50,
+                Margin = new Thickness(i == 0 ? 0 : 3, 0, i == 2 ? 0 : 3, 0),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Focusable = false,
+                Template = SuggestionCardTemplate
+            };
+            AutomationProperties.SetName(card, opt.Name);
+            AutomationProperties.SetHelpText(card, opt.Detail);
+            styleButtons.Add((card, altGrCorner, opt.SlateAltGr, opt.HighContrast));
+            styleGrid.Children.Add(card);
+        }
+        int initialStyleIndex = settings.SecondaryKeyLegendsHighContrast ? 2 : !settings.SecondaryAltGrSlateColor ? 1 : 0;
+        styleButtons[initialStyleIndex].Button.IsChecked = true;
+
+        var secondaryStyleHeading = SoftKeySettingsDesign.Heading("Stil på hörntecken");
+        secondaryStyleHeading.Margin = new Thickness(2, 0, 0, 6);
+
         var secondaryAltGr = CreateInlineSwitch(secondaryAltGrLabel,
             "Visar tredjetecken i nedre högra hörnet, även € på e och µ på m.",
             settings.SecondaryAltGrLegendsEnabled);
-        var secondarySlate = CreateInlineSwitch(secondarySlateLabel,
-            "Skiljer AltGr-tecken från Shift-tecken med SoftKeys accentfärg.",
-            settings.SecondaryAltGrSlateColor);
-        var secondaryHighContrast = CreateInlineSwitch(secondaryContrastLabel,
-            "Något större och mörkare hörntecken för snabb skanning med HeadMouse.",
-            settings.SecondaryKeyLegendsHighContrast);
-
-        var secondaryOptionsHeading = SoftKeySettingsDesign.Heading("Visning och stil");
-        secondaryOptionsHeading.Margin = new Thickness(6, 2, 0, 4);
-        var secondaryOptionsCard = SoftKeySettingsDesign.Card(new StackPanel
-        {
-            Children =
-            {
-                secondaryOptionsHeading,
-                secondaryAltGr,
-                SecondarySeparator(),
-                secondarySlate,
-                SecondarySeparator(),
-                secondaryHighContrast
-            }
-        });
-        secondaryOptionsCard.Padding = new Thickness(8, 8, 8, 8);
 
         SoftKeyCheckBox secondarySignIn = null;
         if (canApplyToSignIn)
         {
-            secondarySignIn = SoftKeySettingsDesign.CheckOption(secondarySignInLabel,
-                "Visar sekundära tecken även på låsskärmen och PIN-skärmen.",
-                SoftKeySettingsDesign.Icon(SoftKeySettingsDesign.LockGlyph));
-            secondarySignIn.Focusable = false;
-            secondarySignIn.IsChecked = settings.ShareSecondaryKeyLegendsAtSignIn;
-            secondarySignIn.Margin = new Thickness(0, 10, 0, 0);
+            secondarySignIn = CreateInlineSwitch(secondarySignInLabel,
+                "Använd samma inställningar även på låsskärmen och PIN-skärmen.",
+                settings.ShareSecondaryKeyLegendsAtSignIn);
         }
+
+        var secondaryOptionsList = new StackPanel { Children = { secondaryAltGr } };
+        if (secondarySignIn != null)
+        {
+            secondaryOptionsList.Children.Add(SecondarySeparator());
+            secondaryOptionsList.Children.Add(secondarySignIn);
+        }
+        var secondaryOptionsCard = SoftKeySettingsDesign.Card(secondaryOptionsList);
+        secondaryOptionsCard.Padding = new Thickness(8, 6, 8, 6);
+        secondaryOptionsCard.Margin = new Thickness(0, 10, 0, 0);
 
         var secondaryBackupNote = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Margin = new Thickness(2, 10, 0, 0),
+            Margin = new Thickness(2, 9, 0, 0),
             Children =
             {
                 new Path
@@ -275,8 +341,10 @@ sealed class KeyboardSettingsWindow : Window
             }
         };
 
-        var secondarySubOptions = new StackPanel { Children = { secondaryOptionsCard } };
-        if (secondarySignIn != null) secondarySubOptions.Children.Add(secondarySignIn);
+        var secondarySubOptions = new StackPanel
+        {
+            Children = { secondaryStyleHeading, styleGrid, secondaryOptionsCard }
+        };
 
         var secondarySettings = new StackPanel
         {
@@ -336,18 +404,27 @@ sealed class KeyboardSettingsWindow : Window
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
         UpdatePreview();
         RenderSuggestionsPreview(initialSuggestionPlacement);
-        SecondaryKeyLegendsSettings CurrentSecondaryLegends() => new(
-            secondaryEnabled.IsChecked == true,
-            secondaryAltGr.IsChecked == true,
-            secondarySlate.IsChecked == true,
-            secondaryHighContrast.IsChecked == true);
+        SecondaryKeyLegendsSettings CurrentSecondaryLegends()
+        {
+            bool slate = true, highContrast = false;
+            foreach (var entry in styleButtons)
+            {
+                if (entry.Button.IsChecked == true)
+                {
+                    slate = entry.SlateAltGr;
+                    highContrast = entry.HighContrast;
+                    break;
+                }
+            }
+            return new(secondaryEnabled.IsChecked == true, secondaryAltGr.IsChecked == true, slate, highContrast);
+        }
         void RefreshSecondaryVisualState()
         {
             var current = CurrentSecondaryLegends();
             secondarySubOptions.IsEnabled = current.Enabled;
             secondarySubOptions.Opacity = current.Enabled ? 1.0 : 0.48;
-            secondarySlate.IsEnabled = current.ShowAltGr;
-            secondarySlate.Opacity = current.ShowAltGr ? 1.0 : 0.48;
+            foreach (var entry in styleButtons)
+                entry.AltGrCorner.Visibility = current.ShowAltGr ? Visibility.Visible : Visibility.Collapsed;
             RenderSecondaryPreview(current, () => RefreshSecondaryPreviewAfterLayerClick());
         }
         void RefreshSecondaryPreviewAfterLayerClick() =>
@@ -377,11 +454,13 @@ sealed class KeyboardSettingsWindow : Window
             signIn.Checked += ChoiceEdited;
             signIn.Unchecked += ChoiceEdited;
         }
-        foreach (var toggle in new[] { secondaryEnabled, secondaryAltGr, secondarySlate, secondaryHighContrast })
+        foreach (var toggle in new[] { secondaryEnabled, secondaryAltGr })
         {
             toggle.Checked += SecondaryChoiceEdited;
             toggle.Unchecked += SecondaryChoiceEdited;
         }
+        foreach (var entry in styleButtons)
+            entry.Button.Checked += SecondaryChoiceEdited;
         if (secondarySignIn != null)
         {
             secondarySignIn.Checked += ChoiceEdited;
