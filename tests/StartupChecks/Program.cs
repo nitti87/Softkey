@@ -5614,6 +5614,11 @@ static class StartupChecks
             keyboard.Width = keyboard.MinWidth;
             keyboard.Height = keyboard.MinHeight;
             ShowOffscreen(keyboard);
+            var suggestionCard = Field<Border>(keyboard, "suggestionCard");
+            var suggestionHeader = Field<Border>(keyboard, "suggestionHeader");
+            var suggestionHeaderPrefix = Field<TextBlock>(keyboard, "suggestionHeaderPrefix");
+            Check(suggestionCard.Background == SoftKeyKeyDesign.TraySurface && suggestionHeader.Visibility == Visibility.Collapsed,
+                "idle suggestion panel starts in calm tray surface with header collapsed");
             Check(Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
                 "the low-level mouse hook stays detached while idle without open menus, drags or active words");
             var typingTimer = Field<DispatcherTimer>(keyboard, "desktopTypingTimer");
@@ -5640,8 +5645,16 @@ static class StartupChecks
             var secondSlot = (Canvas.GetTop(compact[1]), compact[1].ActualHeight);
             var label = (TextBlock)compact[0].Content;
             Check(label.TextTrimming == TextTrimming.CharacterEllipsis && Equals(compact[0].ToolTip, ranked[0])
-                && label.ActualHeight <= compact[0].ActualHeight,
-                "long words display within their own button and expose the full word on hover");
+                && label.ActualHeight <= compact[0].ActualHeight
+                && suggestionCard.Background == SoftKeyPopupDesign.CardSurface
+                && suggestionHeader.Visibility == Visibility.Visible
+                && suggestionHeaderPrefix.Text == "\u201Dprov\u2026\u201D"
+                && (bool)compact[0].GetValue(KeyboardWindow.SuggestionAccentVisibleProperty)
+                && !(bool)compact[1].GetValue(KeyboardWindow.SuggestionAccentVisibleProperty)
+                && label.TextAlignment == TextAlignment.Left
+                && label.Inlines.Count == 2
+                && compact[1].BorderThickness.Bottom == 1,
+                "long words display inside unified Alternativ A card with prefix highlighting, top slate accent bar, hairline dividers and full hover tooltip");
             if (output != null) Render(keyboard, Path.Combine(output, "desktop-word-suggestion-slots.png"));
             var shortened = ranked.ToArray();
             shortened[0] = "prova";

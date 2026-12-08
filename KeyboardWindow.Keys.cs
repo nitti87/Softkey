@@ -4,7 +4,9 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -385,19 +387,40 @@ partial class KeyboardWindow
         RefreshOutsideClickHook();
     }
 
+    static void SetSuggestionLabel(TextBlock label, string word, string prefix)
+    {
+        label.Inlines.Clear();
+        if (string.IsNullOrEmpty(word)) return;
+        if (!string.IsNullOrEmpty(prefix) && prefix.Length < word.Length
+            && word.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
+        {
+            label.Inlines.Add(new Run(word[..prefix.Length])
+            {
+                FontWeight = FontWeights.Bold,
+                Foreground = SoftKeyKeyDesign.SlateAccent
+            });
+            label.Inlines.Add(new Run(word[prefix.Length..]));
+        }
+        else
+        {
+            label.Text = word;
+        }
+    }
+
     void RefreshSuggestionButtons()
     {
         const double wordLineHeight = 17, wordRowHeight = 44;
         bool email = ShowingEmailSuggestions;
+        string activePrefix = email ? emailPrefix : currentWord;
         double width = suggestionViewport.ActualWidth, height = suggestionViewport.ActualHeight;
         double scale = VisualTreeHelper.GetDpi(suggestionViewport).DpiScaleY;
-        double insetPixels = Math.Round(scale);
-        double inset = insetPixels / scale;
         double minimumRowPixels = Math.Max(Math.Ceiling((email ? 26 : wordRowHeight) * scale),
-            Math.Floor(height * scale / sugg.Length) - 2 * insetPixels);
+            Math.Floor(height * scale / sugg.Length));
         double top = 0;
         bool roomLeft = width > 0 && height > 0;
         var available = new Size(width, double.PositiveInfinity);
+        int visibleCount = 0;
+        double lastBottom = 0;
         for (int i = 0; i < sugg.Length; i++)
         {
             var button = sugg[i];
@@ -406,10 +429,11 @@ partial class KeyboardWindow
             label.LineHeight = email ? double.NaN : wordLineHeight;
             label.LineStackingStrategy = email ? LineStackingStrategy.MaxHeight : LineStackingStrategy.BlockLineHeight;
             label.TextTrimming = email ? TextTrimming.None : TextTrimming.CharacterEllipsis;
-            label.Text = word;
+            button.FontSize = button.FontSize;
+            label.FontSize = button.FontSize;
+            SetSuggestionLabel(label, word, activePrefix);
             if (word.Length > 0)
             {
-                label.FontSize = button.FontSize;
                 double rowPixels = minimumRowPixels;
                 if (email)
                 {
@@ -418,18 +442,21 @@ partial class KeyboardWindow
                     rowPixels = Math.Max(rowPixels, Math.Ceiling(label.DesiredSize.Height * scale - 0.000001));
                 }
                 double row = rowPixels / scale;
-                double bottom = top + row + 2 * inset;
+                double bottom = top + row;
                 if (bottom <= height + 0.000001)
                 {
                     button.Width = width;
                     button.Height = row;
-                    Canvas.SetTop(button, top + inset);
+                    Canvas.SetTop(button, top);
                     top = bottom;
+                    lastBottom = bottom;
+                    visibleCount++;
                 }
                 else
                 {
                     roomLeft = false;
-                    label.Text = word = "";
+                    word = "";
+                    SetSuggestionLabel(label, "", "");
                 }
             }
             bool hasWord = word.Length > 0;
@@ -438,7 +465,30 @@ partial class KeyboardWindow
             button.IsEnabled = hasWord && !mainWindowActionsLocked;
             button.Visibility = hasWord ? Visibility.Visible : Visibility.Collapsed;
             button.ToolTip = hasWord ? word : null;
+            AutomationProperties.SetName(button, hasWord ? word : "");
+            button.BorderThickness = hasWord ? new Thickness(0, 0, 0, 1) : new Thickness(0);
             RefreshButtonVisual(button, button.IsMouseOver, button.IsPressed);
+        }
+
+        if (visibleCount > 0 && lastBottom >= height - 1)
+            sugg[visibleCount - 1].BorderThickness = new Thickness(0);
+
+        bool hasSuggestions = !secureMode && visibleCount > 0;
+        if (suggestionCard != null)
+        {
+            suggestionCard.Background = hasSuggestions ? SoftKeyPopupDesign.CardSurface : SoftKeyKeyDesign.TraySurface;
+            suggestionCard.BorderBrush = hasSuggestions ? SoftKeyPopupDesign.CardBorder : SoftKeyKeyDesign.MutedDivider;
+        }
+        if (suggestionHeader != null)
+        {
+            suggestionHeader.Visibility = hasSuggestions ? Visibility.Visible : Visibility.Collapsed;
+            if (hasSuggestions)
+            {
+                suggestionHeaderPrefix.Text = email
+                    ? "E-post"
+                    : string.IsNullOrWhiteSpace(currentWord) ? "Ordförslag" : $"\u201D{currentWord}\u2026\u201D";
+                suggestionHeaderCount.Text = visibleCount.ToString();
+            }
         }
         emptySuggestionsIcon.Visibility = !secureMode && passwordSuggestionAction?.Visibility != Visibility.Visible && top == 0
             ? Visibility.Visible : Visibility.Collapsed;

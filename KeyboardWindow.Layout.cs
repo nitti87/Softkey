@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 
 // Bygger WPF-gränssnittet från tangentbeskrivningarna i KeyboardLayout.
@@ -9,8 +10,63 @@ partial class KeyboardWindow
     const double DesktopHeaderGap = 4, SignInHeaderGap = 6, KeyboardInset = 8;
     const double FunctionGroupGap = 0.24, NavigationGroupGap = 4;
     static readonly Brush KeyboardTray = SoftKeyKeyDesign.TraySurface;
+    static readonly Brush SuggestionHeaderSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
+    static readonly Brush SuggestionDividerBrush = FrozenBrush(0xEC, 0xE9, 0xE1);
+    static readonly Brush SuggestionCountBrush = FrozenBrush(0x6E, 0x69, 0x5F);
+    internal static readonly DependencyProperty SuggestionAccentVisibleProperty = DependencyProperty.RegisterAttached(
+        "SuggestionAccentVisible", typeof(bool), typeof(KeyboardWindow), new PropertyMetadata(false));
     Grid keyboardKeyGrid;
     RowDefinition headerSpacing;
+    Border suggestionCard;
+    Border suggestionHeader;
+    TextBlock suggestionHeaderPrefix;
+    TextBlock suggestionHeaderCount;
+
+    static ControlTemplate SuggestionRowTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button));
+        Binding TemplateBinding(string path) => new(path)
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        };
+
+        var root = new FrameworkElementFactory(typeof(Grid));
+        root.SetValue(SnapsToDevicePixelsProperty, true);
+        root.SetValue(UseLayoutRoundingProperty, true);
+
+        var rowSurface = new FrameworkElementFactory(typeof(Border), "RowSurface");
+        rowSurface.SetValue(SnapsToDevicePixelsProperty, true);
+        rowSurface.SetBinding(Border.BackgroundProperty, TemplateBinding("Background"));
+        rowSurface.SetBinding(Border.BorderBrushProperty, TemplateBinding("BorderBrush"));
+        rowSurface.SetBinding(Border.BorderThicknessProperty, TemplateBinding("BorderThickness"));
+        root.AppendChild(rowSurface);
+
+        var accentBar = new FrameworkElementFactory(typeof(Border), "AccentBar");
+        accentBar.SetValue(WidthProperty, 3.0);
+        accentBar.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Left);
+        accentBar.SetValue(MarginProperty, new Thickness(0, 6, 0, 6));
+        accentBar.SetValue(Border.CornerRadiusProperty, new CornerRadius(0, 2, 2, 0));
+        accentBar.SetValue(Border.BackgroundProperty, SoftKeyPopupDesign.Accent);
+        accentBar.SetValue(OpacityProperty, 0.0);
+        accentBar.SetValue(IsHitTestVisibleProperty, false);
+        root.AppendChild(accentBar);
+
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
+        content.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display);
+        content.SetValue(TextOptions.TextRenderingModeProperty, TextRenderingMode.Grayscale);
+        content.SetBinding(ContentPresenter.ContentProperty, TemplateBinding("Content"));
+        content.SetBinding(ContentPresenter.ContentTemplateProperty, TemplateBinding("ContentTemplate"));
+        root.AppendChild(content);
+
+        template.VisualTree = root;
+
+        var accentVisible = new Trigger { Property = SuggestionAccentVisibleProperty, Value = true };
+        accentVisible.Setters.Add(new Setter(OpacityProperty, 1.0, "AccentBar"));
+        template.Triggers.Add(accentVisible);
+        return template;
+    }
 
     internal static void SetKeySpacing(Button button, int horizontal, int vertical, int fontSizePercent)
     {
@@ -52,9 +108,9 @@ partial class KeyboardWindow
         var keys = keyboardKeyGrid = BuildKeyDeck(KeyBtn, out var navigation, secureMode,
             BuildEmojiKeyButton(), col => emojiKeyColumn = col, IsDesktopEmojiKeyActive);
 
-        suggestionViewport = new Canvas { Margin = new Thickness(3, 3, 9, 3), ClipToBounds = true };
+        suggestionViewport = new Canvas { ClipToBounds = true, UseLayoutRounding = true };
         suggestionViewport.SizeChanged += (_, _) => RefreshSuggestionButtons();
-        var suggestionButtonTemplate = KeyButtonTemplate(HorizontalAlignment.Stretch, cornerRadius: 7);
+        var suggestionButtonTemplate = SuggestionRowTemplate();
         for (int i = 0; i < sugg.Length; i++)
         {
             int n = i;
@@ -63,8 +119,8 @@ partial class KeyboardWindow
             sugg[i].Content = new TextBlock
             {
                 FontFamily = FontFamily, FontWeight = FontWeights.Normal, UseLayoutRounding = true,
-                Padding = new Thickness(6, 3, 6, 3), TextWrapping = TextWrapping.Wrap,
-                TextAlignment = TextAlignment.Center, IsHitTestVisible = false
+                Padding = new Thickness(11, 3, 8, 3), TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Left, IsHitTestVisible = false
             };
             sugg[i].Template = suggestionButtonTemplate;
             sugg[i].Padding = new Thickness(0);
@@ -76,7 +132,7 @@ partial class KeyboardWindow
         var suggestionArea = new Grid();
         if (!secureMode)
         {
-            suggestionArea.Children.Add(new Border
+            suggestionCard = new Border
             {
                 Background = SoftKeyKeyDesign.TraySurface,
                 BorderBrush = SoftKeyKeyDesign.MutedDivider,
@@ -84,10 +140,63 @@ partial class KeyboardWindow
                 CornerRadius = new CornerRadius(10),
                 Margin = new Thickness(0, -1, 6, 0),
                 IsHitTestVisible = false,
-                SnapsToDevicePixels = true
-            });
+                SnapsToDevicePixels = true,
+                UseLayoutRounding = true
+            };
+            suggestionArea.Children.Add(suggestionCard);
+
+            suggestionHeaderPrefix = new TextBlock
+            {
+                FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.SecondaryText,
+                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            suggestionHeaderCount = new TextBlock
+            {
+                FontSize = 11.5, Foreground = SuggestionCountBrush,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0)
+            };
+            var headerDock = new DockPanel();
+            DockPanel.SetDock(suggestionHeaderCount, Dock.Right);
+            headerDock.Children.Add(suggestionHeaderCount);
+            headerDock.Children.Add(suggestionHeaderPrefix);
+
+            suggestionHeader = new Border
+            {
+                Height = 24,
+                Background = SuggestionHeaderSurface,
+                BorderBrush = SuggestionDividerBrush,
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = new Thickness(10, 0, 9, 0),
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false,
+                SnapsToDevicePixels = true,
+                UseLayoutRounding = true,
+                Child = headerDock
+            };
+
+            var suggestionCardInner = new Grid
+            {
+                Margin = new Thickness(1, 0, 7, 1),
+                UseLayoutRounding = true
+            };
+            suggestionCardInner.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            suggestionCardInner.RowDefinitions.Add(Row1());
+            Grid.SetRow(suggestionHeader, 0);
+            Grid.SetRow(suggestionViewport, 1);
+            suggestionCardInner.Children.Add(suggestionHeader);
+            suggestionCardInner.Children.Add(suggestionViewport);
+            suggestionCardInner.SizeChanged += (_, e) =>
+            {
+                if (e.NewSize.Width > 0 && e.NewSize.Height > 0)
+                    suggestionCardInner.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 9, 9);
+            };
+            suggestionArea.Children.Add(suggestionCardInner);
         }
-        suggestionArea.Children.Add(suggestionViewport);
+        else
+        {
+            suggestionViewport.Margin = new Thickness(3, 3, 9, 3);
+            suggestionArea.Children.Add(suggestionViewport);
+        }
         var emptyStrokeBrush = new SolidColorBrush(Color.FromRgb(0x3D, 0x3A, 0x35));
         emptyStrokeBrush.Freeze();
         var emptySuggestionsDrawing = new GeometryDrawing
@@ -151,7 +260,7 @@ partial class KeyboardWindow
             passwordSuggestionAction.MinHeight = 76;
             passwordSuggestionAction.FontWeight = FontWeights.SemiBold;
             passwordSuggestionAction.Padding = new Thickness(4, 8, 4, 8);
-            passwordSuggestionAction.Margin = suggestionViewport.Margin;
+            passwordSuggestionAction.Margin = new Thickness(3, 3, 9, 3);
             passwordSuggestionAction.VerticalAlignment = VerticalAlignment.Top;
             passwordSuggestionAction.Focusable = false;
             passwordSuggestionAction.Visibility = Visibility.Collapsed;

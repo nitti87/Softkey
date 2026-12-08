@@ -582,15 +582,15 @@ partial class KeyboardWindow : Window
             button.Background = Brushes.Transparent;
             button.BorderBrush = Brushes.Transparent;
             button.BorderThickness = new Thickness(0);
+            button.SetValue(SuggestionAccentVisibleProperty, false);
             return;
         }
         bool isTop = ReferenceEquals(button, sugg[0]);
         button.Background = hovered ? (pressed ? KeyFlash : KeyHover)
-            : (isTop ? SoftKeyKeyDesign.TopSuggestionFace : SoftKeyKeyDesign.LetterFace);
-        button.BorderBrush = hovered ? (pressed ? KeyActiveBorder : SoftKeyKeyDesign.HoverBorder)
-            : (isTop ? SoftKeyKeyDesign.SlateOutline : SoftKeyKeyDesign.MutedDivider);
-        button.BorderThickness = new Thickness(1);
+            : (isTop ? SoftKeyPopupDesign.FieldSelected : Brushes.Transparent);
+        button.BorderBrush = SuggestionDividerBrush;
         button.Foreground = (isTop || hovered) ? SoftKeyKeyDesign.SlateAccentText : SoftKeyPopupDesign.PrimaryText;
+        button.SetValue(SuggestionAccentVisibleProperty, isTop || hovered);
         if (button.Content is TextBlock label) label.FontWeight = isTop ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
