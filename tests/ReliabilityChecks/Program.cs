@@ -960,7 +960,7 @@ static class Program
             }
             if ((bool)window.GetType().GetProperty("IsDragKeyDocked", Members).GetValue(window)) Undock();
             WindowPosition lastOrigin = null;
-            foreach (string side in new[] { "Top", "Left", "Right" })
+            foreach (string side in new[] { "Top", "Bottom", "Left", "Right" })
             {
                 var toolbar = (Window)Get(window, "dragKeyWin");
                 Native.GetWindowRect(new System.Windows.Interop.WindowInteropHelper(window).Handle, out var keyboardBounds);
@@ -977,6 +977,7 @@ static class Program
                 Point destination = layout.PointToScreen(side switch
                 {
                     "Top" => new Point(layout.ActualWidth / 2, 0),
+                    "Bottom" => new Point(layout.ActualWidth / 2, layout.ActualHeight - 10),
                     "Left" => new Point(0, layout.ActualHeight / 2),
                     _ => new Point(layout.ActualWidth - 60, layout.ActualHeight / 2)
                 });

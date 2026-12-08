@@ -3046,6 +3046,23 @@ static class StartupChecks
                         Call(keyboard, "SetDragKeyPlacementAt", DragKeyPlacement.Top, 1.0); Pump();
                         Check(host.Parent == band, "moving the top dock back to the right restores the shared band");
                     }
+                    else if (placement == DragKeyPlacement.Bottom)
+                    {
+                        var layout = Field<Grid>(keyboard, "dragKeyLayout");
+                        var host = Field<Border>(keyboard, "dragKeyDockHost");
+                        var keysGrid = Field<Grid>(keyboard, "keyboardKeyGrid");
+                        var status = Field<TextBlock>(keyboard, "statusText");
+                        var dockTop = host.TranslatePoint(default, keyboard).Y;
+                        var dockBottom = host.TranslatePoint(new Point(0, host.ActualHeight), keyboard).Y;
+                        var keysBottom = keysGrid.TranslatePoint(new Point(0, keysGrid.ActualHeight), keyboard).Y;
+                        var statusTop = status.TranslatePoint(default, keyboard).Y;
+                        Check(host.Parent == layout && Grid.GetRow(host) == 2
+                            && dockTop >= keysBottom - 1 && dockBottom <= statusTop + 1,
+                            "bottom docking places DragKey between the key deck and the status row");
+                        var target = layout.PointToScreen(new Point(layout.ActualWidth / 2, layout.ActualHeight - 10));
+                        var match = (DragKeyDockMatch)Call(keyboard, "DockMatchFor", new Rect(target, new Size(25, 20)));
+                        Check(match.Placement == DragKeyPlacement.Bottom, "drag match recognizes the bottom dock edge");
+                    }
                     bool sideDock = placement is DragKeyPlacement.Left or DragKeyPlacement.Right;
                     Check(sideDock ? toolbarGrid.Columns == 2 && toolbarGrid.Rows == 0
                             : toolbarGrid.Columns == 0 && toolbarGrid.Rows == 1,
@@ -3118,6 +3135,7 @@ static class StartupChecks
                         placement + ": resume restores the same keyboard frame and its original docking");
                     Check(Native.ForegroundWindow == foreground, placement + ": hide, unlock and resume preserve the typing foreground");
                     if (placement == DragKeyPlacement.Top) Render(keyboard, Path.Combine(output, "dragkey-keyboard-top.png"));
+                    if (placement == DragKeyPlacement.Bottom) Render(keyboard, Path.Combine(output, "dragkey-keyboard-bottom.png"));
                     if (placement == DragKeyPlacement.Left) Render(keyboard, Path.Combine(output, "dragkey-keyboard-left.png"));
                     keyboard.GetType().GetField("mainWindowActionsLocked", Fields).SetValue(keyboard, true);
                     Call(keyboard, "ToggleKeyboardVisibility");
@@ -4166,22 +4184,28 @@ static class StartupChecks
             var initialButtonSize = leftIcon.RenderSize;
             static bool UsesIconSize(Viewbox icon, bool small) => icon.Child is DragKeyIconImage artwork
                 && artwork.PreferCompactArtwork == small && icon.Width == (small ? 21 : 22) && icon.Height == icon.Width;
-            Check(Descendants<RadioButton>(dialog).Count(button => button.GroupName == "DragKeySize") == 2
-                && Descendants<RadioButton>(dialog).Count(button => button.GroupName == "DragKeyPlacement") == 4
-                && SizeChoice("Normal").IsChecked == true && PlacementChoice("Vänster").IsChecked == true
-                && UsesIconSize((Viewbox)leftIcon.Content, false), "older profiles start with the current normal size and left placement");
+            var dkTabs = Field<TabControl>(dialog, "tabs");
+            Check(dkTabs.SelectedIndex == 0
+                && dkTabs.Items.Cast<TabItem>().Select(t => t.Header).SequenceEqual(new object[] { "Placering", "Panel & knappar", "Mellanrum" })
+                && Descendants<RadioButton>(dialog).Count(button => button.GroupName == "DragKeySize") == 2
+                && Descendants<RadioButton>(dialog).Count(button => button.GroupName == "DragKeyPlacement") == 5
+                && PlacementChoice("Vänster").IsChecked == true
+                && UsesIconSize((Viewbox)leftIcon.Content, false), "older profiles start on the Placering tab with all 5 placement choices and left placement");
             var sizeApply = Command(dialog, "Verkställ");
             sizeApply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(!sizeApply.IsEnabled && dialog.IsVisible, "DragKey Apply begins disabled and does not close or save the clean dialog");
+            PlacementChoice("Nedanför").IsChecked = true;
+            Check(sizeApply.IsEnabled && Field<TextBlock>(dialog, "previewBadgeText").Text.StartsWith("Nedanför"),
+                "selecting Nedanför updates the live preview and enables Apply");
+            PlacementChoice("Vänster").IsChecked = true;
+            Check(!sizeApply.IsEnabled, "undoing a DragKey placement change disables Apply");
+            dkTabs.SelectedIndex = 1;
+            FinishTabTransition();
+            Check(SizeChoice("Normal").IsChecked == true, "the Panel & knappar tab starts with Normal selected for older profiles");
             SizeChoice("Liten").IsChecked = true;
             Check(sizeApply.IsEnabled, "changing DragKey size enables Apply");
             SizeChoice("Normal").IsChecked = true;
             Check(!sizeApply.IsEnabled, "undoing a DragKey size change disables Apply");
-            PlacementChoice("Fristående").IsChecked = true;
-            Check(sizeApply.IsEnabled && Field<TextBlock>(dialog, "previewBadgeText").Text.StartsWith("Fristående"),
-                "changing DragKey placement updates the live preview and enables Apply");
-            PlacementChoice("Vänster").IsChecked = true;
-            Check(!sizeApply.IsEnabled, "undoing a DragKey placement change disables Apply");
             var small = SizeChoice("Liten");
             dialog.Topmost = true;
             Pump();
@@ -4202,6 +4226,9 @@ static class StartupChecks
             Check(!storage.Load("settings.json", new Settings()).SmallDragKeyIcons && UsesIconSize((Viewbox)leftIcon.Content, false),
                 "cancelling the size choice keeps the stored and live sizes");
             dialog = Open();
+            dkTabs = Field<TabControl>(dialog, "tabs");
+            dkTabs.SelectedIndex = 1;
+            FinishTabTransition();
             Check(dialog.IsVisible && Descendants<SoftKeyCheckBox>(dialog).Count() == 2
                 && Choice(DragKeyWindow.RightDragLabel).IsChecked == false && Choice(DragKeyWindow.MiddleDragLabel).IsChecked == true,
                 "Mus → Dragkey offers independent right and middle drag options");
@@ -4213,13 +4240,19 @@ static class StartupChecks
             Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(dialog.IsVisible && !Command(dialog, "Verkställ").IsEnabled && leftIcon.IsVisible && !rightIcon.IsVisible && !middleIcon.IsVisible,
                 "DragKey Apply keeps the dialog open and saves both optional buttons off");
+            dkTabs.SelectedIndex = 0;
+            FinishTabTransition();
+            PlacementChoice("Nedanför").IsChecked = true;
+            Render(dialog, Path.Combine(output, "dragkey-settings.png"));
+            Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            Check(storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Bottom && !toolbar.IsVisible,
+                "DragKey Apply docks the toolbar to Bottom and persists the placement");
             PlacementChoice("Fristående").IsChecked = true;
             Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Floating && toolbar.IsVisible,
                 "DragKey Apply moves the toolbar to Floating and persists the placement");
-            var dkTabs = Field<TabControl>(dialog, "tabs");
             PlacementChoice("Ovanför").IsChecked = true;
-            dkTabs.SelectedIndex = 1;
+            dkTabs.SelectedIndex = 2;
             FinishTabTransition();
             Render(dialog, Path.Combine(output, "dragkey-settings-spacing.png"));
             Command(dialog, "Luftigt · 8 px").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -4234,15 +4267,17 @@ static class StartupChecks
                 "DragKey Apply saves button and group spacing and updates the live toolbar grid");
             Command(dialog, "Standard · 4 px").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Command(dialog, "Standard · 6 px").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            PlacementChoice("Vänster").IsChecked = true;
-            Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             dkTabs.SelectedIndex = 0;
             FinishTabTransition();
+            PlacementChoice("Vänster").IsChecked = true;
+            Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Left && !toolbar.IsVisible,
                 "DragKey Apply docks the toolbar back to Left and persists the placement");
+            dkTabs.SelectedIndex = 1;
+            FinishTabTransition();
             Choice(DragKeyWindow.RightDragLabel).IsChecked = Choice(DragKeyWindow.MiddleDragLabel).IsChecked = true;
             SizeChoice("Liten").IsChecked = true;
-            Render(dialog, Path.Combine(output, "dragkey-settings.png"));
+            Render(dialog, Path.Combine(output, "dragkey-settings-panel.png"));
             Command(dialog, "OK").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             var settings = storage.Load("settings.json", new Settings());
             Check(!dialog.IsVisible && settings.RightDragEnabled && settings.MiddleDragEnabled

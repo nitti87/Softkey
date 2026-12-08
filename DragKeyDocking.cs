@@ -81,15 +81,18 @@ static class DragKeyDocking
     public const int SideColumns = 2;
 
     public static DragKeyDockMatch Find(Rect toolbar, Size area, DragKeyPlacement previous, double scale, DragKeySize size, double sideHeight,
-        double topExtension = 0)
+        double topExtension = 0, bool allowBottom = true)
     {
         if (toolbar.IsEmpty || toolbar.Width <= 0 || toolbar.Height <= 0 || area.Width <= 0 || area.Height <= 0)
             return new(DragKeyPlacement.Floating, 0);
         double sideZone = Math.Min(size.SideWidth * scale + Gap, area.Width);
-        var top = new Rect(0, -topExtension, area.Width, Math.Min(size.TopHeight * scale + Gap, area.Height) + topExtension);
+        double horizontalZone = Math.Min(size.TopHeight * scale + Gap, area.Height);
+        var top = new Rect(0, -topExtension, area.Width, horizontalZone + topExtension);
+        var bottom = new Rect(0, area.Height - horizontalZone, area.Width, horizontalZone);
         var left = new Rect(0, 0, sideZone, area.Height);
         var right = new Rect(area.Width - sideZone, 0, sideZone, area.Height);
-        double topArea = Overlap(toolbar, top), leftArea = Overlap(toolbar, left), rightArea = Overlap(toolbar, right);
+        double topArea = Overlap(toolbar, top), bottomArea = allowBottom ? Overlap(toolbar, bottom) : 0;
+        double leftArea = Overlap(toolbar, left), rightArea = Overlap(toolbar, right);
         var result = DragKeyPlacement.Floating;
         double best = 0;
         void Consider(DragKeyPlacement side, double overlap)
@@ -99,11 +102,13 @@ static class DragKeyDocking
             best = overlap;
         }
         Consider(DragKeyPlacement.Top, topArea);
+        Consider(DragKeyPlacement.Bottom, bottomArea);
         Consider(DragKeyPlacement.Left, leftArea);
         Consider(DragKeyPlacement.Right, rightArea);
         double previousArea = previous switch
         {
             DragKeyPlacement.Top => topArea,
+            DragKeyPlacement.Bottom => bottomArea,
             DragKeyPlacement.Left => leftArea,
             DragKeyPlacement.Right => rightArea,
             _ => 0
@@ -111,7 +116,7 @@ static class DragKeyDocking
         // Retain a nearly tied candidate at a corner, but never retain a non-overlapping edge.
         if (previousArea > 0 && best <= previousArea * 1.1) result = previous;
         double room = AvailableTravel(result, area, scale, size, sideHeight);
-        double origin = result == DragKeyPlacement.Top ? toolbar.Left - TopInset : toolbar.Top;
+        double origin = result is DragKeyPlacement.Top or DragKeyPlacement.Bottom ? toolbar.Left - TopInset : toolbar.Top;
         return new(result, result == DragKeyPlacement.Floating || room == 0 ? 0 : Math.Clamp(origin / room, 0, 1));
     }
 
@@ -119,7 +124,8 @@ static class DragKeyDocking
         => AvailableTravel(side, area, scale, size, sideHeight) * (double.IsFinite(position) ? Math.Clamp(position, 0, 1) : 0);
 
     static double AvailableTravel(DragKeyPlacement placement, Size area, double scale, DragKeySize size, double sideHeight)
-        => placement == DragKeyPlacement.Top ? Math.Max(0, area.Width - 2 * TopInset - size.HorizontalWidth * scale)
+        => placement is DragKeyPlacement.Top or DragKeyPlacement.Bottom
+            ? Math.Max(0, area.Width - 2 * TopInset - size.HorizontalWidth * scale)
             : Math.Max(0, area.Height - sideHeight * scale);
 
     static double Overlap(Rect first, Rect second)

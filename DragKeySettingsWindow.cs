@@ -24,6 +24,9 @@ sealed class DragKeySettingsWindow : Window
         "M 11.5,5.5 H 15.5 Q 16.1,5.5 16.1,6.1 V 10.1 Q 16.1,10.7 15.5,10.7 H 11.5 Q 10.9,10.7 10.9,10.1 V 6.1 Q 10.9,5.5 11.5,5.5 Z " +
         "M 4.5,13.2 H 15.5";
     const string ShieldCheckOutline = "M 8,1.5 L 13.5,3.7 V 8.1 C 13.5,11.4 11.1,13.7 8,14.7 C 4.9,13.7 2.5,11.4 2.5,8.1 V 3.7 Z M 5.6,8.3 L 7.2,9.9 L 10.6,6.5";
+    const string DragMoveArrowOutline = "M 8,1.8 V 14.2 M 1.8,8 H 14.2 " +
+        "M 8,1.8 L 6,3.8 M 8,1.8 L 10,3.8 M 8,14.2 L 6,12.2 M 8,14.2 L 10,12.2 " +
+        "M 1.8,8 L 3.8,6 M 1.8,8 L 3.8,10 M 14.2,8 L 12.2,6 M 14.2,8 L 12.2,10";
 
     static readonly Brush StageSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
     static readonly Brush StageBorder = FrozenBrush(0xEC, 0xE9, 0xE1);
@@ -54,7 +57,7 @@ sealed class DragKeySettingsWindow : Window
         new(DragKeySymbol.Power, "Stäng SoftKey", "Öppnar bekräftelserutan för att avsluta SoftKey.", WindowGroup: true)
     };
 
-    readonly TabControl tabs = SoftKeyTabDesign.Headers("Panel & knappar", "Mellanrum");
+    readonly TabControl tabs = SoftKeyTabDesign.Headers("Placering", "Panel & knappar", "Mellanrum");
     readonly TextBlock previewBadgeText = new() { FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText };
     readonly Border previewStage = new()
     {
@@ -95,6 +98,7 @@ sealed class DragKeySettingsWindow : Window
         var placements = new Dictionary<DragKeyPlacement, RadioButton>
         {
             [DragKeyPlacement.Top] = PlacementOption(DragKeyPlacement.Top, "Ovanför"),
+            [DragKeyPlacement.Bottom] = PlacementOption(DragKeyPlacement.Bottom, "Nedanför"),
             [DragKeyPlacement.Left] = PlacementOption(DragKeyPlacement.Left, "Vänster"),
             [DragKeyPlacement.Right] = PlacementOption(DragKeyPlacement.Right, "Höger"),
             [DragKeyPlacement.Floating] = PlacementOption(DragKeyPlacement.Floating, "Fristående")
@@ -102,12 +106,27 @@ sealed class DragKeySettingsWindow : Window
         var initialPlacement = Enum.IsDefined(settings.DragKeyPlacement) ? settings.DragKeyPlacement : DragKeyPlacement.Top;
         placements[initialPlacement].IsChecked = true;
 
-        var placementGrid = new UniformGrid { Columns = 4 };
-        foreach (var placement in new[] { DragKeyPlacement.Top, DragKeyPlacement.Left, DragKeyPlacement.Right, DragKeyPlacement.Floating })
-            placementGrid.Children.Add(placements[placement]);
-        placementGrid.SizeChanged += (_, e) =>
+        var placementRow1 = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, 0, 6) };
+        foreach (var placement in new[] { DragKeyPlacement.Top, DragKeyPlacement.Bottom })
+            placementRow1.Children.Add(placements[placement]);
+
+        var placementRow2 = new UniformGrid { Columns = 3 };
+        foreach (var placement in new[] { DragKeyPlacement.Left, DragKeyPlacement.Right, DragKeyPlacement.Floating })
+            placementRow2.Children.Add(placements[placement]);
+        placementRow2.SizeChanged += (_, e) =>
         {
-            if (e.WidthChanged) placementGrid.Columns = e.NewSize.Width < 360 ? 2 : 4;
+            if (e.WidthChanged) placementRow2.Columns = e.NewSize.Width < 360 ? 2 : 3;
+        };
+
+        var placementPage = new StackPanel
+        {
+            Children =
+            {
+                SectionHeading("Placering runt tangentbordet", new Thickness(2, 0, 0, 7)),
+                placementRow1,
+                placementRow2,
+                BuildDragHintStrip()
+            }
         };
 
         var normalSize = SoftKeySettingsDesign.RadioOption("DragKeySize", "Normal", "Standardstorlek",
@@ -144,11 +163,10 @@ sealed class DragKeySettingsWindow : Window
 
         var panelPage = new StackPanel
         {
+            Visibility = Visibility.Collapsed,
             Children =
             {
-                SectionHeading("Placering", new Thickness(2, 0, 0, 7)),
-                placementGrid,
-                SectionHeading("Panelstorlek", new Thickness(2, 10, 0, 7)),
+                SectionHeading("Panelstorlek", new Thickness(2, 0, 0, 7)),
                 sizeGrid,
                 SectionHeading("Extra dragknappar", new Thickness(2, 11, 0, 7)),
                 rightDrag,
@@ -191,7 +209,7 @@ sealed class DragKeySettingsWindow : Window
             Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed,
             Child = new TextBlock
             {
-                Text = "Gruppmellanrummet visas i liggande panel (Ovanför eller Fristående).",
+                Text = "Gruppmellanrummet visas i liggande panel (Ovanför, Nedanför eller Fristående).",
                 FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText, TextWrapping = TextWrapping.Wrap
             }
         };
@@ -219,7 +237,7 @@ sealed class DragKeySettingsWindow : Window
 
         tabs.SelectedIndex = 0;
         tabs.Margin = new Thickness(0, 11, 0, 10);
-        var tabPages = new Grid { Children = { panelPage, spacingPage } };
+        var tabPages = new Grid { Children = { placementPage, panelPage, spacingPage } };
         var tabViewport = new StackPanel { ClipToBounds = true, Children = { tabPages } };
         var scroll = new ScrollViewer
         {
@@ -295,9 +313,10 @@ sealed class DragKeySettingsWindow : Window
         tabs.SelectionChanged += (_, e) =>
         {
             if (e.Source != tabs) return;
-            bool showSpacing = tabs.SelectedIndex == 1;
-            panelPage.Visibility = showSpacing ? Visibility.Collapsed : Visibility.Visible;
-            spacingPage.Visibility = showSpacing ? Visibility.Visible : Visibility.Collapsed;
+            int index = tabs.SelectedIndex;
+            placementPage.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+            panelPage.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+            spacingPage.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
             scroll.ScrollToTop();
             SoftKeyTabDesign.ResizePage(tabViewport, tabPages, Math.Max(240, scroll.ViewportWidth), animate: IsLoaded);
         };
@@ -575,6 +594,40 @@ sealed class DragKeySettingsWindow : Window
             stack.Children.Add(BuildKeyboardSilhouette(compact: false, dimmed: false));
             composition = stack;
         }
+        else if (placement == DragKeyPlacement.Bottom)
+        {
+            var statusRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new Ellipse
+                    {
+                        Width = 5, Height = 5, Fill = SoftKeyKeyDesign.StatusReadyDot,
+                        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0)
+                    },
+                    new TextBlock
+                    {
+                        Text = "Redo", FontSize = 9.5, Foreground = SoftKeyPopupDesign.SecondaryText,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                }
+            };
+            var statusLine = new Border
+            {
+                Width = 292,
+                BorderBrush = SoftKeyKeyDesign.MutedDivider,
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Padding = new Thickness(4, 3, 4, 0),
+                Child = statusRow
+            };
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            panel.Margin = new Thickness(0, 6, 0, 5);
+            stack.Children.Add(BuildKeyboardSilhouette(compact: false, dimmed: false));
+            stack.Children.Add(panel);
+            stack.Children.Add(statusLine);
+            composition = stack;
+        }
         else if (isSide)
         {
             var row = new StackPanel
@@ -844,8 +897,14 @@ sealed class DragKeySettingsWindow : Window
         switch (placement)
         {
             case DragKeyPlacement.Top:
-                dkBar.Width = 26; dkBar.Height = 4.5; Canvas.SetLeft(dkBar, 5); Canvas.SetTop(dkBar, 4.5);
-                kbArea.Width = 26; kbArea.Height = 8.5; Canvas.SetLeft(kbArea, 5); Canvas.SetTop(kbArea, 11);
+                dkBar.Width = 26; dkBar.Height = 4.5; Canvas.SetLeft(dkBar, 5); Canvas.SetTop(dkBar, 4.2);
+                kbArea.Width = 26; kbArea.Height = 8.5; Canvas.SetLeft(kbArea, 5); Canvas.SetTop(kbArea, 10.2);
+                diagram.Children.Add(new Line { X1 = 5, X2 = 31, Y1 = 20.2, Y2 = 20.2, Stroke = SoftKeyKeyDesign.MutedDivider, StrokeThickness = 1 });
+                break;
+            case DragKeyPlacement.Bottom:
+                kbArea.Width = 26; kbArea.Height = 8.5; Canvas.SetLeft(kbArea, 5); Canvas.SetTop(kbArea, 4.2);
+                dkBar.Width = 26; dkBar.Height = 4.5; Canvas.SetLeft(dkBar, 5); Canvas.SetTop(dkBar, 14.2);
+                diagram.Children.Add(new Line { X1 = 5, X2 = 31, Y1 = 20.2, Y2 = 20.2, Stroke = SoftKeyKeyDesign.MutedDivider, StrokeThickness = 1 });
                 break;
             case DragKeyPlacement.Left:
                 dkBar.Width = 6.5; dkBar.Height = 15; Canvas.SetLeft(dkBar, 4.5); Canvas.SetTop(dkBar, 4.5);
@@ -962,36 +1021,42 @@ sealed class DragKeySettingsWindow : Window
         return template;
     }
 
+    static Border BuildDragHintStrip()
+        => BuildInfoStrip(DragMoveArrowOutline, "Du kan även dra DragKey direkt till över-, under-, vänster- eller högerkanten.");
+
     static Border BuildSyncInfoStrip()
+        => BuildInfoStrip(ShieldCheckOutline, "Panelstorleken synkas även med Windows-inloggningen.");
+
+    static Border BuildInfoStrip(string glyphData, string text)
     {
-        var shieldCanvas = new Canvas
+        var iconCanvas = new Canvas
         {
             Width = 16, Height = 16, Margin = new Thickness(0, 0, 9, 0),
             VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
         };
-        shieldCanvas.Children.Add(new Path
+        iconCanvas.Children.Add(new Path
         {
-            Data = Geometry.Parse(ShieldCheckOutline), Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 1.45,
+            Data = Geometry.Parse(glyphData), Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 1.45,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
         });
-        DockPanel.SetDock(shieldCanvas, Dock.Left);
+        DockPanel.SetDock(iconCanvas, Dock.Left);
 
         var note = new TextBlock
         {
-            Text = "Panelstorleken synkas även med Windows-inloggningen.",
-            FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText,
+            Text = text, FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText,
             TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
         };
         return new Border
         {
             Background = SoftKeyKeyDesign.ModifierFace, CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 10, 0, 0),
-            Child = new DockPanel { Children = { shieldCanvas, note } }
+            Child = new DockPanel { Children = { iconCanvas, note } }
         };
     }
 
     static string PlacementLabel(DragKeyPlacement placement) => placement switch
     {
+        DragKeyPlacement.Bottom => "Nedanför",
         DragKeyPlacement.Left => "Vänster",
         DragKeyPlacement.Right => "Höger",
         DragKeyPlacement.Floating => "Fristående",

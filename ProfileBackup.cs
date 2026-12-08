@@ -70,7 +70,8 @@ sealed record KeyboardBackupSection(
     KeyboardAreaSize? KeyboardArea,
     DragKeyResizeReference? DragKeyResizeReference = null,
     int DragKeyButtonGap = Settings.DefaultDragKeyButtonGap,
-    int DragKeyGroupGap = Settings.DefaultDragKeyGroupGap)
+    int DragKeyGroupGap = Settings.DefaultDragKeyGroupGap,
+    double DragKeyBottomPosition = 0.5)
 {
     public static KeyboardBackupSection From(Settings s) => new(
         s.HorizontalKeyGap,
@@ -96,7 +97,8 @@ sealed record KeyboardBackupSection(
         s.KeyboardArea,
         s.DragKeyResizeReference,
         s.DragKeyButtonGap,
-        s.DragKeyGroupGap);
+        s.DragKeyGroupGap,
+        s.DragKeyBottomPosition);
 
     public void ApplyTo(Settings target)
     {
@@ -116,6 +118,7 @@ sealed record KeyboardBackupSection(
         target.DragKeyTopPosition = DragKeyTopPosition;
         target.DragKeyLeftPosition = DragKeyLeftPosition;
         target.DragKeyRightPosition = DragKeyRightPosition;
+        target.DragKeyBottomPosition = DragKeyBottomPosition;
         target.DragKeyPosition = DragKeyPosition;
         target.KeyboardPosition = KeyboardPosition;
         target.WindowWidth = WindowWidth;

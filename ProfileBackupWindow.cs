@@ -1162,6 +1162,7 @@ sealed class ProfileBackupWindow : Window
                     {
                         DragKeyPlacement.Left => "Vänsterdockad",
                         DragKeyPlacement.Right => "Högerdockad",
+                        DragKeyPlacement.Bottom => "Dockad nedanför",
                         DragKeyPlacement.Floating => "Fristående DragKey",
                         _ => "Toppdockad"
                     };

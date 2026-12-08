@@ -24,7 +24,7 @@ partial class KeyboardWindow
     double DockWidth(DragKeyPlacement placement)
         => placement is DragKeyPlacement.Left or DragKeyPlacement.Right ? DragKeySize.Normal.SideWidth * SignInToolbarScale + DragKeyDocking.Gap : 0;
     double DockHeight(DragKeyPlacement placement)
-        => placement == DragKeyPlacement.Top ? DragKeySize.Normal.TopHeight * SignInToolbarScale + DragKeyDocking.Gap : 0;
+        => placement is DragKeyPlacement.Top or DragKeyPlacement.Bottom ? DragKeySize.Normal.TopHeight * SignInToolbarScale + DragKeyDocking.Gap : 0;
     double SideDockHeight => secureMode ? ToolbarSize.TopHeight : ToolbarSize.SideHeight(cfg.RightDragEnabled, cfg.MiddleDragEnabled);
 
     UIElement BuildDesktopHeader(UIElement menu)
@@ -47,6 +47,7 @@ partial class KeyboardWindow
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(keyboard, 1);
         Grid.SetColumn(keyboard, 1);
         layout.Children.Add(keyboard);
@@ -80,6 +81,8 @@ partial class KeyboardWindow
     void PlaceDragKeyHost(FrameworkElement host, DragKeyPlacement placement, double position)
     {
         bool top = placement == DragKeyPlacement.Top;
+        bool bottom = placement == DragKeyPlacement.Bottom;
+        bool horizontal = top || bottom;
         if (secureMode && top && host == dragKeyDockHost)
         {
             PlaceSignInHeaderDock(host);
@@ -103,13 +106,14 @@ partial class KeyboardWindow
             parent.Children.Add(host);
         }
 
-        Grid.SetColumn(host, top || placement == DragKeyPlacement.Left ? 0 : 2);
-        Grid.SetRow(host, top ? 0 : 1);
-        Grid.SetColumnSpan(host, top && !inHeader ? 3 : 1);
+        Grid.SetColumn(host, horizontal || placement == DragKeyPlacement.Left ? 0 : 2);
+        Grid.SetRow(host, top ? 0 : bottom ? 2 : 1);
+        Grid.SetColumnSpan(host, horizontal && !inHeader ? 3 : 1);
         host.Margin = top ? new Thickness(topLeft, 2, DragKeyDocking.TopInset, 2)
+            : bottom ? new Thickness(topLeft, 4, DragKeyDocking.TopInset, 2)
             : placement == DragKeyPlacement.Left ? new Thickness(0, offset, 4, 0) : new Thickness(4, offset, 0, 0);
         host.HorizontalAlignment = HorizontalAlignment.Left;
-        host.VerticalAlignment = inHeader ? VerticalAlignment.Center : VerticalAlignment.Top;
+        host.VerticalAlignment = inHeader ? VerticalAlignment.Center : bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
     }
 
     void UpdateDragKeyDockPreview(Point screen)
@@ -162,6 +166,7 @@ partial class KeyboardWindow
     double SavedDockPosition(DragKeyPlacement placement) => placement switch
     {
         DragKeyPlacement.Top => cfg.DragKeyTopPosition,
+        DragKeyPlacement.Bottom => cfg.DragKeyBottomPosition,
         DragKeyPlacement.Left => cfg.DragKeyLeftPosition,
         DragKeyPlacement.Right => cfg.DragKeyRightPosition,
         _ => 0
@@ -187,6 +192,7 @@ partial class KeyboardWindow
             if (previous != DragKeyPlacement.Floating && placement == DragKeyPlacement.Floating)
                 hasFloatingDragKeyPosition = false; // Restore the saved pre-drag position when undocking.
             if (placement == DragKeyPlacement.Top) cfg.DragKeyTopPosition = position;
+            else if (placement == DragKeyPlacement.Bottom) cfg.DragKeyBottomPosition = position;
             else if (placement == DragKeyPlacement.Left) cfg.DragKeyLeftPosition = position;
             else if (placement == DragKeyPlacement.Right) cfg.DragKeyRightPosition = position;
             // Reflow inside the existing frame, matching the live preview without a resize or jump.
@@ -227,7 +233,7 @@ partial class KeyboardWindow
         dragKeyDockHost.Child = null;
         dragKeyWin.Content = null;
         dragKeyDockHost.Visibility = Visibility.Collapsed;
-        dragKeyWin.SetDockLayout(docked, docked && cfg.DragKeyPlacement != DragKeyPlacement.Top);
+        dragKeyWin.SetDockLayout(docked, docked && cfg.DragKeyPlacement is DragKeyPlacement.Left or DragKeyPlacement.Right);
         dragKeyWin.SetDockScale(dragKeyScale);
         if (docked)
         {
@@ -344,7 +350,7 @@ partial class KeyboardWindow
         double headerHeight = desktopHeaderBand?.IsVisible == true
             ? desktopHeaderBand.ActualHeight + headerSpacing.ActualHeight : 0;
         return DragKeyDocking.Find(new Rect(start, end), dragKeyLayout.RenderSize, dragKeyPreviewPlacement,
-            ToolbarDockScale, ToolbarSize, SideDockHeight, headerHeight);
+            ToolbarDockScale, ToolbarSize, SideDockHeight, headerHeight, allowBottom: !secureMode);
     }
 
     void TryDockDragKey()
