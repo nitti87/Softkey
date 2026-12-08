@@ -152,7 +152,12 @@ partial class KeyboardWindow
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Native.RestoreForegroundWindow(previousForeground)));
         };
         SetMainWindowActionsAvailable(false);
-        try { emojiSettingsWin.Show(); }
+        SuppressCurrentDwell();
+        try
+        {
+            emojiSettingsWin.Show();
+            RefreshDialogKeys();
+        }
         catch
         {
             emojiSettingsWin.InputAvailabilityChanged -= RefreshDialogKeys;

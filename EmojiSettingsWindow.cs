@@ -58,7 +58,7 @@ sealed class EmojiSettingsWindow : Window
     double renderedDpiScale = 1.0;
 
     public event Action InputAvailabilityChanged;
-    public bool CanType => IsVisible && !saving;
+    public bool CanType => IsVisible && !saving && enableToggle.IsChecked == true;
 
     static Brush FrozenBrush(byte r, byte g, byte b)
     {
@@ -75,8 +75,10 @@ sealed class EmojiSettingsWindow : Window
         appliedSymbol = selectedSymbol = EmojiCatalog.NormalizeSymbol(settings.EmojiKeySymbol);
 
         Title = "Emojis";
-        ShowActivated = ShowInTaskbar = false;
+        ShowInTaskbar = false;
         Topmost = settings.AlwaysOnTop;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
 
         statusBadgeText = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold };
         statusBadge = new Border
@@ -178,11 +180,9 @@ sealed class EmojiSettingsWindow : Window
             columns: 7,
             visibleRows: 2,
             cellSize: 46,
-            cellGap: 6,
-            arrowRailWidth: 42,
-            showPageBadge: false,
+            cellGap: 7,
+            tileCornerRadius: 9,
             flashOnClick: false,
-            fadeBaseBrush: SoftKeyPopupDesign.CardSurface,
             onPick: entry =>
             {
                 selectedSymbol = entry.Symbol;
@@ -217,8 +217,12 @@ sealed class EmojiSettingsWindow : Window
             }
         };
         var footerRow = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 8, 0, 0) };
+        countText.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(countText, Dock.Left);
+        DockPanel.SetDock(emojiGrid.PagerControl, Dock.Right);
+        emojiGrid.PagerControl.VerticalAlignment = VerticalAlignment.Center;
         footerRow.Children.Add(countText);
+        footerRow.Children.Add(emojiGrid.PagerControl);
 
         pickerCard = SoftKeySettingsDesign.Card(new StackPanel
         {
@@ -240,7 +244,11 @@ sealed class EmojiSettingsWindow : Window
         applyButton.Click += async (_, _) => await SaveAsync(closeAfterSave: false);
         okButton.Click += async (_, _) => await SaveAsync(closeAfterSave: true);
 
-        enableToggle.Checked += (_, _) => RefreshState();
+        enableToggle.Checked += (_, _) =>
+        {
+            RefreshState();
+            if (IsLoaded) searchBox.Focus();
+        };
         enableToggle.Unchecked += (_, _) => RefreshState();
         colorOption.Checked += (_, _) => OnColorChoiceChanged();
         monoOption.Checked += (_, _) => OnColorChoiceChanged();
@@ -250,6 +258,8 @@ sealed class EmojiSettingsWindow : Window
         {
             double dpi = CurrentDpiScale();
             if (Math.Abs(dpi - renderedDpiScale) > 0.01) RefreshState();
+            InputAvailabilityChanged?.Invoke();
+            if (enableToggle.IsChecked == true) searchBox.Focus();
         };
         Closing += (_, e) => { if (saving && Owner?.IsVisible == true) e.Cancel = true; };
         Closed += (_, _) => closed = true;
@@ -274,7 +284,7 @@ sealed class EmojiSettingsWindow : Window
 
     double CurrentDpiScale() => IsLoaded ? VisualTreeHelper.GetDpi(this).DpiScaleX : 1.0;
 
-    public bool FocusSearchInput() => CanType && (searchBox.IsKeyboardFocusWithin || (Activate() && searchBox.Focus()));
+    public bool FocusSearchInput() => CanType && ((IsActive && searchBox.IsKeyboardFocusWithin) || (Activate() && searchBox.Focus()));
 
     void OnColorChoiceChanged()
     {
@@ -316,6 +326,7 @@ sealed class EmojiSettingsWindow : Window
         pickerCard.Opacity = enabled ? 1.0 : 0.52;
         errorText.Visibility = Visibility.Collapsed;
         SoftKeyButtonDesign.SetApplyState(applyButton, HasChanges, saving);
+        InputAvailabilityChanged?.Invoke();
     }
 
     async Task SaveAsync(bool closeAfterSave)

@@ -13,6 +13,9 @@ using System.Windows.Threading;
 
 sealed class EmojiPickerWindow : Window
 {
+    static readonly Brush CategoryPillHover = FrozenBrush(0xB8, 0xFD, 0xFC, 0xFA);
+    static readonly Brush FooterBorderBrush = FrozenBrush(0xFF, 0xD7, 0xD3, 0xCA);
+
     readonly Action<string> insertEmoji;
     readonly bool colorEnabled;
     readonly Border searchField;
@@ -22,12 +25,16 @@ sealed class EmojiPickerWindow : Window
     readonly TextBlock searchPlaceholderText;
     readonly Border searchCaret;
     readonly DispatcherTimer caretTimer = new() { Interval = TimeSpan.FromMilliseconds(530) };
-    readonly Dictionary<EmojiCategory, Button> categoryButtons = new();
+    readonly Dictionary<EmojiCategory, (Button Button, ContentControl IconHost, Border Indicator)> categoryTabs = new();
     readonly TextBlock categoryTitle = new() { FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.SecondaryText };
     readonly TextBlock rangeText = new() { FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText };
     readonly EmojiArrowGrid emojiGrid;
+    readonly Border previewChip;
+    readonly ContentControl previewChipIconHost = new() { IsHitTestVisible = false };
+    readonly TextBlock previewNameText;
 
     EmojiCategory activeCategory = EmojiCategory.All;
+    EmojiEntry currentHoveredEntry;
     IReadOnlyList<string> recentEmojis;
     double renderedDpiScale = 1.0;
     string searchQuery = "";
@@ -36,6 +43,13 @@ sealed class EmojiPickerWindow : Window
     public bool IsSearchModeActive { get; private set; }
     public string SearchQuery => searchQuery;
     public event Action SearchModeChanged;
+
+    static Brush FrozenBrush(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     public EmojiPickerWindow(IReadOnlyList<string> recentEmojis, bool topmost, bool colorEnabled, Action<string> insertEmoji)
     {
@@ -55,6 +69,8 @@ sealed class EmojiPickerWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         Foreground = SoftKeyPopupDesign.PrimaryText;
         FontFamily = new FontFamily("Segoe UI");
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
 
         var searchIcon = new System.Windows.Shapes.Path
         {
@@ -147,17 +163,25 @@ sealed class EmojiPickerWindow : Window
             Children = { closeButton, searchField }
         };
 
-        var categoryBar = new UniformGrid
-        {
-            Columns = EmojiCatalog.Categories.Length,
-            Margin = new Thickness(0, 0, 0, 7)
-        };
+        var categoryGrid = new UniformGrid { Columns = EmojiCatalog.Categories.Length };
         foreach (var category in EmojiCatalog.Categories)
         {
-            var button = CreateCategoryButton(category);
-            categoryButtons[category.Category] = button;
-            categoryBar.Children.Add(button);
+            var tab = CreateCategoryButton(category);
+            categoryTabs[category.Category] = tab;
+            categoryGrid.Children.Add(tab.Button);
         }
+        var categoryTray = new Border
+        {
+            Background = SoftKeyKeyDesign.TraySurface,
+            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(3),
+            Margin = new Thickness(0, 0, 0, 8),
+            SnapsToDevicePixels = true,
+            UseLayoutRounding = true,
+            Child = categoryGrid
+        };
 
         var metaRow = new DockPanel { LastChildFill = false, Margin = new Thickness(2, 0, 2, 6) };
         DockPanel.SetDock(categoryTitle, Dock.Left);
@@ -168,12 +192,10 @@ sealed class EmojiPickerWindow : Window
         emojiGrid = new EmojiArrowGrid(
             columns: 6,
             visibleRows: 4,
-            cellSize: 44,
-            cellGap: 6,
-            arrowRailWidth: 44,
-            showPageBadge: true,
+            cellSize: 46,
+            cellGap: 7,
+            tileCornerRadius: 9,
             flashOnClick: true,
-            fadeBaseBrush: SoftKeyPopupDesign.DialogSurface,
             onPick: entry =>
             {
                 SetSearchMode(false);
@@ -181,13 +203,59 @@ sealed class EmojiPickerWindow : Window
             },
             colorEnabled: colorEnabled);
         emojiGrid.RangeChanged += () => rangeText.Text = emojiGrid.RangeText;
+        emojiGrid.HoveredEntryChanged += UpdateHoverPreview;
 
-        var body = new StackPanel
+        previewChip = new Border
         {
-            Margin = new Thickness(11),
-            Children = { topRow, categoryBar, metaRow, emojiGrid }
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(6),
+            Background = SoftKeyPopupDesign.CardSurface,
+            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            SnapsToDevicePixels = true,
+            Child = previewChipIconHost
         };
-        Content = SoftKeyPopupDesign.SurfaceFrame(body, SoftKeyPopupDesign.DialogSurface);
+        previewNameText = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = SoftKeyPopupDesign.SecondaryText,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = "Peka på en emoji för namn"
+        };
+        var previewDock = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(previewChip, Dock.Left);
+        previewDock.Children.Add(previewChip);
+        previewDock.Children.Add(previewNameText);
+
+        DockPanel.SetDock(emojiGrid.PagerControl, Dock.Right);
+        emojiGrid.PagerControl.Margin = new Thickness(10, 0, 0, 0);
+        emojiGrid.PagerControl.VerticalAlignment = VerticalAlignment.Center;
+        var footerBar = new Border
+        {
+            Background = SoftKeyPopupDesign.TitleBarSurface,
+            BorderBrush = FooterBorderBrush,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            CornerRadius = new CornerRadius(0, 0, 10, 10),
+            Padding = new Thickness(12, 8, 12, 8),
+            SnapsToDevicePixels = true,
+            Child = new DockPanel
+            {
+                Children = { emojiGrid.PagerControl, previewDock }
+            }
+        };
+
+        var mainBody = new StackPanel
+        {
+            Margin = new Thickness(12, 12, 12, 10),
+            Children = { topRow, categoryTray, metaRow, emojiGrid }
+        };
+        var shell = new StackPanel { Children = { mainBody, footerBar } };
+        Content = SoftKeyPopupDesign.SurfaceFrame(shell, SoftKeyPopupDesign.DialogSurface);
 
         caretTimer.Tick += (_, _) =>
         {
@@ -197,7 +265,11 @@ sealed class EmojiPickerWindow : Window
         Loaded += (_, _) =>
         {
             double dpi = CurrentDpiScale();
-            if (Math.Abs(dpi - renderedDpiScale) > 0.01) RefreshCategoryIcons();
+            if (Math.Abs(dpi - renderedDpiScale) > 0.01)
+            {
+                RefreshCategoryIcons();
+                UpdateHoverPreview(currentHoveredEntry);
+            }
         };
         Closed += (_, _) =>
         {
@@ -319,6 +391,26 @@ sealed class EmojiPickerWindow : Window
             RefreshList(resetPosition: false);
     }
 
+    void UpdateHoverPreview(EmojiEntry entry)
+    {
+        currentHoveredEntry = entry;
+        if (entry == null)
+        {
+            previewChip.Visibility = Visibility.Collapsed;
+            previewChipIconHost.Content = null;
+            previewNameText.Text = "Peka på en emoji för namn";
+            previewNameText.FontWeight = FontWeights.Normal;
+            previewNameText.Foreground = SoftKeyPopupDesign.SecondaryText;
+            return;
+        }
+
+        previewChipIconHost.Content = EmojiRenderer.CreateVisual(entry.Symbol, 18, CurrentDpiScale(), colorEnabled);
+        previewChip.Visibility = Visibility.Visible;
+        previewNameText.Text = entry.Name;
+        previewNameText.FontWeight = FontWeights.SemiBold;
+        previewNameText.Foreground = SoftKeyPopupDesign.PrimaryText;
+    }
+
     void ResetCaretBlink()
     {
         if (!IsSearchModeActive) return;
@@ -346,19 +438,19 @@ sealed class EmojiPickerWindow : Window
         renderedDpiScale = CurrentDpiScale();
         foreach (var info in EmojiCatalog.Categories)
         {
-            if (categoryButtons.TryGetValue(info.Category, out var button))
-                button.Content = EmojiRenderer.CreateVisual(info.Icon, 18, renderedDpiScale, colorEnabled);
+            if (categoryTabs.TryGetValue(info.Category, out var tab))
+                tab.IconHost.Content = EmojiRenderer.CreateVisual(info.Icon, 18, renderedDpiScale, colorEnabled);
         }
     }
 
     void RefreshCategories()
     {
-        foreach (var (category, button) in categoryButtons)
+        foreach (var (category, tab) in categoryTabs)
         {
             bool active = category == activeCategory;
-            button.Background = active ? SoftKeyPopupDesign.FieldSelected : SoftKeyPopupDesign.CardSurface;
-            button.BorderBrush = active ? SoftKeyPopupDesign.Accent : SoftKeyPopupDesign.CardBorder;
-            button.BorderThickness = new Thickness(active ? 1.5 : 1);
+            tab.Button.Background = active ? SoftKeyPopupDesign.CardSurface : Brushes.Transparent;
+            tab.Button.BorderBrush = active ? SoftKeyPopupDesign.CardBorder : Brushes.Transparent;
+            tab.Indicator.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -469,32 +561,53 @@ sealed class EmojiPickerWindow : Window
         return button;
     }
 
-    Button CreateCategoryButton(EmojiCategoryInfo info)
+    (Button Button, ContentControl IconHost, Border Indicator) CreateCategoryButton(EmojiCategoryInfo info)
     {
+        var iconHost = new ContentControl
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        var indicator = new Border
+        {
+            Width = 14,
+            Height = 2.5,
+            CornerRadius = new CornerRadius(1.25),
+            Background = SoftKeyPopupDesign.Accent,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 0, 2),
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false
+        };
+        var content = new Grid
+        {
+            Children = { iconHost, indicator }
+        };
         var button = new Button
         {
-            Height = 32,
-            Margin = new Thickness(1.5, 0, 1.5, 0),
+            Height = 34,
+            Margin = new Thickness(1, 0, 1, 0),
             Padding = new Thickness(0),
-            Background = SoftKeyPopupDesign.CardSurface,
-            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(1),
             ToolTip = info.Title,
             Focusable = false,
-            Template = SoftKeyButtonDesign.ButtonTemplate(8)
+            Template = SoftKeyButtonDesign.ButtonTemplate(7),
+            Content = content
         };
         AutomationProperties.SetName(button, info.Title);
         button.MouseEnter += (_, _) =>
         {
             if (activeCategory == info.Category) return;
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.CardHoverSurface);
-            SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, SoftKeyPopupDesign.CardHoverBorder);
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, CategoryPillHover);
         };
         button.MouseLeave += (_, _) =>
         {
             if (activeCategory == info.Category) return;
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.CardSurface);
-            SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, SoftKeyPopupDesign.CardBorder);
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, Brushes.Transparent);
         };
         button.Click += (_, _) =>
         {
@@ -505,6 +618,6 @@ sealed class EmojiPickerWindow : Window
             RefreshCategories();
             RefreshList(resetPosition: true);
         };
-        return button;
+        return (button, iconHost, indicator);
     }
 }

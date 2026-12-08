@@ -7617,6 +7617,32 @@ static class StartupChecks
                 && Math.Abs(gapWidthAfter - gapWidthBefore) <= 1.5,
                 $"enabling emojis widens the keyboard ({windowWidthBefore:0.#} -> {desktop.ActualWidth:0.#}) with large crisp rendered icon ({(emojiKey.Content as Image)?.Width:0.#} DIP) while preserving the Enter-End gap ({gapWidthBefore:0.#} vs {gapWidthAfter:0.#})");
 
+            Call(desktop, "OpenEmojiSettings");
+            var liveSettingsWin = Field<EmojiSettingsWindow>(desktop, "emojiSettingsWin");
+            try
+            {
+                liveSettingsWin.Left = liveSettingsWin.Top = -10000;
+                Pump();
+                var liveKeyMap = Field<Dictionary<KeyDef, Button>>(desktop, "btn");
+                Button LiveLetterA() => liveKeyMap.First(p => string.Equals(p.Value.Content as string, "a", StringComparison.OrdinalIgnoreCase)).Value;
+                var liveToggle = Field<SoftKeyCheckBox>(liveSettingsWin, "enableToggle");
+                Check(liveSettingsWin.IsVisible && liveSettingsWin.CanType && LiveLetterA().IsEnabled,
+                    "opening EmojiSettingsWindow enables SoftKey typing keys so users can type directly into its search field");
+                liveToggle.IsChecked = false;
+                Pump();
+                Check(!liveSettingsWin.CanType && !LiveLetterA().IsEnabled,
+                    "turning off emojis in EmojiSettingsWindow disables typing into the disabled picker search card");
+                liveToggle.IsChecked = true;
+                Pump();
+                Check(liveSettingsWin.CanType && LiveLetterA().IsEnabled,
+                    "turning emojis back on re-enables SoftKey typing keys immediately");
+            }
+            finally
+            {
+                if (liveSettingsWin?.IsVisible == true) liveSettingsWin.Close();
+                Pump();
+            }
+
             var settingsWin = new EmojiSettingsWindow(desktop.CurrentSettingsSnapshot(), (_, _, _) => Task.FromResult(true));
             try
             {
@@ -7650,12 +7676,41 @@ static class StartupChecks
                 Pump();
                 var closeButton = Descendants<Button>(pickerWin).First(b => AutomationProperties.GetName(b) == "Stäng");
                 var searchButton = Descendants<Button>(pickerWin).First(b => AutomationProperties.GetName(b) == "Sök bland alla emojis");
+                var prevPageButton = Descendants<Button>(pickerWin).First(b => AutomationProperties.GetName(b) == "Föregående sida");
+                var nextPageButton = Descendants<Button>(pickerWin).First(b => AutomationProperties.GetName(b) == "Nästa sida");
+                var pickerGrid = Field<EmojiArrowGrid>(pickerWin, "emojiGrid");
+                var pageLabel = Field<TextBlock>(pickerGrid, "pageLabel");
+                var previewNameText = Field<TextBlock>(pickerWin, "previewNameText");
+                var pageOneFirst = Field<Button[]>(pickerGrid, "cells")[0];
+                var pageOneFirstEntry = (EmojiEntry)pageOneFirst.Tag;
+
                 Check(pickerWin.WindowStyle == WindowStyle.None
                     && !pickerWin.IsActive
                     && closeButton.BorderThickness == new Thickness(0)
                     && Equals(closeButton.Background, Brushes.Transparent)
+                    && Math.Abs(pageOneFirst.ActualWidth - 46) < 0.5
+                    && Math.Abs(pageOneFirst.ActualHeight - 46) < 0.5
+                    && pageOneFirst.Margin == new Thickness(0)
+                    && pageLabel.Text.StartsWith("1 / ", StringComparison.Ordinal)
                     && !Descendants<ScrollViewer>(pickerWin).Any(),
-                    "EmojiPickerWindow has no title bar, never activates on show, uses a frameless × close button, and contains zero scrollbars");
+                    "EmojiPickerWindow uses Alternativ C unclipped 46x46 tiles, compact pager controls, frameless × close button, and zero scrollbars");
+
+                pageOneFirst.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+                Pump();
+                Check(previewNameText.Text == pageOneFirstEntry.Name,
+                    $"hovering an emoji updates the footer preview to its Swedish name ({previewNameText.Text})");
+
+                nextPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                var pageTwoFirstEntry = (EmojiEntry)Field<Button[]>(pickerGrid, "cells")[0].Tag;
+                Check(pageLabel.Text.StartsWith("2 / ", StringComparison.Ordinal)
+                    && prevPageButton.IsEnabled
+                    && pageTwoFirstEntry.Symbol != pageOneFirstEntry.Symbol,
+                    $"clicking Nästa sida advances the emoji grid cleanly ({pageLabel.Text})");
+                prevPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                Check(pageLabel.Text.StartsWith("1 / ", StringComparison.Ordinal),
+                    "clicking Föregående sida returns cleanly to page 1");
 
                 searchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
@@ -7677,7 +7732,6 @@ static class StartupChecks
                     Check(pickerWin.SearchQuery.Equals("kaffe", StringComparison.OrdinalIgnoreCase) && externalKeySends == 0,
                         "typing on SoftKey while emoji search is active updates the emoji query without sending keys to the background window");
 
-                    var pickerGrid = Field<EmojiArrowGrid>(pickerWin, "emojiGrid");
                     var visibleTiles = Field<Button[]>(pickerGrid, "cells").Where(b => b.Visibility == Visibility.Visible).ToArray();
                     Check(visibleTiles.Any(t => t.Tag is EmojiEntry { Symbol: "☕" }),
                         "emoji search filters the grid to matching emojis");
