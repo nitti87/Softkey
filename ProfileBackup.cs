@@ -76,7 +76,12 @@ sealed record KeyboardBackupSection(
     string EmojiKeySymbol = Settings.DefaultEmojiKeySymbol,
     string[] RecentEmojis = null,
     bool EmojiColorEnabled = true,
-    WordSuggestionPlacement WordSuggestionPlacement = WordSuggestionPlacement.Left)
+    WordSuggestionPlacement WordSuggestionPlacement = WordSuggestionPlacement.Left,
+    bool SecondaryKeyLegendsEnabled = true,
+    bool SecondaryAltGrLegendsEnabled = true,
+    bool SecondaryAltGrSlateColor = true,
+    bool SecondaryKeyLegendsHighContrast = false,
+    bool ShareSecondaryKeyLegendsAtSignIn = true)
 {
     public static KeyboardBackupSection From(Settings s) => new(
         s.HorizontalKeyGap,
@@ -108,7 +113,12 @@ sealed record KeyboardBackupSection(
         s.EmojiKeySymbol,
         s.RecentEmojis?.ToArray(),
         s.EmojiColorEnabled,
-        s.WordSuggestionPlacement);
+        s.WordSuggestionPlacement,
+        s.SecondaryKeyLegendsEnabled,
+        s.SecondaryAltGrLegendsEnabled,
+        s.SecondaryAltGrSlateColor,
+        s.SecondaryKeyLegendsHighContrast,
+        s.ShareSecondaryKeyLegendsAtSignIn);
 
     public void ApplyTo(Settings target)
     {
@@ -142,6 +152,11 @@ sealed record KeyboardBackupSection(
         target.RecentEmojis = RecentEmojis?.ToArray();
         target.EmojiColorEnabled = EmojiColorEnabled;
         target.WordSuggestionPlacement = WordSuggestionPlacement;
+        target.SecondaryKeyLegendsEnabled = SecondaryKeyLegendsEnabled;
+        target.SecondaryAltGrLegendsEnabled = SecondaryAltGrLegendsEnabled;
+        target.SecondaryAltGrSlateColor = SecondaryAltGrSlateColor;
+        target.SecondaryKeyLegendsHighContrast = SecondaryKeyLegendsHighContrast;
+        target.ShareSecondaryKeyLegendsAtSignIn = ShareSecondaryKeyLegendsAtSignIn;
         target.Normalize();
     }
 }

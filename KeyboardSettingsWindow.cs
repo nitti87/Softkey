@@ -23,10 +23,19 @@ sealed class KeyboardSettingsWindow : Window
     static readonly Brush SelectedBadgeBorder = FrozenBrush(0xB8, 0xCD, 0xE0);
     static readonly Brush MiniKeyIdleBorder = FrozenBrush(0xD5, 0xD0, 0xC6);
     static readonly Brush MiniEmojiFill = FrozenBrush(0xF5, 0xA6, 0x23);
+    static readonly Brush SecondaryEnabledBadgeSurface = FrozenBrush(0xE7, 0xF1, 0xEB);
+    static readonly Brush SecondaryEnabledBadgeText = FrozenBrush(0x27, 0x5A, 0x3F);
+    static readonly Brush SecondaryDisabledBadgeSurface = FrozenBrush(0xEC, 0xE9, 0xE1);
+    static readonly Brush SecondaryCardDivider = FrozenBrush(0xE6, 0xE2, 0xD9);
+    static readonly Brush MiniModActiveSurface = FrozenBrush(0xE3, 0xEC, 0xF5);
+    static readonly Brush MiniAltGrTargetSurface = FrozenBrush(0xF2, 0xF7, 0xFC);
     static readonly ControlTemplate SuggestionCardTemplate = CreateSuggestionCardTemplate();
 
+    enum SecondaryPreviewLayer { Normal, Shift, AltGr }
+
     readonly record struct Choices(KeyboardLayoutSettings Layout, bool ApplyToSignIn, bool MenuAbove,
-        WordSuggestionPlacement SuggestionPlacement);
+        WordSuggestionPlacement SuggestionPlacement, SecondaryKeyLegendsSettings SecondaryLegends,
+        bool ShareSecondaryAtSignIn);
     readonly Slider horizontal = new(), vertical = new(), fontSize = new();
     readonly List<Button> sampleKeys = new();
     readonly bool previewEmojiEnabled;
@@ -47,6 +56,24 @@ sealed class KeyboardSettingsWindow : Window
         FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText, TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(0, 9, 0, 0)
     };
+    readonly Border secondaryBadge = new()
+    {
+        CornerRadius = new CornerRadius(6),
+        Padding = new Thickness(7, 2, 7, 2),
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    readonly TextBlock secondaryBadgeText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
+    readonly Border secondaryPreviewStage = new()
+    {
+        Background = SuggestionStageSurface, BorderBrush = SuggestionStageBorder, BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(8), Padding = new Thickness(10)
+    };
+    readonly TextBlock secondaryCaption = new()
+    {
+        FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText, TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 8, 0, 0)
+    };
+    SecondaryPreviewLayer secondaryPreviewLayer;
     internal bool IsSaving { get; private set; }
     readonly TextBlock error = new()
     {
@@ -63,12 +90,18 @@ sealed class KeyboardSettingsWindow : Window
 
     public KeyboardSettingsWindow(Settings settings, bool canApplyToSignIn,
         Func<KeyboardLayoutSettings, bool, bool, Task<bool>> save)
-        : this(settings, canApplyToSignIn, (layout, applyToSignIn, menuAbove, _) => save(layout, applyToSignIn, menuAbove))
+        : this(settings, canApplyToSignIn, (layout, applyToSignIn, menuAbove, _, _, _) => save(layout, applyToSignIn, menuAbove))
     {
     }
 
     public KeyboardSettingsWindow(Settings settings, bool canApplyToSignIn,
         Func<KeyboardLayoutSettings, bool, bool, WordSuggestionPlacement, Task<bool>> save)
+        : this(settings, canApplyToSignIn, (layout, applyToSignIn, menuAbove, placement, _, _) => save(layout, applyToSignIn, menuAbove, placement))
+    {
+    }
+
+    public KeyboardSettingsWindow(Settings settings, bool canApplyToSignIn,
+        Func<KeyboardLayoutSettings, bool, bool, WordSuggestionPlacement, SecondaryKeyLegendsSettings, bool, Task<bool>> save)
     {
         Title = "Tangentbordsinställningar";
         ShowActivated = ShowInTaskbar = false;
@@ -164,7 +197,100 @@ sealed class KeyboardSettingsWindow : Window
             }
         };
 
-        // Flik 3: Övriga inställningar
+        // Flik 3: Sekundära tecken (Toggle-design)
+        const string secondaryMainLabel = "Visa sekundära tecken på tangenterna";
+        const string secondaryAltGrLabel = "Visa även AltGr-tecken (@ £ $ { [)";
+        const string secondarySlateLabel = "Färgkoda AltGr i skifferblått";
+        const string secondaryContrastLabel = "Tydligare hörntecken (hög kontrast)";
+        const string secondarySignInLabel = "Visa sekundära tecken vid Windows-inloggning";
+        const string keyCornerGlyph =
+            "M 3,4 H 17 Q 18.5,4 18.5,5.5 V 15 Q 18.5,16.5 17,16.5 H 3 Q 1.5,16.5 1.5,15 V 5.5 Q 1.5,4 3,4 Z " +
+            "M 5.4,7.1 V 8.8 M 5.4,10.2 H 5.45 " +
+            "M 9.6,12.8 C 9.6,11.6 10.6,11 11.7,11 C 12.7,11 13.5,11.6 13.5,12.4 C 13.5,13.2 12.4,13.7 11.3,14.2 L 9.6,14.9 H 13.6";
+
+        var secondaryEnabled = SoftKeySettingsDesign.CheckOption(secondaryMainLabel,
+            "Visar Shift-tecken (! \" # ?) i övre vänstra hörnet på siffer- och symboltangenter.",
+            SoftKeySettingsDesign.Icon(keyCornerGlyph));
+        secondaryEnabled.Focusable = false;
+        secondaryEnabled.IsChecked = settings.SecondaryKeyLegendsEnabled;
+        secondaryEnabled.Margin = new Thickness(0, 10, 0, 10);
+
+        var secondaryAltGr = CreateInlineSwitch(secondaryAltGrLabel,
+            "Visar tredjetecken i nedre högra hörnet, även € på e och µ på m.",
+            settings.SecondaryAltGrLegendsEnabled);
+        var secondarySlate = CreateInlineSwitch(secondarySlateLabel,
+            "Skiljer AltGr-tecken från Shift-tecken med SoftKeys accentfärg.",
+            settings.SecondaryAltGrSlateColor);
+        var secondaryHighContrast = CreateInlineSwitch(secondaryContrastLabel,
+            "Något större och mörkare hörntecken för snabb skanning med HeadMouse.",
+            settings.SecondaryKeyLegendsHighContrast);
+
+        var secondaryOptionsHeading = SoftKeySettingsDesign.Heading("Visning och stil");
+        secondaryOptionsHeading.Margin = new Thickness(6, 2, 0, 4);
+        var secondaryOptionsCard = SoftKeySettingsDesign.Card(new StackPanel
+        {
+            Children =
+            {
+                secondaryOptionsHeading,
+                secondaryAltGr,
+                SecondarySeparator(),
+                secondarySlate,
+                SecondarySeparator(),
+                secondaryHighContrast
+            }
+        });
+        secondaryOptionsCard.Padding = new Thickness(8, 8, 8, 8);
+
+        SoftKeyCheckBox secondarySignIn = null;
+        if (canApplyToSignIn)
+        {
+            secondarySignIn = SoftKeySettingsDesign.CheckOption(secondarySignInLabel,
+                "Visar sekundära tecken även på låsskärmen och PIN-skärmen.",
+                SoftKeySettingsDesign.Icon(SoftKeySettingsDesign.LockGlyph));
+            secondarySignIn.Focusable = false;
+            secondarySignIn.IsChecked = settings.ShareSecondaryKeyLegendsAtSignIn;
+            secondarySignIn.Margin = new Thickness(0, 10, 0, 0);
+        }
+
+        var secondaryBackupNote = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(2, 10, 0, 0),
+            Children =
+            {
+                new Path
+                {
+                    Data = KeyboardWindow.BackupMenuIcon,
+                    Width = 13, Height = 13, Stretch = Stretch.Uniform,
+                    Stroke = SoftKeyPopupDesign.SecondaryText, StrokeThickness = 1.5,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                    StrokeLineJoin = PenLineJoin.Round, Margin = new Thickness(0, 0, 6, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                },
+                new TextBlock
+                {
+                    Text = "Följer Windows aktiva tangentbordslayout och ingår i Arkiv \u2192 Säkerhetskopia\u2026",
+                    FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText, VerticalAlignment = VerticalAlignment.Center
+                }
+            }
+        };
+
+        var secondarySubOptions = new StackPanel { Children = { secondaryOptionsCard } };
+        if (secondarySignIn != null) secondarySubOptions.Children.Add(secondarySignIn);
+
+        var secondarySettings = new StackPanel
+        {
+            Margin = new Thickness(0, 2, 0, 4),
+            Children =
+            {
+                BuildSecondaryPreviewCard(),
+                secondaryEnabled,
+                secondarySubOptions,
+                secondaryBackupNote
+            }
+        };
+
+        // Flik 4: Övriga inställningar
         var beside = SoftKeySettingsDesign.RadioOption("DesktopMenuPlacement", "Bredvid DragKey", "Menyn ligger kvar när titelraden döljs.",
             SoftKeySettingsDesign.Icon(
                 "M 2.5,5.8 H 7.5 " +
@@ -191,27 +317,49 @@ sealed class KeyboardSettingsWindow : Window
             }
         };
 
-        var tabs = SoftKeyTabDesign.Headers("Tangentbord", "Ordförslag", "Övriga inställningar");
+        var tabs = SoftKeyTabDesign.Headers("Tangentbord", "Ordförslag", "Sekundära tecken", "Övriga inställningar");
         var keyboardPage = new ScrollViewer { Content = controls, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var suggestionsPage = new ScrollViewer
         {
             Content = suggestionsSettings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed
         };
+        var secondaryPage = new ScrollViewer
+        {
+            Content = secondarySettings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed
+        };
         var otherPage = new ScrollViewer
         {
             Content = otherSettings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed
         };
-        var pages = new Grid { Margin = new Thickness(0, 12, 0, 0), Children = { keyboardPage, suggestionsPage, otherPage } };
+        var pages = new Grid { Margin = new Thickness(0, 12, 0, 0), Children = { keyboardPage, suggestionsPage, secondaryPage, otherPage } };
         tabs.SelectedIndex = 0;
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
         UpdatePreview();
         RenderSuggestionsPreview(initialSuggestionPlacement);
+        SecondaryKeyLegendsSettings CurrentSecondaryLegends() => new(
+            secondaryEnabled.IsChecked == true,
+            secondaryAltGr.IsChecked == true,
+            secondarySlate.IsChecked == true,
+            secondaryHighContrast.IsChecked == true);
+        void RefreshSecondaryVisualState()
+        {
+            var current = CurrentSecondaryLegends();
+            secondarySubOptions.IsEnabled = current.Enabled;
+            secondarySubOptions.Opacity = current.Enabled ? 1.0 : 0.48;
+            secondarySlate.IsEnabled = current.ShowAltGr;
+            secondarySlate.Opacity = current.ShowAltGr ? 1.0 : 0.48;
+            RenderSecondaryPreview(current, () => RefreshSecondaryPreviewAfterLayerClick());
+        }
+        void RefreshSecondaryPreviewAfterLayerClick() =>
+            RenderSecondaryPreview(CurrentSecondaryLegends(), RefreshSecondaryPreviewAfterLayerClick);
+        RefreshSecondaryVisualState();
 
         var cancel = SoftKeyButtonDesign.Action("Avbryt");
         var apply = SoftKeyButtonDesign.Apply();
         var ok = SoftKeyButtonDesign.Action("OK", true);
         var applied = ReadChoices();
         bool signInPending = false;
+        bool secondarySignInPending = false;
         cancel.IsCancel = ok.IsDefault = true;
         cancel.Click += (_, _) => Close();
         bool closed = false;
@@ -229,6 +377,16 @@ sealed class KeyboardSettingsWindow : Window
             signIn.Checked += ChoiceEdited;
             signIn.Unchecked += ChoiceEdited;
         }
+        foreach (var toggle in new[] { secondaryEnabled, secondaryAltGr, secondarySlate, secondaryHighContrast })
+        {
+            toggle.Checked += SecondaryChoiceEdited;
+            toggle.Unchecked += SecondaryChoiceEdited;
+        }
+        if (secondarySignIn != null)
+        {
+            secondarySignIn.Checked += ChoiceEdited;
+            secondarySignIn.Unchecked += ChoiceEdited;
+        }
         RefreshApplyButton();
 
         WordSuggestionPlacement SelectedSuggestionPlacement()
@@ -239,11 +397,16 @@ sealed class KeyboardSettingsWindow : Window
         }
 
         Choices ReadChoices() => new(new KeyboardLayoutSettings((int)horizontal.Value, (int)vertical.Value, (int)fontSize.Value),
-            signIn?.IsChecked == true, above.IsChecked == true, SelectedSuggestionPlacement());
+            signIn?.IsChecked == true, above.IsChecked == true, SelectedSuggestionPlacement(),
+            CurrentSecondaryLegends(), secondarySignIn?.IsChecked == true);
         Choices ReadStoredChoices() => new(KeyboardLayoutSettings.From(settings),
             canApplyToSignIn && settings.ShareKeyboardLayoutAtSignIn, settings.MenuAboveDragKey,
-            Enum.IsDefined(settings.WordSuggestionPlacement) ? settings.WordSuggestionPlacement : WordSuggestionPlacement.Left);
-        bool HasChanges(Choices choices) => choices != applied || (signInPending && choices.ApplyToSignIn);
+            Enum.IsDefined(settings.WordSuggestionPlacement) ? settings.WordSuggestionPlacement : WordSuggestionPlacement.Left,
+            SecondaryKeyLegendsSettings.From(settings),
+            canApplyToSignIn && settings.ShareSecondaryKeyLegendsAtSignIn);
+        bool HasChanges(Choices choices) => choices != applied
+            || (signInPending && choices.ApplyToSignIn)
+            || (secondarySignInPending && choices.ShareSecondaryAtSignIn);
 
         void LayoutEdited(object sender, RoutedPropertyChangedEventArgs<double> args)
         {
@@ -253,6 +416,13 @@ sealed class KeyboardSettingsWindow : Window
 
         void ChoiceEdited(object sender, RoutedEventArgs args)
         {
+            error.Visibility = Visibility.Collapsed;
+            RefreshApplyButton();
+        }
+
+        void SecondaryChoiceEdited(object sender, RoutedEventArgs args)
+        {
+            RefreshSecondaryVisualState();
             error.Visibility = Visibility.Collapsed;
             RefreshApplyButton();
         }
@@ -276,6 +446,10 @@ sealed class KeyboardSettingsWindow : Window
                 return;
             }
             var storedBefore = ReadStoredChoices();
+            bool waitForSignIn = choices.ApplyToSignIn
+                || (choices.ShareSecondaryAtSignIn && (choices.SecondaryLegends != applied.SecondaryLegends
+                    || choices.ShareSecondaryAtSignIn != applied.ShareSecondaryAtSignIn
+                    || secondarySignInPending));
             IsSaving = true;
             SetSaveControls(false);
             error.Visibility = Visibility.Collapsed;
@@ -283,11 +457,12 @@ sealed class KeyboardSettingsWindow : Window
             KeyboardSettingsProgressWindow progress = null;
             try
             {
-                progress = new KeyboardSettingsProgressWindow(this, choices.ApplyToSignIn);
+                progress = new KeyboardSettingsProgressWindow(this, waitForSignIn);
                 progress.Show();
                 await Dispatcher.Yield(DispatcherPriority.Background);
                 if (closed) return;
-                saved = await save(choices.Layout, choices.ApplyToSignIn, choices.MenuAbove, choices.SuggestionPlacement);
+                saved = await save(choices.Layout, choices.ApplyToSignIn, choices.MenuAbove,
+                    choices.SuggestionPlacement, choices.SecondaryLegends, choices.ShareSecondaryAtSignIn);
                 error.Text = "Kunde inte spara inställningarna. Försök igen.";
             }
             catch (InvalidOperationException ex)
@@ -301,6 +476,7 @@ sealed class KeyboardSettingsWindow : Window
                 {
                     applied = choices;
                     signInPending = false;
+                    secondarySignInPending = false;
                 }
                 else
                 {
@@ -310,6 +486,7 @@ sealed class KeyboardSettingsWindow : Window
                     {
                         applied = storedAfter;
                         signInPending = storedAfter.ApplyToSignIn;
+                        secondarySignInPending = storedAfter.ShareSecondaryAtSignIn;
                     }
                 }
                 IsSaving = false;
@@ -359,14 +536,366 @@ sealed class KeyboardSettingsWindow : Window
             int selected = tabs.SelectedIndex;
             keyboardPage.Visibility = selected == 0 ? Visibility.Visible : Visibility.Collapsed;
             suggestionsPage.Visibility = selected == 1 ? Visibility.Visible : Visibility.Collapsed;
-            otherPage.Visibility = selected == 2 ? Visibility.Visible : Visibility.Collapsed;
-            double newWidth = Math.Min(selected == 0 ? KeyboardPageWidth : OtherSettingsPageWidth, availableWidth);
+            secondaryPage.Visibility = selected == 2 ? Visibility.Visible : Visibility.Collapsed;
+            otherPage.Visibility = selected == 3 ? Visibility.Visible : Visibility.Collapsed;
+            double newWidth = Math.Min(selected is 0 or 2 ? KeyboardPageWidth : OtherSettingsPageWidth, availableWidth);
             panel.Width = newWidth;
             cancel.Width = apply.Width = ok.Width = Math.Min(90, (newWidth - 44) / 3);
 
             SoftKeyTabDesign.ResizePage(pageViewport, pages, newWidth - contentInset, animate);
             SoftKeyTabDesign.AnimateSize(panel, WidthProperty, oldWidth, newWidth, animate);
         }
+    }
+
+    static SoftKeyCheckBox CreateInlineSwitch(string title, string detail, bool isChecked)
+    {
+        var text = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold,
+                    Foreground = SoftKeyPopupDesign.PrimaryText, TextWrapping = TextWrapping.Wrap
+                },
+                new TextBlock
+                {
+                    Text = detail, FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText,
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1.5, 0, 0)
+                }
+            }
+        };
+        var row = SoftKeyCheckBox.InlineSwitch(text, horizontalPadding: 6, verticalPadding: 6);
+        row.Focusable = false;
+        row.IsChecked = isChecked;
+        AutomationProperties.SetName(row, title);
+        AutomationProperties.SetHelpText(row, detail);
+        return row;
+    }
+
+    static Border SecondarySeparator() => SoftKeyPopupDesign.Separator(new Thickness(6, 4, 6, 4));
+
+    Border BuildSecondaryPreviewCard()
+    {
+        secondaryBadge.Child = secondaryBadgeText;
+        DockPanel.SetDock(secondaryBadge, Dock.Right);
+
+        var header = new DockPanel
+        {
+            Margin = new Thickness(0, 0, 0, 8),
+            Children =
+            {
+                secondaryBadge,
+                new TextBlock
+                {
+                    Text = "Förhandsvisning",
+                    FontSize = 13,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = SoftKeyPopupDesign.PrimaryText,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            }
+        };
+
+        return new Border
+        {
+            Background = SoftKeyPopupDesign.CardSurface,
+            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(SoftKeyPopupDesign.CardCornerRadius),
+            Padding = new Thickness(12, 10, 12, 11),
+            Child = new StackPanel { Children = { header, secondaryPreviewStage, secondaryCaption } }
+        };
+    }
+
+    void RenderSecondaryPreview(SecondaryKeyLegendsSettings settings, Action refresh)
+    {
+        if (settings.Enabled)
+        {
+            secondaryBadge.Background = SecondaryEnabledBadgeSurface;
+            secondaryBadgeText.Foreground = SecondaryEnabledBadgeText;
+            secondaryBadgeText.Text = "Aktiv";
+            secondaryCaption.Text = settings.ShowAltGr
+                ? $"Shift visas uppe till vänster och AltGr {(settings.SlateAltGrColor ? "i skifferblått" : "i varmgrått")} nere till höger."
+                : "Endast Shift-tecken visas uppe till vänster. AltGr-hörn är dolda.";
+        }
+        else
+        {
+            secondaryBadge.Background = SecondaryDisabledBadgeSurface;
+            secondaryBadgeText.Foreground = SoftKeyPopupDesign.SecondaryText;
+            secondaryBadgeText.Text = "Avstängd";
+            secondaryCaption.Text = "Endast huvudtecknet visas på tangenterna när inställningen är av.";
+        }
+
+        secondaryPreviewStage.Child = BuildSecondaryMiniWindow(settings, refresh);
+    }
+
+    Border BuildSecondaryMiniWindow(SecondaryKeyLegendsSettings settings, Action refresh)
+    {
+        var titleHint = new TextBlock
+        {
+            Text = "Klicka på Shift eller AltGr",
+            FontSize = 10,
+            Foreground = SoftKeyPopupDesign.SecondaryText,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        DockPanel.SetDock(titleHint, Dock.Right);
+
+        var titleBar = new Border
+        {
+            Height = 20,
+            Background = SoftKeyPopupDesign.TitleBarSurface,
+            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            CornerRadius = new CornerRadius(8, 8, 0, 0),
+            Padding = new Thickness(8, 0, 8, 0),
+            Child = new DockPanel
+            {
+                Children =
+                {
+                    titleHint,
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new Border
+                            {
+                                Width = 6, Height = 6, CornerRadius = new CornerRadius(1.5),
+                                Background = SoftKeyPopupDesign.Accent, VerticalAlignment = VerticalAlignment.Center,
+                                Margin = new Thickness(0, 0, 5, 0)
+                            },
+                            new TextBlock
+                            {
+                                Text = "SoftKey", FontSize = 10, FontWeight = FontWeights.SemiBold,
+                                Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        Brush tlBrush = settings.HighContrast ? SoftKeyKeyDesign.CornerLegendHighContrast : SoftKeyKeyDesign.CornerLegendStandard;
+        Brush brBrush = settings.SlateAltGrColor
+            ? (settings.HighContrast ? SoftKeyKeyDesign.CornerLegendAltGrHighContrast : SoftKeyKeyDesign.CornerLegendAltGrStandard)
+            : (settings.HighContrast ? SoftKeyKeyDesign.CornerLegendHighContrast : SoftKeyKeyDesign.CornerLegendMonoStandard);
+        double cornerFont = settings.HighContrast ? 9.5 : 8.5;
+        double mainFont = settings.HighContrast ? 12.5 : 13.0;
+        double shiftY = settings.HighContrast ? 2.5 : 1.5;
+
+        Grid BuildMiniRow((string Base, string Shift, string AltGr, bool IsLetter, string Mod)[] keys)
+        {
+            var grid = new Grid();
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (i > 0) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition
+                {
+                    Width = new GridLength(keys[i].Mod != null ? 1.45 : 1.0, GridUnitType.Star)
+                });
+            }
+
+            for (int i = 0; i < keys.Length; i++)
+            {
+                var k = keys[i];
+                UIElement tile;
+                if (k.Mod != null)
+                {
+                    bool active = (k.Mod == "Shift" && secondaryPreviewLayer == SecondaryPreviewLayer.Shift)
+                        || (k.Mod == "AltGr" && secondaryPreviewLayer == SecondaryPreviewLayer.AltGr);
+                    var modBtn = new Button
+                    {
+                        Height = 32,
+                        Focusable = false,
+                        Padding = new Thickness(0),
+                        Cursor = Cursors.Hand,
+                        Background = active ? MiniModActiveSurface : SoftKeyPopupDesign.TitleBarSurface,
+                        BorderBrush = active ? SoftKeyPopupDesign.Accent : MiniKeyIdleBorder,
+                        BorderThickness = new Thickness(1, 1, 1, 1.8),
+                        Foreground = active ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.SecondaryText,
+                        Content = new TextBlock { Text = k.Base, FontSize = 10.5, FontWeight = FontWeights.SemiBold }
+                    };
+                    string targetMod = k.Mod;
+                    modBtn.Click += (_, _) =>
+                    {
+                        var clicked = targetMod == "Shift" ? SecondaryPreviewLayer.Shift : SecondaryPreviewLayer.AltGr;
+                        secondaryPreviewLayer = secondaryPreviewLayer == clicked ? SecondaryPreviewLayer.Normal : clicked;
+                        refresh();
+                    };
+                    tile = modBtn;
+                }
+                else
+                {
+                    string main = k.Base, tl = null, br = null;
+                    bool altHit = false;
+                    if (secondaryPreviewLayer == SecondaryPreviewLayer.Shift)
+                    {
+                        main = k.Shift ?? k.Base;
+                        if (settings.Enabled && !k.IsLetter)
+                        {
+                            tl = k.Base;
+                            if (settings.ShowAltGr) br = k.AltGr;
+                        }
+                    }
+                    else if (secondaryPreviewLayer == SecondaryPreviewLayer.AltGr)
+                    {
+                        if (!string.IsNullOrEmpty(k.AltGr))
+                        {
+                            main = k.AltGr;
+                            altHit = true;
+                            if (settings.Enabled) tl = k.Base;
+                        }
+                        else if (settings.Enabled && !k.IsLetter)
+                        {
+                            tl = k.Shift;
+                        }
+                    }
+                    else if (settings.Enabled)
+                    {
+                        if (!k.IsLetter) tl = k.Shift;
+                        if (settings.ShowAltGr) br = k.AltGr;
+                    }
+
+                    bool hasCorners = tl != null || br != null;
+                    var capGrid = new Grid();
+                    if (tl != null)
+                    {
+                        capGrid.Children.Add(new TextBlock
+                        {
+                            Text = tl, FontSize = cornerFont, FontWeight = FontWeights.SemiBold, Foreground = tlBrush,
+                            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                            Margin = new Thickness(3.5, 1.5, 0, 0)
+                        });
+                    }
+                    var mainTb = new TextBlock
+                    {
+                        Text = main, FontSize = mainFont, FontWeight = FontWeights.Bold,
+                        Foreground = altHit ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.PrimaryText,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                    };
+                    if (hasCorners) mainTb.RenderTransform = new TranslateTransform(0, shiftY);
+                    capGrid.Children.Add(mainTb);
+                    if (br != null)
+                    {
+                        capGrid.Children.Add(new TextBlock
+                        {
+                            Text = br, FontSize = cornerFont, FontWeight = FontWeights.SemiBold, Foreground = brBrush,
+                            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                            Margin = new Thickness(0, 0, 3.5, 1.5)
+                        });
+                    }
+                    tile = new Border
+                    {
+                        Height = 32,
+                        CornerRadius = new CornerRadius(5.5),
+                        Background = altHit ? MiniAltGrTargetSurface : SoftKeyPopupDesign.CardSurface,
+                        BorderBrush = altHit ? SoftKeyPopupDesign.ActionBorder : MiniKeyIdleBorder,
+                        BorderThickness = new Thickness(1, 1, 1, 1.8),
+                        Child = capGrid
+                    };
+                }
+                Grid.SetColumn(tile, i * 2);
+                grid.Children.Add(tile);
+            }
+            return grid;
+        }
+
+        var row1 = BuildMiniRow(new (string, string, string, bool, string)[]
+        {
+            ("1", "!", null, false, null),
+            ("2", "\"", "@", false, null),
+            ("3", "#", "£", false, null),
+            ("4", "¤", "$", false, null),
+            ("7", "/", "{", false, null),
+            ("8", "(", "[", false, null),
+            ("9", ")", "]", false, null),
+            ("0", "=", "}", false, null)
+        });
+        var row2 = BuildMiniRow(new (string, string, string, bool, string)[]
+        {
+            ("Shift", null, null, false, "Shift"),
+            ("<", ">", "|", false, null),
+            ("e", "E", "€", true, null),
+            ("m", "M", "µ", true, null),
+            (",", ";", null, false, null),
+            (".", ":", null, false, null),
+            ("-", "_", null, false, null),
+            ("AltGr", null, null, false, "AltGr")
+        });
+        row2.Margin = new Thickness(0, 3, 0, 0);
+
+        var tray = new Border
+        {
+            Background = SoftKeyKeyDesign.TraySurface,
+            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Margin = new Thickness(6),
+            Padding = new Thickness(5),
+            Child = new StackPanel { Children = { row1, row2 } }
+        };
+
+        var layerLabel = secondaryPreviewLayer switch
+        {
+            SecondaryPreviewLayer.Shift => "Shift aktivt",
+            SecondaryPreviewLayer.AltGr => "AltGr aktivt",
+            _ => "Normalläge"
+        };
+        var statusLayer = new TextBlock
+        {
+            Text = layerLabel, FontSize = 10, Foreground = SoftKeyPopupDesign.SecondaryText,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        DockPanel.SetDock(statusLayer, Dock.Right);
+        var statusRow = new Border
+        {
+            BorderBrush = SoftKeyKeyDesign.MutedDivider,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(8, 3, 8, 3),
+            Child = new DockPanel
+            {
+                Children =
+                {
+                    statusLayer,
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Children =
+                        {
+                            new Ellipse
+                            {
+                                Width = 5, Height = 5, Fill = SoftKeyKeyDesign.StatusReadyDot,
+                                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0)
+                            },
+                            new TextBlock
+                            {
+                                Text = "Redo", FontSize = 10, FontWeight = FontWeights.SemiBold,
+                                Foreground = SoftKeyPopupDesign.SecondaryText, VerticalAlignment = VerticalAlignment.Center
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        return new Border
+        {
+            Width = 436,
+            Background = SoftKeyPopupDesign.DialogSurface,
+            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Effect = new DropShadowEffect
+            {
+                Color = ((SolidColorBrush)SoftKeyPopupDesign.PrimaryText).Color,
+                Opacity = 0.10, BlurRadius = 12, ShadowDepth = 2, Direction = 270
+            },
+            Child = new StackPanel { Children = { titleBar, tray, statusRow } }
+        };
     }
 
     Border BuildSuggestionsPreviewCard()

@@ -53,6 +53,11 @@ class Settings
     public int KeyFontSizePercent { get; set; } = DefaultKeyFontSizePercent;
     public bool HasPersonalKeyboardLayout { get; set; }
     public bool ShareKeyboardLayoutAtSignIn { get; set; }
+    public bool SecondaryKeyLegendsEnabled { get; set; } = true;
+    public bool SecondaryAltGrLegendsEnabled { get; set; } = true;
+    public bool SecondaryAltGrSlateColor { get; set; } = true;
+    public bool SecondaryKeyLegendsHighContrast { get; set; } = false;
+    public bool ShareSecondaryKeyLegendsAtSignIn { get; set; } = true;
     public bool HideKeyboardTitleBar { get; set; }
     public bool MenuAboveDragKey { get; set; }
     public WordSuggestionPlacement WordSuggestionPlacement { get; set; } = WordSuggestionPlacement.Left;

@@ -109,6 +109,7 @@ static class StartupChecks
                 WordListRowActions();
                 SuggestionHeight();
                 WordSuggestionPlacementChecks();
+                SecondaryKeyLegendsChecks();
                 EmojiFeatureChecks();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} word-list checks passed.");
@@ -3386,7 +3387,7 @@ static class StartupChecks
             TabControl Tabs(Window window) => Descendants<TabControl>(window).Single();
             void OpenOtherSettings(Window window)
             {
-                Tabs(window).SelectedIndex = 2;
+                Tabs(window).SelectedIndex = 3;
                 FinishTabTransition();
             }
             const string besideLabel = "Bredvid DragKey";
@@ -3425,16 +3426,20 @@ static class StartupChecks
             var tabs = Tabs(dialog);
             var keyboardTab = (TabItem)tabs.Items[0];
             var suggestionsTab = (TabItem)tabs.Items[1];
-            var otherTab = (TabItem)tabs.Items[2];
+            var secondaryTab = (TabItem)tabs.Items[2];
+            var otherTab = (TabItem)tabs.Items[3];
             var compactOption = PlacementOption(dialog, besideLabel);
             Check(tabs.SelectedIndex == 0 && Equals(keyboardTab.Header, "Tangentbord")
                 && Equals(suggestionsTab.Header, "Ordförslag")
+                && Equals(secondaryTab.Header, "Sekundära tecken")
                 && Equals(otherTab.Header, "Övriga inställningar") && h.IsVisible && !compactOption.IsVisible,
                 "the keyboard tab opens first and leaves both menu options on the other tab");
             Border SelectionMark(TabItem tab) => (Border)tab.Template.FindName("SelectionMark", tab);
             Check(Math.Abs(keyboardTab.ActualWidth - otherTab.ActualWidth) <= 1
                 && Math.Abs(keyboardTab.ActualWidth - suggestionsTab.ActualWidth) <= 1
-                && SelectionMark(keyboardTab).IsVisible && !SelectionMark(suggestionsTab).IsVisible && !SelectionMark(otherTab).IsVisible,
+                && Math.Abs(keyboardTab.ActualWidth - secondaryTab.ActualWidth) <= 1
+                && SelectionMark(keyboardTab).IsVisible && !SelectionMark(suggestionsTab).IsVisible
+                && !SelectionMark(secondaryTab).IsVisible && !SelectionMark(otherTab).IsVisible,
                 "the tab strip has equal targets and marks only the selected tab");
             var applyButton = ActionButton(dialog, "Verkställ");
             Check(!applyButton.IsEnabled && applyButton.Opacity < 1, "Apply begins disabled and is visibly subdued");
@@ -7950,6 +7955,117 @@ static class StartupChecks
                 Check(storage.Load("settings.json", new Settings()).WordSuggestionPlacement == WordSuggestionPlacement.Top
                     && Rel(suggestionArea, 0, suggestionArea.ActualHeight).Y <= Rel(keyGrid).Y + 2,
                     "applying Ordförslag placement in KeyboardSettingsWindow persists Top placement and updates the live keyboard");
+            }
+            finally { if (settingsWin?.IsVisible == true) settingsWin.Close(); }
+        }
+        finally
+        {
+            desktop.Close();
+            profile.Delete(true);
+        }
+    }
+
+    static void SecondaryKeyLegendsChecks()
+    {
+        foreach (bool enabled in new[] { false, true })
+            foreach (bool altGr in new[] { false, true })
+                foreach (bool slate in new[] { false, true })
+                    foreach (bool hc in new[] { false, true })
+                    {
+                        var sample = new SecondaryKeyLegendsSettings(enabled, altGr, slate, hc);
+                        Check(SecondaryKeyLegendsSettings.Decode(sample.Encode()) == sample,
+                            $"SecondaryKeyLegendsSettings encodes and decodes ({enabled},{altGr},{slate},{hc})");
+                    }
+        Check(SecondaryKeyLegendsSettings.Decode(null) == null
+            && SecondaryKeyLegendsSettings.Decode(1) == null
+            && SecondaryKeyLegendsSettings.Decode(0x200) == null,
+            "SecondaryKeyLegendsSettings rejects missing presence bit and unknown flags");
+
+        var customSettings = new Settings
+        {
+            SecondaryKeyLegendsEnabled = true,
+            SecondaryAltGrLegendsEnabled = false,
+            SecondaryAltGrSlateColor = false,
+            SecondaryKeyLegendsHighContrast = true,
+            ShareSecondaryKeyLegendsAtSignIn = false
+        };
+        var backupRestored = new Settings();
+        KeyboardBackupSection.From(customSettings).ApplyTo(backupRestored);
+        Check(SecondaryKeyLegendsSettings.From(backupRestored) == SecondaryKeyLegendsSettings.From(customSettings)
+            && !backupRestored.ShareSecondaryKeyLegendsAtSignIn,
+            "KeyboardBackupSection preserves all secondary key legend preferences");
+
+        var profile = Directory.CreateTempSubdirectory("SoftKey-secondary-legends-");
+        var storage = new JsonFileStorage(profile.FullName);
+        storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false });
+        var desktop = new KeyboardWindow(storage);
+        desktop.EnablePreviewClose();
+        try
+        {
+            ShowOffscreen(desktop);
+            Field<DispatcherTimer>(desktop, "desktopTypingTimer").Stop();
+            Field<DispatcherTimer>(desktop, "dwellTimer").Stop();
+
+            var keyButtons = Field<Dictionary<KeyDef, Button>>(desktop, "btn");
+            Button KeyByScan(ushort scan) => keyButtons.Single(pair => !pair.Key.Mod && pair.Key.Scan == scan).Value;
+            var digitTwo = KeyByScan(0x03); // '2'
+            var letterA = KeyByScan(0x1E);  // 'a'
+            string twoTl = (string)digitTwo.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
+            Check(!string.IsNullOrEmpty(twoTl) && (int)digitTwo.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 1
+                && (string)letterA.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) == null
+                && (int)letterA.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 0,
+                "secondary legends appear in corners on symbol/digit keys while leaving simple letters clean");
+
+            Call(desktop, "OpenKeyboardSettings");
+            var settingsWin = Field<KeyboardSettingsWindow>(desktop, "keyboardSettingsWin");
+            try
+            {
+                settingsWin.Left = settingsWin.Top = -10000;
+                Pump();
+                var tabs = Descendants<TabControl>(settingsWin).Single();
+                tabs.SelectedIndex = 2;
+                Pump();
+                Check(Equals(((TabItem)tabs.Items[2]).Header, "Sekundära tecken"),
+                    "tab index 2 is Sekundära tecken");
+
+                SoftKeyCheckBox Toggle(string name) => Descendants<SoftKeyCheckBox>(settingsWin)
+                    .Single(box => AutomationProperties.GetName(box) == name);
+                var mainToggle = Toggle("Visa sekundära tecken på tangenterna");
+                var altGrToggle = Toggle("Visa även AltGr-tecken (@ £ $ { [)");
+                var contrastToggle = Toggle("Tydligare hörntecken (hög kontrast)");
+                var badgeText = Field<TextBlock>(settingsWin, "secondaryBadgeText");
+                var applyButton = Descendants<Button>(settingsWin).Single(b => Equals(b.Content, "Verkställ"));
+
+                Check(mainToggle.IsChecked == true && altGrToggle.IsChecked == true && contrastToggle.IsChecked == false
+                    && badgeText.Text == "Aktiv" && !applyButton.IsEnabled,
+                    "Sekundära tecken tab opens with defaults active and Apply disabled");
+
+                contrastToggle.IsChecked = true;
+                altGrToggle.IsChecked = false;
+                Pump();
+                Check(applyButton.IsEnabled, "toggling secondary key legend switches enables Apply");
+
+                applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                for (int i = 0; i < 80 && (settingsWin.IsSaving || !tabs.IsEnabled); i++) Pump(25);
+                var saved = storage.Load("settings.json", new Settings());
+                Check(!saved.SecondaryAltGrLegendsEnabled && saved.SecondaryKeyLegendsHighContrast
+                    && (string)digitTwo.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty) == null
+                    && (int)digitTwo.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 2,
+                    "applying secondary legend options persists settings and updates live keycaps");
+
+                mainToggle.IsChecked = false;
+                Pump();
+                Check(badgeText.Text == "Avstängd" && !altGrToggle.IsEnabled && applyButton.IsEnabled,
+                    "turning off secondary key legends updates the preview badge and disables sub-toggles");
+
+                applyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                for (int i = 0; i < 80 && (settingsWin.IsSaving || !tabs.IsEnabled); i++) Pump(25);
+                Check(!storage.Load("settings.json", new Settings()).SecondaryKeyLegendsEnabled
+                    && (string)digitTwo.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) == null
+                    && (int)digitTwo.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 0,
+                    "turning off secondary key legends clears all corner legends on the live keyboard");
             }
             finally { if (settingsWin?.IsVisible == true) settingsWin.Close(); }
         }

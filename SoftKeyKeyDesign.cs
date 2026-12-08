@@ -53,6 +53,34 @@ static class SoftKeyKeyDesign
     public static readonly Brush KeySheenLightTopBorder = FrozenBrush(0xD9, 0xFF, 0xFF, 0xFF);
     public static readonly Brush KeySheenDarkTopBorder = FrozenBrush(0x38, 0xFF, 0xFF, 0xFF);
 
+    public static readonly Brush CornerLegendStandard = FrozenBrush(0x6B, 0x66, 0x5D);
+    public static readonly Brush CornerLegendHighContrast = FrozenBrush(0x46, 0x42, 0x3A);
+    public static readonly Brush CornerLegendAltGrStandard = FrozenBrush(0x2B, 0x57, 0x7C);
+    public static readonly Brush CornerLegendAltGrHighContrast = FrozenBrush(0x1E, 0x43, 0x63);
+    public static readonly Brush CornerLegendMonoStandard = FrozenBrush(0x76, 0x71, 0x68);
+    public static readonly TranslateTransform StandardLegendShift = FrozenShift(1.5);
+    public static readonly TranslateTransform HighContrastLegendShift = FrozenShift(2.5);
+
+    public static readonly DependencyProperty TopLeftLegendProperty = DependencyProperty.RegisterAttached(
+        "TopLeftLegend", typeof(string), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
+    public static readonly DependencyProperty BottomRightLegendProperty = DependencyProperty.RegisterAttached(
+        "BottomRightLegend", typeof(string), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
+    public static readonly DependencyProperty TopLeftLegendBrushProperty = DependencyProperty.RegisterAttached(
+        "TopLeftLegendBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(CornerLegendStandard));
+    public static readonly DependencyProperty BottomRightLegendBrushProperty = DependencyProperty.RegisterAttached(
+        "BottomRightLegendBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(CornerLegendAltGrStandard));
+    public static readonly DependencyProperty CornerLegendFontSizeProperty = DependencyProperty.RegisterAttached(
+        "CornerLegendFontSize", typeof(double), typeof(SoftKeyKeyDesign), new PropertyMetadata(9.0));
+    public static readonly DependencyProperty CornerLegendOffsetLevelProperty = DependencyProperty.RegisterAttached(
+        "CornerLegendOffsetLevel", typeof(int), typeof(SoftKeyKeyDesign), new PropertyMetadata(0));
+
+    static TranslateTransform FrozenShift(double y)
+    {
+        var transform = new TranslateTransform(0, y);
+        transform.Freeze();
+        return transform;
+    }
+
     static Brush FrozenBrush(byte r, byte g, byte b) => FrozenBrush(0xFF, r, g, b);
 
     static Brush FrozenBrush(byte a, byte r, byte g, byte b)

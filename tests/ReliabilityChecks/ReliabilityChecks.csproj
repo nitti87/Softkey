@@ -18,6 +18,7 @@
     <Compile Include="../../DesktopContext.cs" Link="DesktopContext.cs" />
     <Compile Include="../../LogonSettings.cs" Link="LogonSettings.cs" />
     <Compile Include="../../KeyboardLayoutSettings.cs" Link="KeyboardLayoutSettings.cs" />
+    <Compile Include="../../SecondaryKeyLegendsSettings.cs" Link="SecondaryKeyLegendsSettings.cs" />
     <Compile Include="../../KeyboardAreaSize.cs" Link="KeyboardAreaSize.cs" />
     <Compile Include="../../AutoclickTimingSettings.cs" Link="AutoclickTimingSettings.cs" />
     <Compile Include="../../SignInDragKeySettings.cs" Link="SignInDragKeySettings.cs" />

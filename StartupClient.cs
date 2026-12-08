@@ -40,12 +40,22 @@ sealed class StartupClient : ISoftKeyStartupService
         return actual;
     }
 
-    public static async Task ApplyKeyboardLayoutAsync(KeyboardLayoutSettings layout, KeyboardAreaSize? area)
+    public static Task ApplyKeyboardLayoutAsync(KeyboardLayoutSettings layout, KeyboardAreaSize? area) =>
+        ApplyKeyboardPreferencesAsync(layout, area, null);
+
+    public static async Task ApplyKeyboardPreferencesAsync(KeyboardLayoutSettings? layout, KeyboardAreaSize? area,
+        SecondaryKeyLegendsSettings? secondaryLegends)
     {
-        bool InstalledMatches() => KeyboardLayoutSettings.ReadInstalled() == layout
-            && (area == null || KeyboardAreaSize.ReadInstalled() == area);
+        if (layout == null && secondaryLegends == null) return;
+        bool InstalledMatches() =>
+            (layout == null || (KeyboardLayoutSettings.ReadInstalled() == layout
+                && (area == null || KeyboardAreaSize.ReadInstalled() == area)))
+            && (secondaryLegends == null || SecondaryKeyLegendsSettings.ReadInstalled() == secondaryLegends);
         if (InstalledMatches()) return;
-        await RequestAsync(new StartupRequest { KeyboardLayout = layout, KeyboardArea = area }, null);
+        await RequestAsync(new StartupRequest
+        {
+            KeyboardLayout = layout, KeyboardArea = area, SecondaryKeyLegends = secondaryLegends
+        }, null);
         if (!InstalledMatches())
             throw new InvalidOperationException("Windows kunde inte bekräfta de sparade tangentbordsinställningarna.");
     }

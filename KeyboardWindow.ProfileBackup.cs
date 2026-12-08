@@ -345,10 +345,12 @@ partial class KeyboardWindow
                     if (syncSignIn)
                     {
                         QueueSignInStep(part, "DragKeys storlek", new StartupRequest { SmallDragKeyIcons = cfg.SmallDragKeyIcons });
-                        if (cfg.ShareKeyboardLayoutAtSignIn)
-                            QueueSignInStep(part, "Tangentbordets layout och storlek", new StartupRequest
+                        if (cfg.ShareKeyboardLayoutAtSignIn || cfg.ShareSecondaryKeyLegendsAtSignIn)
+                            QueueSignInStep(part, "Tangentbordets layout, storlek och hörntecken", new StartupRequest
                             {
-                                KeyboardLayout = KeyboardLayoutSettings.From(cfg), KeyboardArea = CurrentKeyboardArea()
+                                KeyboardLayout = cfg.ShareKeyboardLayoutAtSignIn ? KeyboardLayoutSettings.From(cfg) : null,
+                                KeyboardArea = cfg.ShareKeyboardLayoutAtSignIn ? CurrentKeyboardArea() : null,
+                                SecondaryKeyLegends = cfg.ShareSecondaryKeyLegendsAtSignIn ? SecondaryKeyLegendsSettings.From(cfg) : null
                             });
                     }
                     break;
@@ -432,7 +434,7 @@ partial class KeyboardWindow
     {
         if (request.AutoclickTiming is { } timing) return StartupClient.ApplyAutoclickTimingAsync(timing);
         if (request.SmallDragKeyIcons is { } small) return StartupClient.ApplyDragKeySizeAsync(small);
-        return StartupClient.ApplyKeyboardLayoutAsync(request.KeyboardLayout.Value, request.KeyboardArea);
+        return StartupClient.ApplyKeyboardPreferencesAsync(request.KeyboardLayout, request.KeyboardArea, request.SecondaryKeyLegends);
     }
 
     void ApplyRestoredKeyboardAndDragKeyLive(KeyboardBackupSection kb)
@@ -467,6 +469,7 @@ partial class KeyboardWindow
             UpdateKeyboardMinimumSize();
             ApplyWordSuggestionPlacement(resizeWindow: false);
             ApplyEmojiKeyVisuals(resizeWindow: false);
+            ApplySecondaryKeyLegendsVisuals();
             ApplyKeyboardSpacing();
 
             hasFloatingDragKeyPosition = false;

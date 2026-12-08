@@ -12,7 +12,7 @@ partial class KeyboardWindow
     {
         if (secureMode || desktopSessionSuspended || mainWindowActionsLocked || !CancelMouseAction() || !ReleaseHeldModifiers()) return;
         IntPtr previousForeground = Native.ForegroundWindow;
-        keyboardSettingsWin = new KeyboardSettingsWindow(cfg, useInstalledLayout, SaveKeyboardLayoutAsync) { Owner = this };
+        keyboardSettingsWin = new KeyboardSettingsWindow(cfg, useInstalledLayout, SaveKeyboardSettingsAsync) { Owner = this };
         keyboardSettingsWin.Closed += (_, _) =>
         {
             keyboardSettingsWin = null;
@@ -31,16 +31,31 @@ partial class KeyboardWindow
         }
     }
 
-    async Task<bool> SaveKeyboardLayoutAsync(KeyboardLayoutSettings layout, bool applyToSignIn, bool menuAbove,
-        WordSuggestionPlacement suggestionPlacement)
+    Task<bool> SaveKeyboardLayoutAsync(KeyboardLayoutSettings layout, bool applyToSignIn, bool menuAbove,
+        WordSuggestionPlacement suggestionPlacement) =>
+        SaveKeyboardSettingsAsync(layout, applyToSignIn, menuAbove, suggestionPlacement,
+            SecondaryKeyLegendsSettings.From(cfg), useInstalledLayout && cfg.ShareSecondaryKeyLegendsAtSignIn);
+
+    async Task<bool> SaveKeyboardSettingsAsync(KeyboardLayoutSettings layout, bool applyToSignIn, bool menuAbove,
+        WordSuggestionPlacement suggestionPlacement, SecondaryKeyLegendsSettings secondaryLegends,
+        bool shareSecondaryAtSignIn)
     {
         if (secureMode || desktopSessionSuspended || !layout.IsValid || !Enum.IsDefined(suggestionPlacement)) return false;
-        if (applyToSignIn && !useInstalledLayout) return false;
-        if (!SaveDesktopKeyboardLayout(layout, applyToSignIn, menuAbove, suggestionPlacement)) return false;
-        if (applyToSignIn)
+        if ((applyToSignIn || shareSecondaryAtSignIn) && !useInstalledLayout) return false;
+        var previousSecondary = SecondaryKeyLegendsSettings.From(cfg);
+        bool wasSharingSecondary = cfg.ShareSecondaryKeyLegendsAtSignIn;
+        if (!SaveDesktopKeyboardLayout(layout, applyToSignIn, menuAbove, suggestionPlacement,
+                secondaryLegends, shareSecondaryAtSignIn))
+            return false;
+        KeyboardLayoutSettings? signInLayout = applyToSignIn ? layout : null;
+        KeyboardAreaSize? signInArea = applyToSignIn ? CurrentKeyboardArea() : null;
+        SecondaryKeyLegendsSettings? signInSecondary = shareSecondaryAtSignIn
+            && (secondaryLegends != previousSecondary || !wasSharingSecondary || SecondaryKeyLegendsSettings.ReadInstalled() != secondaryLegends)
+            ? secondaryLegends : null;
+        if (signInLayout != null || signInSecondary != null)
         {
             UpdateLayout();
-            try { await StartupClient.ApplyKeyboardLayoutAsync(layout, CurrentKeyboardArea()); }
+            try { await StartupClient.ApplyKeyboardPreferencesAsync(signInLayout, signInArea, signInSecondary); }
             catch (InvalidOperationException ex)
             {
                 throw new InvalidOperationException($"Inställningarna sparades för skrivbordet. {ex.Message}", ex);
@@ -55,24 +70,31 @@ partial class KeyboardWindow
     }
 
     bool SaveDesktopKeyboardLayout(KeyboardLayoutSettings layout, bool shareLayout, bool menuAbove,
-        WordSuggestionPlacement suggestionPlacement)
+        WordSuggestionPlacement suggestionPlacement, SecondaryKeyLegendsSettings secondaryLegends,
+        bool shareSecondaryAtSignIn)
     {
         var previous = KeyboardLayoutSettings.From(cfg);
         bool wasPersonal = cfg.HasPersonalKeyboardLayout;
         bool wasSharing = cfg.ShareKeyboardLayoutAtSignIn;
         bool wasAbove = cfg.MenuAboveDragKey;
         var previousSuggestions = cfg.WordSuggestionPlacement;
+        var previousSecondary = SecondaryKeyLegendsSettings.From(cfg);
+        bool wasSharingSecondary = cfg.ShareSecondaryKeyLegendsAtSignIn;
+        bool effectiveShareSecondary = useInstalledLayout ? shareSecondaryAtSignIn : wasSharingSecondary;
         bool titleHidden = KeyboardHeaderHidden;
         if (!TrySetDesktopHeader(titleHidden, menuAbove))
             throw new InvalidOperationException("Kunde inte ändra menyplaceringen. Försök igen.");
         if (wasPersonal && previous == layout && wasSharing == shareLayout && wasAbove == menuAbove
-            && previousSuggestions == suggestionPlacement)
+            && previousSuggestions == suggestionPlacement && previousSecondary == secondaryLegends
+            && wasSharingSecondary == effectiveShareSecondary)
             return true;
 
         layout.ApplyTo(cfg);
         cfg.HasPersonalKeyboardLayout = true;
         cfg.ShareKeyboardLayoutAtSignIn = shareLayout;
         cfg.WordSuggestionPlacement = suggestionPlacement;
+        secondaryLegends.ApplyTo(cfg);
+        cfg.ShareSecondaryKeyLegendsAtSignIn = effectiveShareSecondary;
         if (previousSuggestions != suggestionPlacement)
         {
             ApplyWordSuggestionPlacement(resizeWindow: true);
@@ -89,6 +111,8 @@ partial class KeyboardWindow
             {
                 cfg.ShareKeyboardLayoutAtSignIn = wasSharing;
                 cfg.WordSuggestionPlacement = previousSuggestions;
+                previousSecondary.ApplyTo(cfg);
+                cfg.ShareSecondaryKeyLegendsAtSignIn = wasSharingSecondary;
                 if (previousSuggestions != suggestionPlacement)
                 {
                     ApplyWordSuggestionPlacement(resizeWindow: true);
@@ -98,7 +122,12 @@ partial class KeyboardWindow
                 TrySetDesktopHeader(titleHidden, wasAbove);
             }
         }
-        if (saved) ChangeKeyboardLayout(layout);
+        if (saved)
+        {
+            ChangeKeyboardLayout(layout);
+            if (previousSecondary != secondaryLegends)
+                ApplySecondaryKeyLegendsVisuals();
+        }
         return saved;
     }
 
@@ -107,6 +136,12 @@ partial class KeyboardWindow
         var layout = KeyboardLayoutSettings.ReadInstalled() ?? KeyboardLayoutSettings.Default;
         bool layoutChanged = layout != KeyboardLayoutSettings.From(cfg);
         ChangeKeyboardLayout(layout);
+        var secondary = SecondaryKeyLegendsSettings.ReadInstalled() ?? SecondaryKeyLegendsSettings.Default;
+        if (secondary != SecondaryKeyLegendsSettings.From(cfg))
+        {
+            secondary.ApplyTo(cfg);
+            ApplySecondaryKeyLegendsVisuals();
+        }
         var area = KeyboardAreaSize.ReadInstalled();
         bool small = SignInDragKeySettings.ReadSmallSize();
         if (!adaptiveSignIn)

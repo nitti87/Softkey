@@ -29,6 +29,7 @@ sealed class LogonSettings
     {
         var settings = LoadFile(installDirectory).ToSettings();
         KeyboardLayoutSettings.ReadInstalled()?.ApplyTo(settings);
+        SecondaryKeyLegendsSettings.ReadInstalled()?.ApplyTo(settings);
         settings.KeyboardArea = KeyboardAreaSize.ReadInstalled();
         settings.SmallDragKeyIcons = SignInDragKeySettings.ReadSmallSize();
         AutoclickTimingSettings.ReadInstalled()?.ApplyTo(settings);
