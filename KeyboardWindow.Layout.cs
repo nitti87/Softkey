@@ -8,7 +8,7 @@ using System.Windows.Media;
 partial class KeyboardWindow
 {
     const double DesktopHeaderGap = 4, SignInHeaderGap = 6, KeyboardInset = 8;
-    const double FunctionGroupGap = 0.24, NavigationGroupGap = 4, HorizontalSuggestionBarHeight = 46;
+    const double FunctionGroupGap = 0.24, NavigationGroupGap = 4, HorizontalSuggestionBarHeight = 42;
     static readonly Brush KeyboardTray = SoftKeyKeyDesign.TraySurface;
     static readonly Brush SuggestionHeaderSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
     static readonly Brush SuggestionDividerBrush = FrozenBrush(0xEC, 0xE9, 0xE1);
@@ -142,7 +142,7 @@ partial class KeyboardWindow
         var keys = keyboardKeyGrid = BuildKeyDeck(KeyBtn, out var navigation, secureMode,
             BuildEmojiKeyButton(), col => emojiKeyColumn = col, IsDesktopEmojiKeyActive);
 
-        suggestionWorkspace = new Grid();
+        suggestionWorkspace = new Grid { Margin = new Thickness(0, 0, 0, secureMode ? 0 : 4) };
         leftSuggestionColumn = new ColumnDefinition { Width = new GridLength(0, GridUnitType.Star) };
         keyAreaColumn = Col(KeyboardLayout.KeyAreaWeightFor(IsDesktopEmojiKeyActive));
         rightSuggestionColumn = new ColumnDefinition { Width = new GridLength(0, GridUnitType.Star) };
@@ -392,8 +392,8 @@ partial class KeyboardWindow
         if (horizontal)
         {
             emptyCenterStack.Orientation = Orientation.Horizontal;
-            emptyIconBadge.Width = emptyIconBadge.Height = 26;
-            emptySuggestionsIcon.Width = emptySuggestionsIcon.Height = 14;
+            emptyIconBadge.Width = emptyIconBadge.Height = 24;
+            emptySuggestionsIcon.Width = emptySuggestionsIcon.Height = 13;
             emptySuggestionsLabel.FontSize = 11.5;
             emptySuggestionsLabel.Margin = new Thickness(8, 0, 0, 0);
             emptySuggestionsLabel.Visibility = areaSize.Width >= 140 ? Visibility.Visible : Visibility.Collapsed;
@@ -442,15 +442,15 @@ partial class KeyboardWindow
             suggestionCard.Margin = placement switch
             {
                 WordSuggestionPlacement.Right => new Thickness(6, -1, 0, 0),
-                WordSuggestionPlacement.Top => new Thickness(0, 0, 0, 6),
-                WordSuggestionPlacement.Bottom => new Thickness(0, 6, 0, 0),
+                WordSuggestionPlacement.Top => new Thickness(-3, 0, -3, 6),
+                WordSuggestionPlacement.Bottom => new Thickness(-3, 6, -3, 0),
                 _ => new Thickness(0, -1, 6, 0)
             };
             suggestionCardInner.Margin = placement switch
             {
                 WordSuggestionPlacement.Right => new Thickness(7, 0, 1, 1),
-                WordSuggestionPlacement.Top => new Thickness(1, 1, 1, 7),
-                WordSuggestionPlacement.Bottom => new Thickness(1, 7, 1, 1),
+                WordSuggestionPlacement.Top => new Thickness(-2, 1, -2, 7),
+                WordSuggestionPlacement.Bottom => new Thickness(-2, 7, -2, 1),
                 _ => new Thickness(1, 0, 7, 1)
             };
 
@@ -490,8 +490,8 @@ partial class KeyboardWindow
                 passwordActionCaption.TextWrapping = TextWrapping.NoWrap;
                 passwordSuggestionAction.HorizontalAlignment = HorizontalAlignment.Center;
                 passwordSuggestionAction.VerticalAlignment = VerticalAlignment.Center;
-                passwordSuggestionAction.MinHeight = 32;
-                passwordSuggestionAction.Height = 32;
+                passwordSuggestionAction.MinHeight = 30;
+                passwordSuggestionAction.Height = 30;
                 passwordSuggestionAction.Padding = new Thickness(14, 0, 14, 0);
                 passwordSuggestionAction.Margin = placement == WordSuggestionPlacement.Top
                     ? new Thickness(0, 0, 0, 6)

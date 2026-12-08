@@ -1101,20 +1101,25 @@ partial class KeyboardWindow : Window
         };
     }
 
+    static readonly Geometry MenuKeyGlyph = FrozenGeometry(
+        "M 4.8,2.2 H 11.2 Q 13.8,2.2 13.8,4.8 V 11.2 Q 13.8,13.8 11.2,13.8 H 4.8 Q 2.2,13.8 2.2,11.2 V 4.8 Q 2.2,2.2 4.8,2.2 Z " +
+        "M 5.2,5.6 H 10.8 M 5.2,8.1 H 10.8 M 5.2,10.6 H 8.8");
+
     static Viewbox MenuKeyIcon()
     {
         var icon = new System.Windows.Shapes.Path
         {
-            Data = Geometry.Parse("M 2,2 L 14,2 L 14,14 L 2,14 Z M 5,5 H 11 M 5,8 H 11 M 5,11 H 9"),
-            StrokeThickness = 1.35, StrokeLineJoin = PenLineJoin.Round,
+            Data = MenuKeyGlyph,
+            Stretch = Stretch.Uniform,
+            StrokeThickness = 1.45, StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            Width = 16, Height = 16
+            Width = 15, Height = 15, IsHitTestVisible = false
         };
         icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground")
         {
             RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1)
         });
-        return new Viewbox { Width = 16, Height = 16, Child = icon };
+        return new Viewbox { Width = 15, Height = 15, Stretch = Stretch.Uniform, Child = icon, IsHitTestVisible = false };
     }
 
     static Viewbox BackspaceKeyIcon()
