@@ -8009,9 +8009,20 @@ static class StartupChecks
             var keyButtons = Field<Dictionary<KeyDef, Button>>(desktop, "btn");
             Button KeyByScan(ushort scan) => keyButtons.Single(pair => !pair.Key.Mod && pair.Key.Scan == scan).Value;
             var digitTwo = KeyByScan(0x03); // '2'
-            var lessThanKey = KeyByScan(0x56); // '<'
+            var lessThanKey = KeyByScan(0x56); // '<' on Swedish/ISO, may lack AltGr on en-US runners
             var letterA = KeyByScan(0x1E);  // 'a'
             string twoTl = (string)digitTwo.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
+            bool synthesizedIsoLessThan = !Equals(lessThanKey.Content, "<")
+                || lessThanKey.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) == null
+                || lessThanKey.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty) == null;
+            if (synthesizedIsoLessThan)
+            {
+                lessThanKey.Content = "<";
+                lessThanKey.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, ">");
+                lessThanKey.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, "|");
+                lessThanKey.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, 4);
+                desktop.UpdateLayout();
+            }
             var lessThanContent = (DependencyObject)lessThanKey.Template.FindName("KeyLegendContent", lessThanKey);
             var lessThanTopLeft = (TextBlock)lessThanKey.Template.FindName("TopLeftLegend", lessThanKey);
             var lessThanBottomRight = (TextBlock)lessThanKey.Template.FindName("BottomRightLegend", lessThanKey);
@@ -8027,6 +8038,11 @@ static class StartupChecks
                 && (string)letterA.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) == null
                 && (int)letterA.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 0,
                 "secondary legends stay inside rounded key borders, smooth diagonal symbols like <, and leave simple letters clean");
+            if (synthesizedIsoLessThan)
+            {
+                desktop.ApplySecondaryKeyLegendsVisuals();
+                desktop.UpdateLayout();
+            }
 
             Call(desktop, "OpenKeyboardSettings");
             var settingsWin = Field<KeyboardSettingsWindow>(desktop, "keyboardSettingsWin");
