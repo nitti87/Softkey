@@ -27,11 +27,19 @@ partial class KeyboardWindow
             if (mouseActions.IsWindowDragging || manualDragKeyMove || nativeWindowMove) return;
             positionSaveTimer.Stop();
             CaptureWindowPositions();
-            if (secureMode || storage == null) return;
-            var snapshot = cfg.Clone();
-            long version = Interlocked.Increment(ref settingsSaveVersion);
-            _ = Task.Run(() => WriteSettings(snapshot, version));
+            _ = WriteSettingsInBackground();
         };
+    }
+
+    async Task WriteSettingsInBackground(bool reportFailure = false)
+    {
+        if (secureMode || storage == null) return;
+        var snapshot = cfg.Clone();
+        long version = Interlocked.Increment(ref settingsSaveVersion);
+        bool saved = await Task.Run(() => WriteSettings(snapshot, version));
+        if (reportFailure && !saved && !desktopSessionSuspended && !Dispatcher.HasShutdownStarted
+            && version == Volatile.Read(ref settingsSaveVersion))
+            ShowStatusMessage("Kunde inte spara inställningarna");
     }
 
     bool WriteCurrentSettings() => WriteSettings(cfg, Interlocked.Increment(ref settingsSaveVersion));

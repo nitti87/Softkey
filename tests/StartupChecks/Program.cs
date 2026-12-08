@@ -499,30 +499,67 @@ static class StartupChecks
     {
         var folder = Directory.CreateTempSubdirectory("SoftKey-undock-");
         var storage = new JsonFileStorage(folder.FullName);
-        var position = new WindowPosition(40, 40);
         storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false,
-            DragKeyPlacement = DragKeyPlacement.Top, DragKeyPosition = position });
+            DragKeyPlacement = DragKeyPlacement.Top });
         var keyboard = new KeyboardWindow(storage);
         keyboard.EnablePreviewClose();
         try
         {
             ShowOffscreen(keyboard);
-            var saveTimer = Field<DispatcherTimer>(keyboard, "positionSaveTimer");
-            lock (Field<object>(keyboard, "storageWriteLock"))
+            var keyboardHandle = new WindowInteropHelper(keyboard).Handle;
+            Check(WindowPositioning.TryPrimaryWorkArea(out var area)
+                && Native.MoveWithoutActivation(keyboardHandle, area.Left + 20, area.Top + 35),
+                "the undock test places the keyboard over the toolbar's return area");
+            var keyboardPosition = WindowPositioning.Capture(keyboardHandle);
+            var position = new WindowPosition(keyboardPosition.X + 20, keyboardPosition.Y + 40);
+            Field<Settings>(keyboard, "cfg").DragKeyPosition = position;
+            var toolbar = Field<DragKeyWindow>(keyboard, "dragKeyWin");
+            WindowPosition firstVisiblePosition = null;
+            bool aboveKeyboardWhenShown = false;
+            toolbar.IsVisibleChanged += (_, e) =>
             {
-                // Queue the old docked snapshot, then save the undock while the worker is blocked.
+                if (e.NewValue is not true) return;
+                var toolbarHandle = new WindowInteropHelper(toolbar).Handle;
+                firstVisiblePosition ??= WindowPositioning.Capture(toolbarHandle);
+                aboveKeyboardWhenShown = Native.IsWindowAbove(toolbarHandle, keyboardHandle);
+            };
+            var saveTimer = Field<DispatcherTimer>(keyboard, "positionSaveTimer");
+            using var storageBusy = new ManualResetEventSlim();
+            using var releaseStorage = new ManualResetEventSlim();
+            using var storageReleased = new ManualResetEventSlim();
+            var writer = Task.Run(() =>
+            {
+                lock (Field<object>(keyboard, "storageWriteLock"))
+                {
+                    storageBusy.Set();
+                    releaseStorage.Wait(TimeSpan.FromSeconds(5));
+                    storageReleased.Set();
+                }
+            });
+            try
+            {
+                Check(storageBusy.Wait(TimeSpan.FromSeconds(2)), "a background save holds the storage lock");
                 saveTimer.Start();
                 Pump(500);
                 Check(!saveTimer.IsEnabled, "the position save is queued while DragKey is docked");
                 Call(keyboard, "FloatDragKeyFromBackground", new Point(40, 40));
-                Check(storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Floating,
-                    "undocking saves the floating placement immediately");
+                Check(!storageReleased.IsSet && toolbar.IsVisible
+                    && storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Top,
+                    "undocking completes on the UI thread while settings storage is still busy");
+                Check(firstVisiblePosition == position && aboveKeyboardWhenShown
+                    && WindowPositioning.Capture(keyboardHandle) == keyboardPosition,
+                    "DragKey first appears at its saved overlapping position above the stationary keyboard");
             }
-            Pump(500);
+            finally
+            {
+                releaseStorage.Set();
+                writer.GetAwaiter().GetResult();
+            }
+            for (int attempt = 0; attempt < 40 && storage.Load("settings.json", new Settings()).DragKeyPlacement != DragKeyPlacement.Floating; attempt++)
+                Pump(50);
             var saved = storage.Load("settings.json", new Settings());
-            var toolbar = Field<DragKeyWindow>(keyboard, "dragKeyWin");
             var actual = WindowPositioning.Capture(new WindowInteropHelper(toolbar).Handle);
-            Check(saved.DragKeyPlacement == DragKeyPlacement.Floating && saved.DragKeyPosition == actual,
+            Check(saved.DragKeyPlacement == DragKeyPlacement.Floating && saved.DragKeyPosition == actual && actual == position,
                 "the delayed save cannot restore the old docked state over the floating position");
         }
         finally
@@ -3131,10 +3168,10 @@ static class StartupChecks
                         var match = (DragKeyDockMatch)Call(keyboard, "DockMatchFor", new Rect(target, new Size(25, 20)));
                         Check(match.Placement == DragKeyPlacement.Top, "the shared band accepts a top dock at the visible toolbar position");
                         Render(keyboard, Path.Combine(output, "dragkey-menu-band.png"));
-                        Call(keyboard, "SetDragKeyPlacementAt", DragKeyPlacement.Top, 0.0); Pump();
+                        Call(keyboard, "SetDragKeyPlacementAt", DragKeyPlacement.Top, 0.0, null); Pump();
                         Check(host.Parent == band && host.TranslatePoint(default, band).X >= menu.ActualWidth + 12,
                             "the beside setting keeps a left-positioned top dock clear of the menu in the same row");
-                        Call(keyboard, "SetDragKeyPlacementAt", DragKeyPlacement.Top, 1.0); Pump();
+                        Call(keyboard, "SetDragKeyPlacementAt", DragKeyPlacement.Top, 1.0, null); Pump();
                         Check(host.Parent == band, "moving the top dock back to the right restores the shared band");
                     }
                     else if (placement == DragKeyPlacement.Bottom)

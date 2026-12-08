@@ -1052,14 +1052,14 @@ static class Program
             Call(window, "UpdateWindowDrag", Point(lastOrigin.X + 30, lastOrigin.Y + 30));
             Call(window, "CancelMouseAction");
             var canceledPosition = Position(currentToolbar);
-            Call(window, "SetDragKeyPlacementAt", Enum.Parse(assembly.GetType("DragKeyPlacement"), "Top"), 0.4);
+            Call(window, "SetDragKeyPlacementAt", Enum.Parse(assembly.GetType("DragKeyPlacement"), "Top"), 0.4, null);
             Check(ConfigPosition("DragKeyPosition") == canceledPosition, "a canceled move cannot reuse an older return-position snapshot");
             // The bookmark also survives a real close and new instance while docked.
             Close(); window = Create();
             Check(ConfigPosition("DragKeyPosition") == canceledPosition, "docked restart preserves the return position on disk");
             Undock();
             Check(Position((Window)Get(window, "dragKeyWin")) == canceledPosition, "undocking after restart returns to the saved floating position");
-            Call(window, "SetDragKeyPlacementAt", Enum.Parse(assembly.GetType("DragKeyPlacement"), "Left"), 0.2);
+            Call(window, "SetDragKeyPlacementAt", Enum.Parse(assembly.GetType("DragKeyPlacement"), "Left"), 0.2, null);
             var surface = (FrameworkElement)((Window)Get(window, "dragKeyWin")).GetType().GetProperty("Surface").GetValue(Get(window, "dragKeyWin"));
             Call(window, "FloatDragKeyFromBackground", surface.PointToScreen(new Point(1, 1)));
             Check(Position((Window)Get(window, "dragKeyWin")) == canceledPosition, "background/double-click undocking uses the same saved return position");
@@ -1103,7 +1103,7 @@ static class Program
             Check(disk.Load("settings.json", new Settings()).KeyboardPosition == keyboardPosition, "SoftKey dwell movement persists when released");
             DwellMove(toolbar); toolbarPosition = Position(toolbar);
             Check(disk.Load("settings.json", new Settings()).DragKeyPosition == toolbarPosition, "DragKey dwell movement persists when released");
-            Call(window, "SetDragKeyPlacementAt", Enum.Parse(assembly.GetType("DragKeyPlacement"), "Top"), 0.6);
+            Call(window, "SetDragKeyPlacementAt", Enum.Parse(assembly.GetType("DragKeyPlacement"), "Top"), 0.6, null);
             Check(ConfigPosition("DragKeyPosition") == toolbarPosition, "docking preserves the last floating position");
             window.WindowState = WindowState.Minimized; Pump();
             Native.MoveWithoutActivation(new System.Windows.Interop.WindowInteropHelper(toolbar).Handle, 30, 30);

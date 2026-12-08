@@ -146,9 +146,9 @@ partial class KeyboardWindow
         }));
     }
 
-    void KeepDragKeyAboveKeyboard()
+    void KeepDragKeyAboveKeyboard(bool beforeShowing = false)
     {
-        if (dragKeyWin?.IsVisible != true || !IsVisible || WindowState == WindowState.Minimized) return;
+        if (dragKeyWin == null || (!beforeShowing && !dragKeyWin.IsVisible) || !IsVisible || WindowState == WindowState.Minimized) return;
         var dragKey = new WindowInteropHelper(dragKeyWin).Handle;
         // Keep the mouse toolbar independent, so minimizing SoftKey does not hide it.
         // Relative priority also applies when "Always on top" is disabled.

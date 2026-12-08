@@ -172,7 +172,7 @@ partial class KeyboardWindow
         _ => 0
     };
 
-    void SetDragKeyPlacementAt(DragKeyPlacement placement, double position)
+    void SetDragKeyPlacementAt(DragKeyPlacement placement, double position, WindowPosition floatingOrigin = null)
     {
         if (desktopSessionSuspended || !Enum.IsDefined(placement) || mainWindowActionsLocked || changingDragKeyDock) return;
         var returnPosition = dragKeyMoveStartPosition;
@@ -184,24 +184,30 @@ partial class KeyboardWindow
             cfg.DragKeyPosition = returnPosition;
         position = double.IsFinite(position) ? Math.Clamp(position, 0, 1) : 0;
         if (previous == placement && SavedDockPosition(placement) == position) { UpdateDragKeyPresentation(); return; }
+        bool undocking = previous != DragKeyPlacement.Floating && placement == DragKeyPlacement.Floating;
         changingDragKeyDock = true;
         try
         {
             cfg.DragKeyPlacement = placement;
             if (secureMode) UpdateKeyboardMinimumSize();
-            if (previous != DragKeyPlacement.Floating && placement == DragKeyPlacement.Floating)
+            if (undocking)
                 hasFloatingDragKeyPosition = false; // Restore the saved pre-drag position when undocking.
             if (placement == DragKeyPlacement.Top) cfg.DragKeyTopPosition = position;
             else if (placement == DragKeyPlacement.Bottom) cfg.DragKeyBottomPosition = position;
             else if (placement == DragKeyPlacement.Left) cfg.DragKeyLeftPosition = position;
             else if (placement == DragKeyPlacement.Right) cfg.DragKeyRightPosition = position;
             // Reflow inside the existing frame, matching the live preview without a resize or jump.
-            UpdateDragKeyPresentation();
+            UpdateDragKeyPresentation(floatingOrigin);
             cfg.WindowWidth = Width - DockWidth(placement);
             cfg.WindowHeight = Height + hiddenHeaderHeight - DockHeight(placement);
         }
         finally { changingDragKeyDock = false; }
-        SaveSettings();
+        if (undocking)
+        {
+            CaptureWindowPositions();
+            _ = WriteSettingsInBackground(reportFailure: true);
+        }
+        else SaveSettings();
         SuppressCurrentDwell();
     }
 
@@ -224,7 +230,7 @@ partial class KeyboardWindow
         finally { changingDragKeyDock = false; }
     }
 
-    void UpdateDragKeyPresentation()
+    void UpdateDragKeyPresentation(WindowPosition floatingOrigin = null)
     {
         if (desktopSessionSuspended || dragKeyWin == null || dragKeyDockHost == null) return;
         ClearDragKeyDockPreview();
@@ -249,16 +255,22 @@ partial class KeyboardWindow
         else
         {
             dragKeyWin.Content = dragKeyWin.Surface;
-            dragKeyWin.Show();
             if (!hasFloatingDragKeyPosition)
             {
-                if (!WindowPositioning.Restore(new WindowInteropHelper(dragKeyWin).Handle, cfg.DragKeyPosition))
+                // Move the hidden window first so the previous floating position cannot flash on screen.
+                var toolbar = new WindowInteropHelper(dragKeyWin).EnsureHandle();
+                if (!WindowPositioning.Restore(toolbar, floatingOrigin ?? cfg.DragKeyPosition))
                 {
                     var area = SystemParameters.WorkArea;
                     dragKeyWin.Left = Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - dragKeyWin.Width));
                     dragKeyWin.Top = Math.Max(area.Top, Top - dragKeyWin.Height - 8);
                 }
                 hasFloatingDragKeyPosition = true;
+            }
+            if (!dragKeyWin.IsVisible)
+            {
+                KeepDragKeyAboveKeyboard(beforeShowing: true);
+                dragKeyWin.Show();
             }
             KeepDragKeyAboveKeyboard();
         }
@@ -276,11 +288,8 @@ partial class KeyboardWindow
         // Preserve the grab point when the gently scaled dock returns to its unscaled floating form.
         var toDevice = PresentationSource.FromVisual(dragKeyWin.Surface).CompositionTarget.TransformToDevice;
         Vector anchor = toDevice.Transform(new Vector(Math.Clamp(local.X, 1, size.HorizontalWidth - 1), anchorY) * SignInToolbarScale);
-        Point origin = new(screen.X - anchor.X, screen.Y - anchor.Y);
-        SetDragKeyPlacement(DragKeyPlacement.Floating);
-        // Keep the grabbed title in place during reparenting, including scaled displays.
-        Native.MoveWithoutActivation(new WindowInteropHelper(dragKeyWin).Handle, (int)origin.X, (int)origin.Y);
-        hasFloatingDragKeyPosition = true;
+        var origin = new WindowPosition((int)(screen.X - anchor.X), (int)(screen.Y - anchor.Y));
+        SetDragKeyPlacementAt(DragKeyPlacement.Floating, 0, origin);
     }
 
     bool BeginDragKeyMove(Native.POINT point)
