@@ -1360,6 +1360,37 @@ partial class KeyboardWindow : Window
                 bothCornersTrigger.Setters.Add(new Setter(MarginProperty, SoftKeyKeyDesign.IsoPrimaryLegendMargin, "KeyLegend"));
                 template.Triggers.Add(bothCornersTrigger);
             }
+            foreach (string symbol in new[] { "@", "~" })
+            {
+                foreach (bool top in new[] { true, false })
+                {
+                    var target = top ? "TopLeftLegend" : "BottomRightLegend";
+                    var readable = new Trigger { Property = top ? SoftKeyKeyDesign.TopLeftLegendProperty
+                        : SoftKeyKeyDesign.BottomRightLegendProperty, Value = symbol };
+                    readable.Setters.Add(new Setter(TextBlock.FontSizeProperty,
+                        symbol == "@" ? SoftKeyKeyDesign.AtCornerSize : SoftKeyKeyDesign.TildeCornerSize, target));
+                    readable.Setters.Add(new Setter(TextBlock.FontWeightProperty,
+                        symbol == "@" ? FontWeights.SemiBold : FontWeights.Bold, target));
+                    if (symbol == "~")
+                        readable.Setters.Add(new Setter(TextBlock.FontFamilyProperty, SoftKeyKeyDesign.TildeFont, target));
+                    readable.Setters.Add(new Setter(MarginProperty, top
+                        ? new Thickness(1, -1, 0, 0) : new Thickness(0, 0, 1, 1), target));
+                    if (!top)
+                    {
+                        readable.Setters.Add(new Setter(MarginProperty, new Thickness(1.5, 0, 0, 0), "TopLeftLegend"));
+                        readable.Setters.Add(new Setter(MarginProperty, new Thickness(3, 0, 2, 1), "KeyLegend"));
+                    }
+                    template.Triggers.Add(readable);
+                }
+            }
+            var atAbove = new MultiTrigger();
+            atAbove.Conditions.Add(new(SoftKeyKeyDesign.TopLeftLegendProperty, "@"));
+            atAbove.Conditions.Add(new(SoftKeyKeyDesign.BottomRightLegendProperty, null));
+            atAbove.Setters.Add(new Setter(MarginProperty, new Thickness(6, 0, 1, 1), "KeyLegend"));
+            template.Triggers.Add(atAbove);
+            var tilde = new Trigger { Property = ContentProperty, Value = "~" };
+            tilde.Setters.Add(new Setter(FontFamilyProperty, SoftKeyKeyDesign.TildeFont));
+            template.Triggers.Add(tilde);
             var indicatorInactive = new Trigger { Property = SoftKeyKeyDesign.IndicatorBrushProperty, Value = null };
             indicatorInactive.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed, "KeyIndicator"));
             template.Triggers.Add(indicatorInactive);

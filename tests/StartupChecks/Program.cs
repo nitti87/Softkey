@@ -8537,8 +8537,47 @@ static class StartupChecks
         }
     }
 
+    static void CheckSwedishSymbolLegends()
+    {
+        // Exercise Swedish legends independently of the test computer's input language.
+        foreach (var (label, shift, altGr) in new[] { ("2", "\"", "@"), ("¨", "^", "~") })
+        {
+            var key = KeyboardWindow.CreatePreviewKey(KeyboardLayout.Rows.SelectMany(row => row).Single(k => k.Label == label));
+            key.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, shift);
+            key.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, altGr);
+            key.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, 4);
+            void Layout(double width)
+            {
+                var size = new Size(width, 32);
+                KeyboardWindow.SetKeyLegendSize(key, KeyboardLayout.LegendFontSize(36, width + 4), 100, maxKeyHeight: 36);
+                key.Measure(size);
+                key.Arrange(new Rect(size));
+                key.UpdateLayout();
+            }
+            Layout(40);
+            var corner = (TextBlock)key.Template.FindName("BottomRightLegend", key);
+            var main = (FrameworkElement)key.Template.FindName("KeyLegend", key);
+            Rect Bounds(FrameworkElement element) => element.TransformToAncestor(key).TransformBounds(new Rect(element.RenderSize));
+            double wideTop = Bounds(corner).Top;
+            Check(corner.Text == altGr && corner.FontSize >= 13 && corner.FontWeight.ToOpenTypeWeight() >= 600
+                && Bounds(corner).Left > Bounds(main).Right, $"{altGr} is legible beside the regular key label");
+            Layout(22);
+            Check(Bounds(corner).Top < wideTop && new Rect(key.RenderSize).Contains(Bounds(corner))
+                && Equals(key.Content, label), $"{altGr} moves up inside a narrow key without replacing its label");
+            key.Content = altGr;
+            key.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, label);
+            key.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, null);
+            key.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, 1);
+            Layout(22);
+            Check(corner.Visibility == Visibility.Collapsed && Equals(FindKeyContent(key).Content, altGr)
+                && (altGr != "~" || key.FontFamily == SoftKeyKeyDesign.TildeFont),
+                $"AltGr shows {altGr} as the primary symbol and clears its corner");
+        }
+    }
+
     static void SecondaryKeyLegendsChecks()
     {
+        CheckSwedishSymbolLegends();
         foreach (bool enabled in new[] { false, true })
             foreach (bool altGr in new[] { false, true })
                 foreach (bool slate in new[] { false, true })

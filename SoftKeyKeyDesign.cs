@@ -59,6 +59,9 @@ static class SoftKeyKeyDesign
     public static readonly Brush CornerLegendAltGrStandard = FrozenBrush(0x21, 0x5B, 0x86);
     public static readonly Brush CornerLegendAltGrHighContrast = FrozenBrush(0x15, 0x36, 0x52);
     public static readonly Brush CornerLegendMonoStandard = FrozenBrush(0x5A, 0x55, 0x4C);
+    public const double AtCornerSize = 13, TildeCornerSize = 14;
+    // Verdana has a taller wave that remains distinct from a dash at small sizes.
+    public static readonly FontFamily TildeFont = new("Verdana, Segoe UI");
     public static readonly Thickness IsoPrimaryLegendMargin = new(5.5, 0, 2.0, 1.0);
     public static readonly Thickness ShiftOnlyPrimaryLegendMargin = new(1.0, 0, 1.0, 1.0);
     public static readonly TranslateTransform AltGrOnlyPrimaryShift = FrozenShift(-1.5, -1.0);
@@ -216,7 +219,17 @@ sealed class KeyboardKeySurface : Panel
         }
         var faceBounds = new Rect(insetX, insetY, finalSize.Width - 2 * insetX, finalSize.Height - 2 * insetY);
         foreach (UIElement part in InternalChildren)
-            part.Arrange(faceBounds);
+        {
+            var bounds = faceBounds;
+            // A wide AltGr glyph can run into the main label on narrow keys. Lift it only
+            // when their measured widths no longer fit side by side. Keep the hit area intact.
+            if (part is Grid { Children: [TextBlock, TextBlock { Text: "@" or "~" } altGr] } overlay
+                && InternalChildren[1] is Border { Child: KeyboardKeyLegend primary }
+                && primary.HorizontalAlignment == HorizontalAlignment.Left
+                && primary.DesiredSize.Width + altGr.DesiredSize.Width + overlay.Margin.Right > bounds.Width)
+                bounds.Height = Math.Min(bounds.Height, overlay.DesiredSize.Height);
+            part.Arrange(bounds);
+        }
         return finalSize;
     }
 }

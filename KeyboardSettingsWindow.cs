@@ -250,9 +250,9 @@ sealed class KeyboardSettingsWindow : Window
             TextOptions.SetTextRenderingMode(shiftCorner, TextRenderingMode.Grayscale);
             var altGrCorner = new TextBlock
             {
-                Text = "@", FontSize = cornerFont, FontWeight = cornerWeight, Foreground = brBrush,
+                Text = "@", FontSize = SoftKeyKeyDesign.AtCornerSize, FontWeight = FontWeights.SemiBold, Foreground = brBrush,
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 3.0, 1.0)
+                Margin = new Thickness(0, 0, 1, 1)
             };
             TextOptions.SetTextFormattingMode(altGrCorner, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(altGrCorner, TextRenderingMode.Grayscale);
@@ -885,9 +885,10 @@ sealed class KeyboardSettingsWindow : Window
                     {
                         var brTb = new TextBlock
                         {
-                            Text = br, FontSize = cornerFont, FontWeight = cornerWeight, Foreground = brBrush,
+                            Text = br, FontSize = br == "@" ? SoftKeyKeyDesign.AtCornerSize : cornerFont,
+                            FontWeight = br == "@" ? FontWeights.SemiBold : cornerWeight, Foreground = brBrush,
                             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                            Margin = new Thickness(0, 0, 3.0, 1.0)
+                            Margin = new Thickness(0, 0, br == "@" ? 1 : 3, 1)
                         };
                         TextOptions.SetTextFormattingMode(brTb, TextFormattingMode.Display);
                         TextOptions.SetTextRenderingMode(brTb, TextRenderingMode.Grayscale);
