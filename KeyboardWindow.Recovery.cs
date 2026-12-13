@@ -126,32 +126,68 @@ partial class KeyboardWindow
         if (!recoveryStopped) RefreshStatusText();
     }
 
-    string RecoveryReport()
+    RecoveryStatusReport BuildRecoveryStatus()
     {
-        string boot = windowsStart switch
-        {
-            WindowsStart.Interrupted => "Windows startade om oväntat.",
-            WindowsStart.UnfinishedSession => "SoftKey avslutades inte normalt före omstarten. Orsaken är okänd.",
-            WindowsStart.Normal => "Ingen oväntad omstart registrerad.",
-            _ => "Windows startlogg kunde inte bekräftas."
-        };
         var snapshot = latestDriftSnapshot;
-        string profile = ProfileWarning ?? "Tangentbordet svarar. Profilen är inläst.";
-        string signIn = snapshot?.SignIn?.State ?? "Ej kontrollerad";
-        string dwell = cfg.AutoClick ? "på" : "pausat";
-        string detail = $"Autoklick {dwell} · Inloggning {signIn.ToLowerInvariant()}";
-        if (snapshot?.AutoclickAndPrivilege is { Warning: true } privilege) detail += " · " + privilege.Detail;
-        string note = recoveryPending ? "\nNya kopior pausas tills du har granskat kontrollen."
-            : pointSaveFailed ? "\nKunde inte spara den senaste punkten."
-            : incompleteStartupCopy ? "\nStartvalen kunde inte tas med i den senaste punkten." : "";
-        return $"{boot}\n{profile}\n{detail}{note}";
+        bool restartAlert = windowsStart is WindowsStart.Interrupted or WindowsStart.UnfinishedSession;
+        bool profileAlert = ProfileWarning != null;
+        bool privilegeWarning = snapshot?.AutoclickAndPrivilege?.Warning == true;
+        bool hasWarning = restartAlert || profileAlert || pointSaveFailed || incompleteStartupCopy || privilegeWarning;
+
+        string headline = windowsStart switch
+        {
+            WindowsStart.Interrupted => "Oväntad omstart registrerad",
+            WindowsStart.UnfinishedSession => "Avbruten körning upptäcktes",
+            _ when profileAlert => "Profilen behöver kontrolleras",
+            _ when pointSaveFailed => "Kunde inte spara återställningspunkt",
+            _ when incompleteStartupCopy => "Startval saknas i senaste punkten",
+            _ => "Allt startade som det ska"
+        };
+
+        string subtitle = windowsStart switch
+        {
+            WindowsStart.Interrupted => "Windows startade om oväntat före denna session",
+            WindowsStart.UnfinishedSession => "SoftKey avslutades inte normalt före omstarten",
+            _ when profileAlert => ProfileWarning,
+            WindowsStart.Normal => "Tangentbordet svarar  ·  Profilen är inläst",
+            _ => "Tangentbordet svarar  ·  Startloggen kunde inte bekräftas"
+        };
+
+        string badge = recoveryPending ? "Kontroll krävs"
+            : hasWarning ? "Kontrollera"
+            : windowsStart == WindowsStart.Normal ? "Normal start" : "Aktiv";
+
+        string signInState = snapshot?.SignIn?.State ?? "Ej kontrollerad";
+        bool signInWarning = snapshot?.SignIn?.Warning == true;
+        bool signInOk = snapshot?.SignIn is { Warning: false }
+            && !string.Equals(signInState, "Av", StringComparison.OrdinalIgnoreCase);
+
+        string notice = recoveryPending
+            ? "Nya återställningspunkter pausas tills du har granskat kontrollen så att gamla kopior inte skrivs över."
+            : pointSaveFailed ? "Kunde inte spara den senaste återställningspunkten lokalt."
+            : incompleteStartupCopy ? "Startvalen kunde inte tas med i den senaste punkten."
+            : privilegeWarning ? snapshot.AutoclickAndPrivilege.Detail : null;
+
+        return new RecoveryStatusReport(
+            hasWarning,
+            headline,
+            subtitle,
+            badge,
+            cfg.AutoClick ? "Autoklick: På" : "Autoklick: Pausat",
+            cfg.AutoClick,
+            privilegeWarning,
+            $"Inloggning: {signInState}",
+            signInOk,
+            signInWarning,
+            recoveryPending,
+            notice);
     }
 
     void OpenRecovery()
     {
         if (secureMode || desktopSessionSuspended || mainWindowActionsLocked || recoveryPoints == null) return;
         if (!ReleaseHeldModifiers()) return;
-        var dialog = new RecoveryWindow(recoveryPoints, RecoveryReport, ReviewRecovery, DesktopCrashRecovery.OpenWindowsKeyboard,
+        var dialog = new RecoveryWindow(recoveryPoints, BuildRecoveryStatus, ReviewRecovery, DesktopCrashRecovery.OpenWindowsKeyboard,
             RecoveryWindow.OpenEaseOfAccess) { Owner = this, Topmost = cfg.AlwaysOnTop };
         recoveryWindow = dialog;
         dialog.Closed += (_, _) =>

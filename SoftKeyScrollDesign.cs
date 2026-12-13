@@ -17,10 +17,11 @@ static class SoftKeyScrollDesign
 {
     public static readonly Style ScrollBarStyle = CreateScrollBarStyle();
 
-    public static Border CreateEdgeFade(bool bottom)
+    public static Border CreateEdgeFade(bool bottom, Color? surfaceColor = null)
     {
-        var edge = Color.FromArgb(0xF5, 0xFD, 0xFC, 0xFA);
-        var clear = Color.FromArgb(0x00, 0xFD, 0xFC, 0xFA);
+        var baseColor = surfaceColor ?? Color.FromRgb(0xFD, 0xFC, 0xFA);
+        var edge = Color.FromArgb(0xF5, baseColor.R, baseColor.G, baseColor.B);
+        var clear = Color.FromArgb(0x00, baseColor.R, baseColor.G, baseColor.B);
         var brush = new LinearGradientBrush(bottom ? clear : edge, bottom ? edge : clear,
             new Point(0, 0), new Point(0, 1));
         brush.Freeze();
@@ -33,6 +34,32 @@ static class SoftKeyScrollDesign
             Margin = new Thickness(4, 0, 18, bottom ? 1 : 0),
             Background = brush
         };
+    }
+
+    internal static Button CreateStepButton(string accessibleName, string tooltip, string iconGeometry)
+    {
+        var button = SoftKeyButtonDesign.Action("", primary: false);
+        button.Width = 34;
+        button.Height = 34;
+        button.Margin = new Thickness(0);
+        button.Padding = new Thickness(0);
+        button.Focusable = false;
+        button.ToolTip = tooltip;
+        button.Content = new Path
+        {
+            Data = Geometry.Parse(iconGeometry),
+            Width = 13,
+            Height = 13,
+            Stretch = Stretch.Uniform,
+            Stroke = SoftKeyPopupDesign.PrimaryText,
+            StrokeThickness = 1.6,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            IsHitTestVisible = false
+        };
+        AutomationProperties.SetName(button, accessibleName);
+        return button;
     }
 
     public static Border CreateFeedbackToast(TextBlock label)
@@ -323,12 +350,137 @@ static class SoftKeyScrollDesign
         """);
 }
 
+sealed class SoftKeySmoothScroller
+{
+    readonly DispatcherTimer timer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(12) };
+    ScrollViewer scrollViewer;
+    Func<double> readWheelStep;
+    Func<double> readPageStep;
+    bool attachedCommandHandler;
+    bool isAnimating;
+    double startOffset;
+    double targetOffset;
+    double startTimeMs;
+    double durationMs;
+    double lastAnimatedOffset;
+
+    public bool IsAnimating => isAnimating;
+    public event Action ScrollUpdated;
+
+    public SoftKeySmoothScroller()
+    {
+        timer.Tick += OnTick;
+    }
+
+    public void Attach(ScrollViewer viewer, FrameworkElement commandHost = null,
+        Func<double> wheelStep = null, Func<double> pageStep = null)
+    {
+        if (scrollViewer == viewer) return;
+        scrollViewer = viewer;
+        readWheelStep = wheelStep;
+        readPageStep = pageStep;
+        if (scrollViewer == null) return;
+
+        var host = commandHost ?? scrollViewer;
+        if (!attachedCommandHandler)
+        {
+            host.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => Cancel()));
+            CommandManager.AddPreviewExecutedHandler(host, OnPreviewExecuted);
+            host.Unloaded += (_, _) => Cancel();
+            attachedCommandHandler = true;
+        }
+
+        scrollViewer.ScrollChanged += OnScrollChanged;
+        scrollViewer.PreviewMouseWheel += OnPreviewMouseWheel;
+    }
+
+    public void AnimateBy(double delta, double durationMs)
+    {
+        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
+        double origin = isAnimating ? targetOffset : scrollViewer.VerticalOffset;
+        AnimateTo(origin + delta, durationMs);
+    }
+
+    public void AnimateTo(double target, double durationMs)
+    {
+        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
+        target = Math.Clamp(target, 0, scrollViewer.ScrollableHeight);
+        if (!SystemParameters.ClientAreaAnimation || durationMs <= 0 || Math.Abs(target - scrollViewer.VerticalOffset) < 0.5)
+        {
+            Cancel();
+            scrollViewer.ScrollToVerticalOffset(target);
+            ScrollUpdated?.Invoke();
+            return;
+        }
+
+        startOffset = scrollViewer.VerticalOffset;
+        targetOffset = target;
+        startTimeMs = Stopwatch.GetElapsedTime(0).TotalMilliseconds;
+        this.durationMs = durationMs;
+        lastAnimatedOffset = startOffset;
+        isAnimating = true;
+        timer.Start();
+    }
+
+    public void Cancel()
+    {
+        isAnimating = false;
+        timer.Stop();
+    }
+
+    void OnPreviewExecuted(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
+        if (e.Command != ScrollBar.PageUpCommand && e.Command != ScrollBar.PageDownCommand) return;
+        double step = readPageStep?.Invoke() ?? Math.Max(48, scrollViewer.ViewportHeight * 0.72);
+        AnimateBy(e.Command == ScrollBar.PageUpCommand ? -step : step, 240);
+        e.Handled = true;
+    }
+
+    void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
+        double baseStep = readWheelStep?.Invoke() ?? 48.0;
+        double delta = -(e.Delta / 120.0) * baseStep;
+        AnimateBy(delta, 180);
+        e.Handled = true;
+    }
+
+    void OnTick(object sender, EventArgs e)
+    {
+        if (!isAnimating || scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5)
+        {
+            Cancel();
+            return;
+        }
+
+        double elapsed = Stopwatch.GetElapsedTime(0).TotalMilliseconds - startTimeMs;
+        double t = Math.Clamp(elapsed / durationMs, 0.0, 1.0);
+        double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+        double clampedTarget = Math.Clamp(targetOffset, 0, scrollViewer.ScrollableHeight);
+        double next = t >= 1.0
+            ? clampedTarget
+            : Math.Clamp(startOffset + (clampedTarget - startOffset) * eased, 0, scrollViewer.ScrollableHeight);
+        lastAnimatedOffset = next;
+        scrollViewer.ScrollToVerticalOffset(next);
+        if (t >= 1.0) Cancel();
+        ScrollUpdated?.Invoke();
+    }
+
+    void OnScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (isAnimating && Math.Abs(scrollViewer.VerticalOffset - lastAnimatedOffset) > 1.5)
+            Cancel();
+        ScrollUpdated?.Invoke();
+    }
+}
+
 sealed class SoftKeyListPager
 {
     readonly Button scrollUp;
     readonly Button scrollDown;
     readonly TextBlock rangeText;
-    readonly DispatcherTimer scrollAnimTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(12) };
+    readonly SoftKeySmoothScroller scroller = new();
     ListBox listBox;
     ScrollViewer scrollViewer;
     Border topFade;
@@ -336,21 +488,15 @@ sealed class SoftKeyListPager
     double fallbackStride = 36.0;
     int totalCount;
     bool suppressed;
-    bool isAnimatingScroll;
-    double animStartOffset;
-    double animTargetOffset;
-    double animStartTimeMs;
-    double animDurationMs;
-    double lastAnimatedOffset;
 
-    internal bool IsAnimating => isAnimatingScroll;
+    internal bool IsAnimating => scroller.IsAnimating;
     public StackPanel Control { get; }
 
     public SoftKeyListPager()
     {
-        scrollAnimTimer.Tick += OnScrollAnimTick;
-        scrollUp = StepButton("Bläddra upp", "Föregående", "M 7,11 L 7,3 M 3.5,6.5 L 7,3 L 10.5,6.5");
-        scrollDown = StepButton("Bläddra ner", "Nästa", "M 7,3 L 7,11 M 3.5,7.5 L 7,11 L 10.5,7.5");
+        scroller.ScrollUpdated += UpdateNavigation;
+        scrollUp = SoftKeyScrollDesign.CreateStepButton("Bläddra upp", "Föregående", "M 7,11 L 7,3 M 3.5,6.5 L 7,3 L 10.5,6.5");
+        scrollDown = SoftKeyScrollDesign.CreateStepButton("Bläddra ner", "Nästa", "M 7,3 L 7,11 M 3.5,7.5 L 7,11 L 10.5,7.5");
         scrollDown.Margin = new Thickness(6, 0, 10, 0);
         scrollUp.Click += (_, _) => StepScroll(-1);
         scrollDown.Click += (_, _) => StepScroll(1);
@@ -379,9 +525,6 @@ sealed class SoftKeyListPager
         this.bottomFade = bottomFade;
         this.fallbackStride = Math.Max(1.0, fallbackStride);
         VirtualizingPanel.SetScrollUnit(list, ScrollUnit.Pixel);
-        list.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => CancelScrollAnimation()));
-        CommandManager.AddPreviewExecutedHandler(list, OnPreviewExecuted);
-        list.Unloaded += (_, _) => CancelScrollAnimation();
         list.Loaded += (_, _) =>
         {
             EnsureScrollViewer();
@@ -397,7 +540,7 @@ sealed class SoftKeyListPager
     public void Refresh(int itemCount)
     {
         int nextCount = Math.Max(0, itemCount);
-        if (nextCount != totalCount) CancelScrollAnimation();
+        if (nextCount != totalCount) scroller.Cancel();
         totalCount = nextCount;
         EnsureScrollViewer();
         UpdateNavigation();
@@ -414,11 +557,13 @@ sealed class SoftKeyListPager
     {
         EnsureScrollViewer();
         if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
+        scroller.AnimateBy(direction * StepSize(), 240);
+    }
+
+    double StepSize()
+    {
         double stride = MeasureItemStride();
-        double step = Math.Max(stride, scrollViewer.ViewportHeight - stride);
-        double origin = isAnimatingScroll ? animTargetOffset : scrollViewer.VerticalOffset;
-        double target = Math.Clamp(origin + direction * step, 0, scrollViewer.ScrollableHeight);
-        AnimateScrollTo(target, durationMs: 240);
+        return scrollViewer != null ? Math.Max(stride, scrollViewer.ViewportHeight - stride) : stride;
     }
 
     void EnsureScrollViewer()
@@ -427,93 +572,9 @@ sealed class SoftKeyListPager
         listBox.ApplyTemplate();
         scrollViewer = SoftKeyScrollDesign.FindScrollViewer(listBox);
         if (scrollViewer == null) return;
-        scrollViewer.ScrollChanged += OnScrollChanged;
-        scrollViewer.SizeChanged += OnScrollSizeChanged;
-        scrollViewer.PreviewMouseWheel += OnPreviewMouseWheel;
+        scroller.Attach(scrollViewer, listBox, () => MeasureItemStride() * 2.5, StepSize);
+        scrollViewer.SizeChanged += (_, _) => UpdateNavigation();
     }
-
-    void OnPreviewExecuted(object sender, ExecutedRoutedEventArgs e)
-    {
-        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
-        if (e.Command == ScrollBar.PageUpCommand)
-        {
-            StepScroll(-1);
-            e.Handled = true;
-        }
-        else if (e.Command == ScrollBar.PageDownCommand)
-        {
-            StepScroll(1);
-            e.Handled = true;
-        }
-    }
-
-    void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
-    {
-        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
-        double stride = MeasureItemStride();
-        double delta = -(e.Delta / 120.0) * (stride * 2.5);
-        double origin = isAnimatingScroll ? animTargetOffset : scrollViewer.VerticalOffset;
-        double target = Math.Clamp(origin + delta, 0, scrollViewer.ScrollableHeight);
-        AnimateScrollTo(target, durationMs: 180);
-        e.Handled = true;
-    }
-
-    void AnimateScrollTo(double target, double durationMs)
-    {
-        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
-        target = Math.Clamp(target, 0, scrollViewer.ScrollableHeight);
-        if (!SystemParameters.ClientAreaAnimation || durationMs <= 0 || Math.Abs(target - scrollViewer.VerticalOffset) < 0.5)
-        {
-            CancelScrollAnimation();
-            scrollViewer.ScrollToVerticalOffset(target);
-            UpdateNavigation();
-            return;
-        }
-
-        animStartOffset = scrollViewer.VerticalOffset;
-        animTargetOffset = target;
-        animStartTimeMs = Stopwatch.GetElapsedTime(0).TotalMilliseconds;
-        animDurationMs = durationMs;
-        lastAnimatedOffset = animStartOffset;
-        isAnimatingScroll = true;
-        scrollAnimTimer.Start();
-    }
-
-    void OnScrollAnimTick(object sender, EventArgs e)
-    {
-        if (!isAnimatingScroll || scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5)
-        {
-            CancelScrollAnimation();
-            return;
-        }
-
-        double elapsed = Stopwatch.GetElapsedTime(0).TotalMilliseconds - animStartTimeMs;
-        double t = Math.Clamp(elapsed / animDurationMs, 0.0, 1.0);
-        double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-        double clampedTarget = Math.Clamp(animTargetOffset, 0, scrollViewer.ScrollableHeight);
-        double next = t >= 1.0
-            ? clampedTarget
-            : Math.Clamp(animStartOffset + (clampedTarget - animStartOffset) * eased, 0, scrollViewer.ScrollableHeight);
-        lastAnimatedOffset = next;
-        scrollViewer.ScrollToVerticalOffset(next);
-        if (t >= 1.0) CancelScrollAnimation();
-        UpdateNavigation();
-    }
-
-    void CancelScrollAnimation()
-    {
-        isAnimatingScroll = false;
-        scrollAnimTimer.Stop();
-    }
-
-    void OnScrollChanged(object sender, ScrollChangedEventArgs e)
-    {
-        if (isAnimatingScroll && Math.Abs(scrollViewer.VerticalOffset - lastAnimatedOffset) > 1.5)
-            CancelScrollAnimation();
-        UpdateNavigation();
-    }
-
-    void OnScrollSizeChanged(object sender, SizeChangedEventArgs e) => UpdateNavigation();
 
     double MeasureItemStride()
     {
@@ -582,31 +643,5 @@ sealed class SoftKeyListPager
     {
         button.IsEnabled = enabled;
         button.Opacity = enabled ? 1.0 : 0.42;
-    }
-
-    static Button StepButton(string accessibleName, string tooltip, string iconGeometry)
-    {
-        var button = SoftKeyButtonDesign.Action("", primary: false);
-        button.Width = 34;
-        button.Height = 34;
-        button.Margin = new Thickness(0);
-        button.Padding = new Thickness(0);
-        button.Focusable = false;
-        button.ToolTip = tooltip;
-        button.Content = new Path
-        {
-            Data = Geometry.Parse(iconGeometry),
-            Width = 13,
-            Height = 13,
-            Stretch = Stretch.Uniform,
-            Stroke = SoftKeyPopupDesign.PrimaryText,
-            StrokeThickness = 1.6,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
-            IsHitTestVisible = false
-        };
-        AutomationProperties.SetName(button, accessibleName);
-        return button;
     }
 }

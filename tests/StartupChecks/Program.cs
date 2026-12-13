@@ -1128,11 +1128,19 @@ static class StartupChecks
                 "an unexpected restart warns without rotating or silently replacing data");
             Call(kb, "OpenRecovery");
             var dialog = Field<RecoveryWindow>(kb, "recoveryWindow");
-            Button[] Choices() => Descendants<Button>(dialog).Where(b => b.Content is string text && text.Contains("Granska")).ToArray();
+            Button[] Choices() => Descendants<Button>(dialog)
+                .Where(b => (AutomationProperties.GetName(b) ?? "").Contains("Granska", StringComparison.Ordinal))
+                .ToArray();
             WaitUntil(() => Choices().Length == 5);
-            Check(Choices().All(b => b.ActualHeight >= 36) && Descendants<Button>(dialog).Any(b => Equals(b.Content, "Prova skärmtangentbordet")),
-                "the recovery panel offers five large preview targets and a Windows keyboard test");
-            if (output != null) Render(dialog, Path.Combine(output, "recovery-points.png"));
+            Check(Choices().All(b => b.ActualHeight >= 48)
+                && Descendants<Button>(dialog).Any(b => Equals(b.Content, "Prova skärmtangentbordet"))
+                && Descendants<Button>(dialog).Any(b => Equals(b.Content, "Öppna Hjälpmedelscenter")),
+                "the recovery panel offers five large preview cards and both Windows fallback actions");
+            if (output != null)
+            {
+                Directory.CreateDirectory(output);
+                Render(dialog, Path.Combine(output, "recovery-points.png"));
+            }
             Choices()[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitUntil(() => Field<ProfileBackupWindow>(kb, "profileBackupWindow") != null);
             var review = Field<ProfileBackupWindow>(kb, "profileBackupWindow");
@@ -1156,6 +1164,15 @@ static class StartupChecks
             WaitUntil(() => Field<Task>(kb, "pendingRecovery").IsCompleted);
             Check(!Field<bool>(kb, "recoveryPending") && points.Open(points.Inspect().Points.First()).Words.ContainsKey("senare"),
                 "a reviewed boot resumes automatic backup without repeating the warning");
+            if (output != null)
+            {
+                Call(kb, "OpenRecovery");
+                var cleanDialog = Field<RecoveryWindow>(kb, "recoveryWindow");
+                WaitUntil(() => Descendants<Button>(cleanDialog).Any(b =>
+                    (AutomationProperties.GetName(b) ?? "").Contains("Granska", StringComparison.Ordinal)));
+                Render(cleanDialog, Path.Combine(output, "recovery-points-normal.png"));
+                cleanDialog.Close();
+            }
             kb.Close();
             Check(!Field<DispatcherTimer>(kb, "recoveryTimer").IsEnabled, "closing the keyboard stops the backup schedule");
             Check(points.State.Load<WindowsRestartCheck.Run>("run.json", null) is { Closed: true },
