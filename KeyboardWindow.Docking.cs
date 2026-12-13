@@ -334,6 +334,7 @@ partial class KeyboardWindow
     bool FinishWindowDrag()
     {
         bool moveToolbar = mouseActions.IsWindowDragging && draggedWindow == dragKeyWin;
+        bool movedEmoji = mouseActions.IsWindowDragging && draggedWindow == emojiPickerWin;
         bool movedWindow = mouseActions.IsWindowDragging;
         var returnPosition = dragKeyMoveStartPosition;
         var placement = dragKeyPreviewPlacement;
@@ -345,7 +346,7 @@ partial class KeyboardWindow
             try { SetDragKeyPlacementAt(placement, position); }
             finally { dragKeyMoveStartPosition = null; }
         }
-        else if (released && movedWindow) SavePositionInBackground();
+        else if (released && movedWindow && !movedEmoji) SavePositionInBackground();
         return released;
     }
 

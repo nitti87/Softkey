@@ -312,12 +312,14 @@ partial class KeyboardWindow
         {
             if (Native.GetCursorPos(out var point)) FloatDragKeyFromBackground(new Point(point.X, point.Y));
         }
-        else if (target is DwellTarget.MoveKeyboard or DwellTarget.MoveDragKey)
+        else if (target is DwellTarget.MoveKeyboard or DwellTarget.MoveDragKey or DwellTarget.MoveEmojiPicker)
         {
             if (Native.GetCursorPos(out var point))
                 ReportInputResult(target == DwellTarget.MoveKeyboard
                     ? secureMode ? BeginSignInWindowDrag(point) : BeginWindowDrag(this, point)
-                    : BeginDragKeyMove(point));
+                    : target == DwellTarget.MoveEmojiPicker
+                        ? BeginWindowDrag(emojiPickerWin, point)
+                        : BeginDragKeyMove(point));
         }
         else if (target is DwellTarget.External or DwellTarget.DragDrop)
         {

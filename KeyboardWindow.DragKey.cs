@@ -256,8 +256,9 @@ partial class KeyboardWindow
             || !mouseActions.BeginWindowDrag()) return false;
         CloseMenu();
         draggedWindow = window;
-        if (!resizing && window == this) Mouse.OverrideCursor = Cursors.SizeAll;
+        if (!resizing && (window == this || window == emojiPickerWin)) Mouse.OverrideCursor = Cursors.SizeAll;
         if (window == dragKeyWin) dragKeyMoveStartPosition = new WindowPosition(bounds.Left, bounds.Top);
+        else if (window == emojiPickerWin) emojiPickerWin.MarkManuallyMoved();
         windowResizeEdges = WindowResizeEdges.None;
         windowDragHandle = new WindowInteropHelper(window).Handle;
         windowDragPointer = point;
@@ -344,7 +345,7 @@ partial class KeyboardWindow
             x = bounded.Left;
             y = bounded.Top;
         }
-        else if (draggedWindow == dragKeyWin)
+        else if (draggedWindow == dragKeyWin || draggedWindow == emojiPickerWin)
         {
             var bounded = DragKeyScreenBounds.ConstrainToWorkArea(new Native.RECT
             {
@@ -392,6 +393,10 @@ partial class KeyboardWindow
             return DwellTarget.None;
         if (!mainWindowActionsLocked && mouseActions.IsDragSelected)
         {
+            if (emojiPickerWin?.IsVisible == true
+                && Native.IsWindowAt(point, new WindowInteropHelper(emojiPickerWin).Handle)
+                && emojiPickerWin.IsMoveAreaAt(screen))
+                return DwellTarget.MoveEmojiPicker;
             var handle = new WindowInteropHelper(this).Handle;
             int hit = Native.HitTestAt(point, handle);
             var resize = WindowResizeGeometry.Target(WindowResizeGeometry.FromHitTest(hit));

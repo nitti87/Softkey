@@ -7977,8 +7977,21 @@ static class StartupChecks
                 var pageOneFirst = Field<Button[]>(pickerGrid, "cells")[0];
                 var pageOneFirstEntry = (EmojiEntry)pageOneFirst.Tag;
 
+                var previewDir = Environment.GetEnvironmentVariable("SOFTKEY_WORDLIST_PREVIEW_DIR");
+                if (!string.IsNullOrWhiteSpace(previewDir))
+                {
+                    Directory.CreateDirectory(previewDir);
+                    Render(pickerWin, Path.Combine(previewDir, "emoji-picker-drag-header.png"));
+                }
+                var dragHeader = Field<Border>(pickerWin, "dragHeader");
+                var gripScreen = dragHeader.PointToScreen(new Point(dragHeader.ActualWidth / 2, dragHeader.ActualHeight / 2));
+                var closeScreen = closeButton.PointToScreen(new Point(closeButton.ActualWidth / 2, closeButton.ActualHeight / 2));
+
                 Check(pickerWin.WindowStyle == WindowStyle.None
                     && !pickerWin.IsActive
+                    && dragHeader.IsVisible
+                    && pickerWin.IsMoveAreaAt(gripScreen)
+                    && !pickerWin.IsMoveAreaAt(closeScreen)
                     && closeButton.BorderThickness == new Thickness(0)
                     && Equals(closeButton.Background, Brushes.Transparent)
                     && Math.Abs(pageOneFirst.ActualWidth - 46) < 0.5
@@ -7986,7 +7999,7 @@ static class StartupChecks
                     && pageOneFirst.Margin == new Thickness(0)
                     && pageLabel.Text.StartsWith("1 / ", StringComparison.Ordinal)
                     && !Descendants<ScrollViewer>(pickerWin).Any(),
-                    "EmojiPickerWindow uses Alternativ C unclipped 46x46 tiles, compact pager controls, frameless × close button, and zero scrollbars");
+                    "EmojiPickerWindow uses a clean drag grip header, Alternativ C unclipped 46x46 tiles, compact pager controls, frameless × close button, and zero scrollbars");
 
                 pageOneFirst.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
                 Pump();
@@ -8045,6 +8058,41 @@ static class StartupChecks
                 }
             }
             finally { if (pickerWin.IsVisible) pickerWin.Close(); }
+
+            Call(desktop, "OpenEmojiPicker");
+            try
+            {
+                Pump();
+                var livePicker = Field<EmojiPickerWindow>(desktop, "emojiPickerWin");
+                var liveHandle = new WindowInteropHelper(livePicker).Handle;
+                Native.GetWindowRect(liveHandle, out var defaultBounds);
+                WindowPositioning.TryWorkArea(defaultBounds, out var workArea);
+                int movedX = Math.Abs(defaultBounds.Left - (workArea.Left + 80)) > 20 ? workArea.Left + 80 : workArea.Left + 180;
+                int movedY = Math.Abs(defaultBounds.Top - (workArea.Top + 60)) > 20 ? workArea.Top + 60 : workArea.Top + 160;
+                Check(!livePicker.HasManualPosition && livePicker.MoveToWorkAreaPosition(movedX, movedY),
+                    "EmojiPickerWindow can be moved freely within the screen work area");
+                Native.GetWindowRect(liveHandle, out var movedBounds);
+                Call(desktop, "PositionEmojiPicker");
+                Native.GetWindowRect(liveHandle, out var afterRepositionBounds);
+                Check(livePicker.HasManualPosition
+                    && !livePicker.IsActive
+                    && movedBounds.Left != defaultBounds.Left
+                    && afterRepositionBounds.Left == movedBounds.Left
+                    && afterRepositionBounds.Top == movedBounds.Top,
+                    "a manually moved EmojiPickerWindow stays where placed without stealing focus");
+
+                Call(desktop, "CloseEmojiPicker", false);
+                Pump();
+                Call(desktop, "OpenEmojiPicker");
+                Pump();
+                var reopenedPicker = Field<EmojiPickerWindow>(desktop, "emojiPickerWin");
+                Native.GetWindowRect(new WindowInteropHelper(reopenedPicker).Handle, out var reopenedBounds);
+                Check(!reopenedPicker.HasManualPosition
+                    && reopenedBounds.Left == defaultBounds.Left
+                    && reopenedBounds.Top == defaultBounds.Top,
+                    "reopening EmojiPickerWindow restores its default position beside the keyboard");
+            }
+            finally { Call(desktop, "CloseEmojiPicker", false); }
         }
         finally
         {
@@ -8402,11 +8450,21 @@ static class StartupChecks
                 Render(wordWin, Path.Combine(previewDir, "vanliga-ord-top.png"));
 
             downBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Pump();
-            Check(viewer.VerticalOffset > 0.5 && upBtn.IsEnabled && Math.Abs(upBtn.Opacity - 1.0) < 0.01
+            if (SystemParameters.ClientAreaAnimation)
+                Check(pager.IsAnimating, "clicking Bläddra ner starts a smooth animated scroll");
+            Pump(320);
+            Check(viewer.VerticalOffset > 0.5 && !pager.IsAnimating && upBtn.IsEnabled && Math.Abs(upBtn.Opacity - 1.0) < 0.01
                 && !range.Text.StartsWith("Visar 1\u2013", StringComparison.Ordinal)
                 && topFade.Visibility == Visibility.Visible,
-                "clicking Bläddra ner scrolls the word list, updates range text, and reveals the top edge fade");
+                "clicking Bläddra ner smoothly scrolls the word list, updates range text, and reveals the top edge fade");
+            double offsetAfterClick = viewer.VerticalOffset;
+            viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120)
+            {
+                RoutedEvent = UIElement.PreviewMouseWheelEvent
+            });
+            Pump(260);
+            Check(viewer.VerticalOffset > offsetAfterClick + 0.5 && !pager.IsAnimating,
+                "mouse wheel scrolls the word list smoothly");
             if (!string.IsNullOrWhiteSpace(previewDir))
                 Render(wordWin, Path.Combine(previewDir, "vanliga-ord-scrolled.png"));
 
@@ -8469,9 +8527,9 @@ static class StartupChecks
                     Render(tabbed, Path.Combine(previewDir, "specifika-forslag-top.png"));
 
                 downBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Pump();
-                Check(entriesViewer.VerticalOffset > 0.5 && upBtn.IsEnabled,
-                    "clicking Bläddra ner advances the Specifika förslag list");
+                Pump(320);
+                Check(entriesViewer.VerticalOffset > 0.5 && !entriesPager.IsAnimating && upBtn.IsEnabled,
+                    "clicking Bläddra ner smoothly advances the Specifika förslag list");
                 if (!string.IsNullOrWhiteSpace(previewDir))
                     Render(tabbed, Path.Combine(previewDir, "specifika-forslag-scrolled.png"));
 

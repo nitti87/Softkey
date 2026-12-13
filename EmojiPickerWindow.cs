@@ -15,9 +15,14 @@ sealed class EmojiPickerWindow : Window
 {
     static readonly Brush CategoryPillHover = FrozenBrush(0xB8, 0xFD, 0xFC, 0xFA);
     static readonly Brush FooterBorderBrush = FrozenBrush(0xFF, 0xD7, 0xD3, 0xCA);
+    static readonly Brush DragGripBrush = FrozenBrush(0xFF, 0xC0, 0xBB, 0xB0);
+    static readonly Brush DragGripHoverBrush = FrozenBrush(0xFF, 0x9A, 0x95, 0x8C);
 
     readonly Action<string> insertEmoji;
     readonly bool colorEnabled;
+    readonly Border dragHeader;
+    readonly Border dragGripPill;
+    readonly Button closeButton;
     readonly Border searchField;
     readonly Button searchButton;
     readonly Button clearSearchButton;
@@ -39,10 +44,17 @@ sealed class EmojiPickerWindow : Window
     double renderedDpiScale = 1.0;
     string searchQuery = "";
     bool caretVisible = true;
+    bool isMouseDragging;
+    Native.POINT mouseDragStartCursor;
+    Native.RECT mouseDragStartBounds;
+    Native.POINT mouseDragLastPosition;
 
+    public bool HasManualPosition { get; private set; }
     public bool IsSearchModeActive { get; private set; }
     public string SearchQuery => searchQuery;
     public event Action SearchModeChanged;
+    public event Action ManualMoveStarted;
+    public void MarkManuallyMoved() => HasManualPosition = true;
 
     static Brush FrozenBrush(byte a, byte r, byte g, byte b)
     {
@@ -148,6 +160,7 @@ sealed class EmojiPickerWindow : Window
         searchField = new Border
         {
             Height = 38,
+            Margin = new Thickness(0, 0, 0, 8),
             Background = SoftKeyPopupDesign.CardSurface,
             BorderBrush = SoftKeyPopupDesign.ControlOutline,
             BorderThickness = new Thickness(1),
@@ -155,13 +168,100 @@ sealed class EmojiPickerWindow : Window
             Child = fieldDock
         };
 
-        var closeButton = CreateCloseButton();
-        DockPanel.SetDock(closeButton, Dock.Right);
-        var topRow = new DockPanel
+        var headerIcon = SoftKeyPopupDesign.TitleIcon(KeyboardWindow.EmojiMenuIcon);
+        headerIcon.Width = 15;
+        headerIcon.Height = 15;
+        var headerLabel = new TextBlock
         {
-            Margin = new Thickness(0, 0, 0, 8),
-            Children = { closeButton, searchField }
+            Text = Title,
+            FontSize = SoftKeyPopupDesign.TitleFontSize,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.PrimaryText,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(7, 0, 0, 0)
         };
+        var headerLeft = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Children = { headerIcon, headerLabel }
+        };
+
+        dragGripPill = new Border
+        {
+            Width = 38,
+            Height = 4,
+            CornerRadius = new CornerRadius(2),
+            Background = DragGripBrush,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+
+        closeButton = CreateCloseButton();
+        closeButton.HorizontalAlignment = HorizontalAlignment.Right;
+        closeButton.VerticalAlignment = VerticalAlignment.Center;
+
+        var headerGrid = new Grid
+        {
+            Background = Brushes.Transparent,
+            Children = { headerLeft, dragGripPill, closeButton }
+        };
+        dragHeader = new Border
+        {
+            Height = 36,
+            Background = SoftKeyPopupDesign.TitleBarSurface,
+            BorderBrush = SoftKeyKeyDesign.MutedDivider,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            CornerRadius = new CornerRadius(10, 10, 0, 0),
+            Padding = new Thickness(12, 0, 4, 0),
+            Cursor = Cursors.SizeAll,
+            ToolTip = "Dra för att flytta",
+            SnapsToDevicePixels = true,
+            Child = headerGrid
+        };
+        dragHeader.MouseEnter += (_, _) =>
+        {
+            if (!isMouseDragging) dragGripPill.Background = DragGripHoverBrush;
+        };
+        dragHeader.MouseLeave += (_, _) =>
+        {
+            if (!isMouseDragging) dragGripPill.Background = DragGripBrush;
+        };
+        dragHeader.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (IsDescendantButton(e.OriginalSource as DependencyObject)) return;
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle == IntPtr.Zero || !Native.GetCursorPos(out var cursor) || !Native.GetWindowRect(handle, out var bounds)) return;
+            isMouseDragging = true;
+            dragGripPill.Background = SoftKeyPopupDesign.Accent;
+            mouseDragStartCursor = cursor;
+            mouseDragStartBounds = bounds;
+            mouseDragLastPosition = new Native.POINT { X = bounds.Left, Y = bounds.Top };
+            Mouse.Capture(dragHeader);
+            ManualMoveStarted?.Invoke();
+            e.Handled = true;
+        };
+        dragHeader.PreviewMouseMove += (_, e) =>
+        {
+            if (!isMouseDragging) return;
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                EndMouseDrag();
+                return;
+            }
+            if (Native.GetCursorPos(out var cursor))
+            {
+                int x = mouseDragStartBounds.Left + cursor.X - mouseDragStartCursor.X;
+                int y = mouseDragStartBounds.Top + cursor.Y - mouseDragStartCursor.Y;
+                MoveToWorkAreaPosition(x, y);
+            }
+            e.Handled = true;
+        };
+        dragHeader.PreviewMouseLeftButtonUp += (_, _) => EndMouseDrag();
+        dragHeader.LostMouseCapture += (_, _) => EndMouseDrag();
 
         var categoryGrid = new UniformGrid { Columns = EmojiCatalog.Categories.Length };
         foreach (var category in EmojiCatalog.Categories)
@@ -251,10 +351,10 @@ sealed class EmojiPickerWindow : Window
 
         var mainBody = new StackPanel
         {
-            Margin = new Thickness(12, 12, 12, 10),
-            Children = { topRow, categoryTray, metaRow, emojiGrid }
+            Margin = new Thickness(12, 10, 12, 10),
+            Children = { searchField, categoryTray, metaRow, emojiGrid }
         };
-        var shell = new StackPanel { Children = { mainBody, footerBar } };
+        var shell = new StackPanel { Children = { dragHeader, mainBody, footerBar } };
         Content = SoftKeyPopupDesign.SurfaceFrame(shell, SoftKeyPopupDesign.DialogSurface);
 
         caretTimer.Tick += (_, _) =>
@@ -273,6 +373,7 @@ sealed class EmojiPickerWindow : Window
         };
         Closed += (_, _) =>
         {
+            EndMouseDrag();
             caretTimer.Stop();
             IsSearchModeActive = false;
         };
@@ -290,6 +391,57 @@ sealed class EmojiPickerWindow : Window
     }
 
     double CurrentDpiScale() => IsLoaded ? VisualTreeHelper.GetDpi(this).DpiScaleX : 1.0;
+
+    public bool IsMoveAreaAt(Point screen)
+        => IsVisible && ContainsElement(dragHeader, screen) && !ContainsElement(closeButton, screen);
+
+    internal bool MoveToWorkAreaPosition(int left, int top)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero || !Native.GetWindowRect(handle, out var bounds)) return false;
+        var constrained = DragKeyScreenBounds.ConstrainToWorkArea(new Native.RECT
+        {
+            Left = left,
+            Top = top,
+            Right = left + (bounds.Right - bounds.Left),
+            Bottom = top + (bounds.Bottom - bounds.Top)
+        });
+        HasManualPosition = true;
+        if (constrained.Left != bounds.Left || constrained.Top != bounds.Top)
+        {
+            if (!Native.MoveWithoutActivation(handle, constrained.Left, constrained.Top)) return false;
+            mouseDragLastPosition = new Native.POINT { X = constrained.Left, Y = constrained.Top };
+        }
+        return true;
+    }
+
+    void EndMouseDrag()
+    {
+        isMouseDragging = false;
+        dragGripPill.Background = dragHeader.IsMouseOver ? DragGripHoverBrush : DragGripBrush;
+        if (Mouse.Captured == dragHeader) Mouse.Capture(null);
+    }
+
+    bool IsDescendantButton(DependencyObject source)
+    {
+        for (var current = source; current != null && current != dragHeader;)
+        {
+            if (current is ButtonBase) return true;
+            current = current is Visual ? VisualTreeHelper.GetParent(current) : LogicalTreeHelper.GetParent(current);
+        }
+        return false;
+    }
+
+    static bool ContainsElement(FrameworkElement element, Point screen)
+    {
+        if (element is not { IsVisible: true, ActualWidth: > 0, ActualHeight: > 0 }
+            || PresentationSource.FromVisual(element) == null)
+            return false;
+        var topLeft = element.PointToScreen(new Point(0, 0));
+        var bottomRight = element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight));
+        return screen.X >= topLeft.X && screen.X <= bottomRight.X
+            && screen.Y >= topLeft.Y && screen.Y <= bottomRight.Y;
+    }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -534,9 +686,9 @@ sealed class EmojiPickerWindow : Window
 
         var button = new Button
         {
-            Width = 38,
-            Height = 38,
-            Margin = new Thickness(6, 0, 0, 0),
+            Width = 34,
+            Height = 30,
+            Margin = new Thickness(0),
             Background = Brushes.Transparent,
             Foreground = SoftKeyPopupDesign.SecondaryText,
             BorderBrush = Brushes.Transparent,

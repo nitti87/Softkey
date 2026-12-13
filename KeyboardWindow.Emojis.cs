@@ -222,11 +222,19 @@ partial class KeyboardWindow
             Owner = this
         };
         emojiPickerWin = picker;
+        void OnManualMoveStarted()
+        {
+            CancelMouseAction();
+            CloseMenu();
+            SuppressCurrentDwell();
+        }
         picker.SearchModeChanged += RefreshOutsideClickHook;
+        picker.ManualMoveStarted += OnManualMoveStarted;
         picker.SizeChanged += (_, _) => PositionEmojiPicker();
         picker.Closed += (_, _) =>
         {
             picker.SearchModeChanged -= RefreshOutsideClickHook;
+            picker.ManualMoveStarted -= OnManualMoveStarted;
             emojiPickerWin = null;
             RefreshOutsideClickHook();
             RefreshEmojiKeyVisual();
@@ -252,6 +260,7 @@ partial class KeyboardWindow
     {
         if (emojiPickerWin == null) return;
         var picker = emojiPickerWin;
+        if (draggedWindow == picker) CancelMouseAction();
         emojiPickerWin = null;
         if (picker.IsVisible) picker.Close();
         RefreshEmojiKeyVisual();
@@ -270,6 +279,13 @@ partial class KeyboardWindow
 
         emojiPickerWin.UpdateLayout();
         if (!Native.GetWindowRect(pickerHandle, out var pickerBounds)) return;
+        if (emojiPickerWin.HasManualPosition)
+        {
+            var clamped = DragKeyScreenBounds.ConstrainToWorkArea(pickerBounds);
+            if (clamped.Left != pickerBounds.Left || clamped.Top != pickerBounds.Top)
+                Native.MoveWithoutActivation(pickerHandle, clamped.Left, clamped.Top);
+            return;
+        }
         int width = Math.Max(1, pickerBounds.Right - pickerBounds.Left);
         int height = Math.Max(1, pickerBounds.Bottom - pickerBounds.Top);
         int gapPx = PresentationSource.FromVisual(this) is HwndSource source

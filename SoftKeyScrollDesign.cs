@@ -1,12 +1,15 @@
 using System;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 static class SoftKeyScrollDesign
 {
@@ -213,6 +216,7 @@ sealed class SoftKeyListPager
     readonly Button scrollUp;
     readonly Button scrollDown;
     readonly TextBlock rangeText;
+    readonly DispatcherTimer scrollAnimTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(12) };
     ListBox listBox;
     ScrollViewer scrollViewer;
     Border topFade;
@@ -220,11 +224,19 @@ sealed class SoftKeyListPager
     double fallbackStride = 36.0;
     int totalCount;
     bool suppressed;
+    bool isAnimatingScroll;
+    double animStartOffset;
+    double animTargetOffset;
+    double animStartTimeMs;
+    double animDurationMs;
+    double lastAnimatedOffset;
 
+    internal bool IsAnimating => isAnimatingScroll;
     public StackPanel Control { get; }
 
     public SoftKeyListPager()
     {
+        scrollAnimTimer.Tick += OnScrollAnimTick;
         scrollUp = StepButton("Bläddra upp", "Föregående", "M 7,11 L 7,3 M 3.5,6.5 L 7,3 L 10.5,6.5");
         scrollDown = StepButton("Bläddra ner", "Nästa", "M 7,3 L 7,11 M 3.5,7.5 L 7,11 L 10.5,7.5");
         scrollDown.Margin = new Thickness(6, 0, 10, 0);
@@ -255,6 +267,9 @@ sealed class SoftKeyListPager
         this.bottomFade = bottomFade;
         this.fallbackStride = Math.Max(1.0, fallbackStride);
         VirtualizingPanel.SetScrollUnit(list, ScrollUnit.Pixel);
+        list.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => CancelScrollAnimation()));
+        CommandManager.AddPreviewExecutedHandler(list, OnPreviewExecuted);
+        list.Unloaded += (_, _) => CancelScrollAnimation();
         list.Loaded += (_, _) =>
         {
             EnsureScrollViewer();
@@ -269,7 +284,9 @@ sealed class SoftKeyListPager
 
     public void Refresh(int itemCount)
     {
-        totalCount = Math.Max(0, itemCount);
+        int nextCount = Math.Max(0, itemCount);
+        if (nextCount != totalCount) CancelScrollAnimation();
+        totalCount = nextCount;
         EnsureScrollViewer();
         UpdateNavigation();
     }
@@ -287,9 +304,9 @@ sealed class SoftKeyListPager
         if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
         double stride = MeasureItemStride();
         double step = Math.Max(stride, scrollViewer.ViewportHeight - stride);
-        double target = Math.Clamp(scrollViewer.VerticalOffset + direction * step, 0, scrollViewer.ScrollableHeight);
-        scrollViewer.ScrollToVerticalOffset(target);
-        UpdateNavigation();
+        double origin = isAnimatingScroll ? animTargetOffset : scrollViewer.VerticalOffset;
+        double target = Math.Clamp(origin + direction * step, 0, scrollViewer.ScrollableHeight);
+        AnimateScrollTo(target, durationMs: 240);
     }
 
     void EnsureScrollViewer()
@@ -300,9 +317,90 @@ sealed class SoftKeyListPager
         if (scrollViewer == null) return;
         scrollViewer.ScrollChanged += OnScrollChanged;
         scrollViewer.SizeChanged += OnScrollSizeChanged;
+        scrollViewer.PreviewMouseWheel += OnPreviewMouseWheel;
     }
 
-    void OnScrollChanged(object sender, ScrollChangedEventArgs e) => UpdateNavigation();
+    void OnPreviewExecuted(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
+        if (e.Command == ScrollBar.PageUpCommand)
+        {
+            StepScroll(-1);
+            e.Handled = true;
+        }
+        else if (e.Command == ScrollBar.PageDownCommand)
+        {
+            StepScroll(1);
+            e.Handled = true;
+        }
+    }
+
+    void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
+        double stride = MeasureItemStride();
+        double delta = -(e.Delta / 120.0) * (stride * 2.5);
+        double origin = isAnimatingScroll ? animTargetOffset : scrollViewer.VerticalOffset;
+        double target = Math.Clamp(origin + delta, 0, scrollViewer.ScrollableHeight);
+        AnimateScrollTo(target, durationMs: 180);
+        e.Handled = true;
+    }
+
+    void AnimateScrollTo(double target, double durationMs)
+    {
+        if (scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5) return;
+        target = Math.Clamp(target, 0, scrollViewer.ScrollableHeight);
+        if (!SystemParameters.ClientAreaAnimation || durationMs <= 0 || Math.Abs(target - scrollViewer.VerticalOffset) < 0.5)
+        {
+            CancelScrollAnimation();
+            scrollViewer.ScrollToVerticalOffset(target);
+            UpdateNavigation();
+            return;
+        }
+
+        animStartOffset = scrollViewer.VerticalOffset;
+        animTargetOffset = target;
+        animStartTimeMs = Stopwatch.GetElapsedTime(0).TotalMilliseconds;
+        animDurationMs = durationMs;
+        lastAnimatedOffset = animStartOffset;
+        isAnimatingScroll = true;
+        scrollAnimTimer.Start();
+    }
+
+    void OnScrollAnimTick(object sender, EventArgs e)
+    {
+        if (!isAnimatingScroll || scrollViewer == null || scrollViewer.ScrollableHeight <= 0.5)
+        {
+            CancelScrollAnimation();
+            return;
+        }
+
+        double elapsed = Stopwatch.GetElapsedTime(0).TotalMilliseconds - animStartTimeMs;
+        double t = Math.Clamp(elapsed / animDurationMs, 0.0, 1.0);
+        double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+        double clampedTarget = Math.Clamp(animTargetOffset, 0, scrollViewer.ScrollableHeight);
+        double next = t >= 1.0
+            ? clampedTarget
+            : Math.Clamp(animStartOffset + (clampedTarget - animStartOffset) * eased, 0, scrollViewer.ScrollableHeight);
+        lastAnimatedOffset = next;
+        scrollViewer.ScrollToVerticalOffset(next);
+        if (t >= 1.0) CancelScrollAnimation();
+        UpdateNavigation();
+    }
+
+    void CancelScrollAnimation()
+    {
+        isAnimatingScroll = false;
+        scrollAnimTimer.Stop();
+    }
+
+    void OnScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (isAnimatingScroll && Math.Abs(scrollViewer.VerticalOffset - lastAnimatedOffset) > 1.5)
+            CancelScrollAnimation();
+        UpdateNavigation();
+    }
+
     void OnScrollSizeChanged(object sender, SizeChangedEventArgs e) => UpdateNavigation();
 
     double MeasureItemStride()
