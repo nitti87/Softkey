@@ -58,7 +58,9 @@ static class SoftKeyKeyDesign
     public static readonly Brush CornerLegendAltGrStandard = FrozenBrush(0x2B, 0x57, 0x7C);
     public static readonly Brush CornerLegendAltGrHighContrast = FrozenBrush(0x1E, 0x43, 0x63);
     public static readonly Brush CornerLegendMonoStandard = FrozenBrush(0x76, 0x71, 0x68);
-    public static readonly Thickness IsoPrimaryLegendMargin = new(4.5, 0, 2.0, 0.5);
+    public static readonly Thickness IsoPrimaryLegendMargin = new(5.5, 0, 2.0, 1.0);
+    public static readonly Thickness ShiftOnlyPrimaryLegendMargin = new(1.0, 0, 1.0, 1.0);
+    public static readonly TranslateTransform AltGrOnlyPrimaryShift = FrozenShift(-1.5, -1.0);
 
     public static readonly DependencyProperty TopLeftLegendProperty = DependencyProperty.RegisterAttached(
         "TopLeftLegend", typeof(string), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
@@ -76,6 +78,13 @@ static class SoftKeyKeyDesign
         "CornerLegendOffsetLevel", typeof(int), typeof(SoftKeyKeyDesign), new PropertyMetadata(0));
     public static readonly DependencyProperty CornerLegendLayoutModeProperty = DependencyProperty.RegisterAttached(
         "CornerLegendLayoutMode", typeof(int), typeof(SoftKeyKeyDesign), new PropertyMetadata(0));
+
+    static TranslateTransform FrozenShift(double x, double y)
+    {
+        var transform = new TranslateTransform(x, y);
+        transform.Freeze();
+        return transform;
+    }
 
     static Brush FrozenBrush(byte r, byte g, byte b) => FrozenBrush(0xFF, r, g, b);
 

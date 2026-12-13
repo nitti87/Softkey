@@ -236,7 +236,7 @@ sealed class KeyboardSettingsWindow : Window
                 Text = "2", FontSize = mainFont, FontWeight = FontWeights.Bold,
                 Foreground = SoftKeyPopupDesign.PrimaryText,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(4.5, 0, 0, 1.0)
+                Margin = new Thickness(5.5, 0, 0, 1.0)
             };
             TextOptions.SetTextFormattingMode(mainGlyph, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(mainGlyph, TextRenderingMode.Grayscale);
@@ -252,7 +252,7 @@ sealed class KeyboardSettingsWindow : Window
             {
                 Text = "@", FontSize = cornerFont, FontWeight = cornerWeight, Foreground = brBrush,
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 3.5, 1.5)
+                Margin = new Thickness(0, 0, 3.0, 1.5)
             };
             TextOptions.SetTextFormattingMode(altGrCorner, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(altGrCorner, TextRenderingMode.Grayscale);
@@ -838,7 +838,9 @@ sealed class KeyboardSettingsWindow : Window
                         if (settings.ShowAltGr) br = k.AltGr;
                     }
 
-                    bool hasCorners = tl != null || br != null;
+                    bool bothCorners = tl != null && br != null;
+                    bool shiftOnly = tl != null && br == null;
+                    bool altGrOnly = tl == null && br != null;
                     var capGrid = new Grid { ClipToBounds = true };
                     if (tl != null)
                     {
@@ -852,12 +854,15 @@ sealed class KeyboardSettingsWindow : Window
                         TextOptions.SetTextRenderingMode(tlTb, TextRenderingMode.Grayscale);
                         capGrid.Children.Add(tlTb);
                     }
+                    double previewMainSize = bothCorners ? mainFont
+                        : shiftOnly ? (settings.HighContrast ? 12.5 : 13.0)
+                        : 13.5;
                     var mainTb = new TextBlock
                     {
-                        Text = main, FontSize = hasCorners ? mainFont : 13.5, FontWeight = FontWeights.Bold,
+                        Text = main, FontSize = previewMainSize, FontWeight = FontWeights.Bold,
                         Foreground = altHit ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.PrimaryText,
-                        HorizontalAlignment = hasCorners ? HorizontalAlignment.Left : HorizontalAlignment.Center,
-                        VerticalAlignment = hasCorners ? VerticalAlignment.Bottom : VerticalAlignment.Center
+                        HorizontalAlignment = bothCorners ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+                        VerticalAlignment = (bothCorners || shiftOnly) ? VerticalAlignment.Bottom : VerticalAlignment.Center
                     };
                     if (main is "<" or ">" or "/" or "\\")
                     {
@@ -869,8 +874,12 @@ sealed class KeyboardSettingsWindow : Window
                         TextOptions.SetTextFormattingMode(mainTb, TextFormattingMode.Display);
                         TextOptions.SetTextRenderingMode(mainTb, TextRenderingMode.Grayscale);
                     }
-                    if (hasCorners)
-                        mainTb.Margin = new Thickness(4.5, 0, 0, 1.0);
+                    if (bothCorners)
+                        mainTb.Margin = new Thickness(5.5, 0, 0, 1.0);
+                    else if (shiftOnly)
+                        mainTb.Margin = new Thickness(0, 0, 0, 1.0);
+                    else if (altGrOnly)
+                        mainTb.RenderTransform = new TranslateTransform(-1.5, -1.0);
                     capGrid.Children.Add(mainTb);
                     if (br != null)
                     {
@@ -878,7 +887,7 @@ sealed class KeyboardSettingsWindow : Window
                         {
                             Text = br, FontSize = cornerFont, FontWeight = cornerWeight, Foreground = brBrush,
                             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                            Margin = new Thickness(0, 0, 3.5, 1.5)
+                            Margin = new Thickness(0, 0, 3.0, 1.5)
                         };
                         TextOptions.SetTextFormattingMode(brTb, TextFormattingMode.Display);
                         TextOptions.SetTextRenderingMode(brTb, TextRenderingMode.Grayscale);

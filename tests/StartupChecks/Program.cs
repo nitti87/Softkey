@@ -8199,24 +8199,48 @@ static class StartupChecks
 
             var keyButtons = Field<Dictionary<KeyDef, Button>>(desktop, "btn");
             Button KeyByScan(ushort scan) => keyButtons.Single(pair => !pair.Key.Mod && pair.Key.Scan == scan).Value;
+            var digitOne = KeyByScan(0x02); // '1' (Shift-only '!')
             var digitTwo = KeyByScan(0x03); // '2'
             var lessThanKey = KeyByScan(0x56); // '<' on Swedish/ISO, may lack AltGr on en-US runners
-            var letterA = KeyByScan(0x1E);  // 'a'
+            var letterE = KeyByScan(0x12);  // 'e' (AltGr-only '€' / 'é' on sv-SE / en-GB)
+            var plainLetter = KeyByScan(0x21); // 'f' has no Shift/AltGr corners across sv-SE, en-US, and en-GB
             string twoTl = (string)digitTwo.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
             bool synthesizedIsoLessThan = !Equals(lessThanKey.Content, "<")
-                || lessThanKey.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) == null
-                || lessThanKey.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty) == null;
+                || (int)lessThanKey.GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) != 4;
+            bool synthesizedDigitOne = (int)digitOne.GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) != 1;
+            bool synthesizedAltGrE = (int)letterE.GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) != 3;
             if (synthesizedIsoLessThan)
             {
                 lessThanKey.Content = "<";
                 lessThanKey.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, ">");
                 lessThanKey.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, "|");
+                lessThanKey.SetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty, 1);
                 lessThanKey.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, 4);
+            }
+            if (synthesizedDigitOne)
+            {
+                digitOne.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, "!");
+                digitOne.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, null);
+                digitOne.SetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty, 1);
+                digitOne.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, 1);
+            }
+            if (synthesizedAltGrE)
+            {
+                letterE.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, null);
+                letterE.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, "€");
+                letterE.SetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty, 1);
+                letterE.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, 3);
+            }
+            if (synthesizedIsoLessThan || synthesizedDigitOne || synthesizedAltGrE)
+            {
+                Call(desktop, "ScaleText", Field<Grid>(desktop, "keyboardKeyGrid"));
                 desktop.UpdateLayout();
             }
             var lessThanContent = (DependencyObject)lessThanKey.Template.FindName("KeyLegendContent", lessThanKey);
             var lessThanLegend = (FrameworkElement)lessThanKey.Template.FindName("KeyLegend", lessThanKey);
-            var letterALegend = (FrameworkElement)letterA.Template.FindName("KeyLegend", letterA);
+            var digitOneLegend = (FrameworkElement)digitOne.Template.FindName("KeyLegend", digitOne);
+            var letterELegend = (FrameworkElement)letterE.Template.FindName("KeyLegend", letterE);
+            var plainLetterLegend = (FrameworkElement)plainLetter.Template.FindName("KeyLegend", plainLetter);
             var lessThanTopLeft = (TextBlock)lessThanKey.Template.FindName("TopLeftLegend", lessThanKey);
             var lessThanBottomRight = (TextBlock)lessThanKey.Template.FindName("BottomRightLegend", lessThanKey);
             var lessThanFace = (Border)lessThanKey.Template.FindName("KeyFace", lessThanKey);
@@ -8233,14 +8257,22 @@ static class StartupChecks
                 && lessThanTopLeft.FontWeight == FontWeights.Normal
                 && lessThanLegend.HorizontalAlignment == HorizontalAlignment.Left
                 && lessThanLegend.VerticalAlignment == VerticalAlignment.Bottom
-                && letterALegend.HorizontalAlignment == HorizontalAlignment.Center
-                && letterALegend.VerticalAlignment == VerticalAlignment.Center
+                && digitOneLegend.HorizontalAlignment == HorizontalAlignment.Center
+                && digitOneLegend.VerticalAlignment == VerticalAlignment.Bottom
+                && digitOne.FontSize > lessThanKey.FontSize
+                && letterELegend.HorizontalAlignment == HorizontalAlignment.Center
+                && letterELegend.VerticalAlignment == VerticalAlignment.Center
+                && letterELegend.RenderTransform == SoftKeyKeyDesign.AltGrOnlyPrimaryShift
+                && Math.Abs(letterE.FontSize - plainLetter.FontSize) < 0.01
+                && plainLetterLegend.HorizontalAlignment == HorizontalAlignment.Center
+                && plainLetterLegend.VerticalAlignment == VerticalAlignment.Center
+                && plainLetterLegend.RenderTransform != SoftKeyKeyDesign.AltGrOnlyPrimaryShift
                 && lessThanTlPos.X >= 3 && lessThanTlPos.Y >= 1
                 && lessThanBrPos.X <= lessThanFace.ActualWidth - 3 && lessThanBrPos.Y <= lessThanFace.ActualHeight - 1.5
-                && (string)letterA.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) == null
-                && (int)letterA.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 0,
-                "secondary legends use crisp Swedish ISO placement, smooth diagonal symbols like <, and leave simple letters centered and clean");
-            if (synthesizedIsoLessThan)
+                && (string)plainLetter.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) == null
+                && (int)plainLetter.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 0,
+                "secondary legends adapt cleanly across plain, Shift-only, AltGr-only, and two-corner keys");
+            if (synthesizedIsoLessThan || synthesizedDigitOne || synthesizedAltGrE)
             {
                 desktop.ApplySecondaryKeyLegendsVisuals();
                 desktop.UpdateLayout();
