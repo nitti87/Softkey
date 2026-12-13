@@ -136,6 +136,7 @@ static class StartupChecks
                 SavedTextReplicaRecovery();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 WordListRowActions();
+                WordListScrollChecks();
                 SuggestionHeight();
                 WordSuggestionPlacementChecks();
                 SecondaryKeyLegendsChecks();
@@ -8356,5 +8357,131 @@ static class StartupChecks
             desktop.Close();
             profile.Delete(true);
         }
+    }
+
+    static void WordListScrollChecks()
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        var previewDir = Environment.GetEnvironmentVariable("SOFTKEY_WORDLIST_PREVIEW_DIR");
+        if (!string.IsNullOrWhiteSpace(previewDir)) Directory.CreateDirectory(previewDir);
+
+        static IEnumerable<T> Visuals<T>(DependencyObject root) where T : DependencyObject
+        {
+            if (root == null) yield break;
+            if (root is T match) yield return match;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+                foreach (var child in Visuals<T>(VisualTreeHelper.GetChild(root, i)))
+                    yield return child;
+        }
+
+        var ordinaryWords = Enumerable.Range(1, 30).Select(i => $"ord{i:00}-exempel").ToArray();
+        var wordWin = new WordListWindow(() => ordinaryWords, _ => null, _ => null, (_, _) => null);
+        try
+        {
+            ShowOffscreen(wordWin);
+            Pump();
+            var list = Field<ListBox>(wordWin, "wordList");
+            var pager = Field<SoftKeyListPager>(wordWin, "listPager");
+            var viewer = SoftKeyScrollDesign.FindScrollViewer(list);
+            var vBar = Visuals<System.Windows.Controls.Primitives.ScrollBar>(list)
+                .Single(bar => bar.Orientation == Orientation.Vertical);
+            var upBtn = Field<Button>(pager, "scrollUp");
+            var downBtn = Field<Button>(pager, "scrollDown");
+            var range = Field<TextBlock>(pager, "rangeText");
+            var topFade = Field<Border>(pager, "topFade");
+
+            Check(vBar.Style == SoftKeyScrollDesign.ScrollBarStyle,
+                "WordListWindow applies the custom Warm Stone & Slate ScrollBar style");
+            Check(pager.Control.Visibility == Visibility.Visible && range.Text.StartsWith("Visar 1\u2013", StringComparison.Ordinal)
+                && range.Text.EndsWith(" av 30", StringComparison.Ordinal),
+                "WordListWindow shows the footer pager with initial visible range");
+            Check(!upBtn.IsEnabled && upBtn.Opacity < 0.5 && downBtn.IsEnabled && Math.Abs(downBtn.Opacity - 1.0) < 0.01,
+                "WordListWindow starts with Bläddra upp disabled and Bläddra ner enabled");
+            if (!string.IsNullOrWhiteSpace(previewDir))
+                Render(wordWin, Path.Combine(previewDir, "vanliga-ord-top.png"));
+
+            downBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(viewer.VerticalOffset > 0.5 && upBtn.IsEnabled && Math.Abs(upBtn.Opacity - 1.0) < 0.01
+                && !range.Text.StartsWith("Visar 1\u2013", StringComparison.Ordinal)
+                && topFade.Visibility == Visibility.Visible,
+                "clicking Bläddra ner scrolls the word list, updates range text, and reveals the top edge fade");
+            if (!string.IsNullOrWhiteSpace(previewDir))
+                Render(wordWin, Path.Combine(previewDir, "vanliga-ord-scrolled.png"));
+
+            Call(wordWin, "SetSearchOpen", true);
+            Field<TextBox>(wordWin, "searchInput").Text = "ord01";
+            Call(wordWin, "UpdateSearch");
+            Pump(200);
+            Check(pager.Control.Visibility == Visibility.Collapsed && topFade.Visibility == Visibility.Collapsed,
+                "filtering down to one matching word hides both the footer pager and edge fade");
+
+            Call(wordWin, "SetSearchOpen", false);
+            Pump(200);
+            Check(pager.Control.Visibility == Visibility.Visible,
+                "clearing search restores the footer pager");
+
+            Call(wordWin, "ShowFeedback", "Ordet har lagts till.", false);
+            Check(pager.Control.Visibility == Visibility.Collapsed,
+                "transient footer feedback temporarily hides the footer pager");
+            Call(wordWin, "ShowFeedback", null, false);
+            Check(pager.Control.Visibility == Visibility.Visible,
+                "clearing footer feedback restores the footer pager");
+        }
+        finally { wordWin.Close(); }
+
+        var folder = Directory.CreateTempSubdirectory("SoftKey-wordlist-scroll-");
+        try
+        {
+            var store = new SavedTextStore(new JsonFileStorage(folder.FullName));
+            for (int i = 1; i <= 8; i++)
+                store.Save(Guid.NewGuid(), $"Konto {i}", SavedTextKind.Email, Encoding.Unicode.GetBytes($"user{i}@example.invalid"));
+
+            var tabbed = new TabbedWordListWindow(() => ordinaryWords, _ => null, _ => null, (_, _) => null,
+                store, hasTarget: false, passwordTarget: false, _ => Task.FromResult<string>(null),
+                specificSuggestionsEnabled: true, _ => true);
+            try
+            {
+                ShowOffscreen(tabbed);
+                Pump();
+                var tabs = Field<TabControl>(tabbed, "tabs");
+                tabs.SelectedIndex = 1;
+                FinishTabTransition();
+                Pump();
+
+                var page = Field<SavedSuggestionsPage>(tabbed, "specific");
+                var entries = Field<ListBox>(page, "entries");
+                var entriesPager = Field<SoftKeyListPager>(page, "entriesPager");
+                var entriesViewer = SoftKeyScrollDesign.FindScrollViewer(entries);
+                var entriesBar = Visuals<System.Windows.Controls.Primitives.ScrollBar>(entries)
+                    .Single(bar => bar.Orientation == Orientation.Vertical);
+                var upBtn = Field<Button>(entriesPager, "scrollUp");
+                var downBtn = Field<Button>(entriesPager, "scrollDown");
+                var range = Field<TextBlock>(entriesPager, "rangeText");
+
+                Check(entriesBar.Style == SoftKeyScrollDesign.ScrollBarStyle,
+                    "Specifika förslag uses the custom SoftKey ScrollBar style");
+                Check(entriesPager.Control.Visibility == Visibility.Visible && range.Text.StartsWith("Visar 1\u2013", StringComparison.Ordinal)
+                    && range.Text.EndsWith(" av 8", StringComparison.Ordinal),
+                    "Specifika förslag displays the footer pager for overflowing entries");
+                if (!string.IsNullOrWhiteSpace(previewDir))
+                    Render(tabbed, Path.Combine(previewDir, "specifika-forslag-top.png"));
+
+                downBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                Check(entriesViewer.VerticalOffset > 0.5 && upBtn.IsEnabled,
+                    "clicking Bläddra ner advances the Specifika förslag list");
+                if (!string.IsNullOrWhiteSpace(previewDir))
+                    Render(tabbed, Path.Combine(previewDir, "specifika-forslag-scrolled.png"));
+
+                Field<SoftKeyCheckBox>(page, "enableSuggestions").IsChecked = false;
+                Pump(220);
+                Check(entriesPager.Control.Visibility == Visibility.Collapsed,
+                    "disabling specific suggestions collapses the Specifika förslag pager");
+            }
+            finally { tabbed.Close(); }
+        }
+        finally { folder.Delete(true); }
     }
 }

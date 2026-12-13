@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
@@ -90,6 +91,7 @@ static class SoftKeyPopupDesign
         window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         window.Resources[typeof(TextBox)] = TextBoxStyle;
         window.Resources[typeof(PasswordBox)] = PasswordBoxStyle;
+        window.Resources[typeof(ScrollBar)] = SoftKeyScrollDesign.ScrollBarStyle;
         window.Loaded += CenterOnLoad;
 
         void CenterOnLoad(object sender, RoutedEventArgs args)

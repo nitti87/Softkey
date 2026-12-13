@@ -14,6 +14,7 @@ using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 sealed class SavedSuggestionsPage : UserControl
 {
@@ -75,6 +76,8 @@ sealed class SavedSuggestionsPage : UserControl
     readonly Dictionary<SavedTextKind, RadioButton> kinds = new();
     readonly Button remove = SoftKeyButtonDesign.Destructive("Ta bort");
     readonly StackPanel listView, editorView;
+    readonly SoftKeyListPager entriesPager = new();
+    readonly DispatcherTimer listFeedbackTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     SavedTextEntry editingEntry;
     SavedTextKind selectedKind;
     Control activeField;
@@ -106,6 +109,8 @@ sealed class SavedSuggestionsPage : UserControl
             "Lösenordet skyddas lokalt med Windows kryptering.",
             new Thickness(0, 10, 0, 0));
         AutomationProperties.SetLiveSetting(listFeedback, AutomationLiveSetting.Polite);
+        listFeedbackTimer.Tick += (_, _) => ShowListFeedback();
+        Unloaded += (_, _) => listFeedbackTimer.Stop();
         listView = BuildList();
         editorView = BuildEditor();
         editorView.Visibility = Visibility.Collapsed;
@@ -210,6 +215,7 @@ sealed class SavedSuggestionsPage : UserControl
         var footer = new Grid();
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        footer.Children.Add(entriesPager.Control);
         footer.Children.Add(listFeedback);
         Grid.SetColumn(done, 1);
         footer.Children.Add(done);
@@ -233,7 +239,7 @@ sealed class SavedSuggestionsPage : UserControl
         }
         suggestionsEnabled = enabled;
         ShowFeedback(toggleFeedback);
-        if (!enabled) ShowFeedback(listFeedback);
+        if (!enabled) ShowListFeedback();
         SetListVisibility(animate: true);
     }
 
@@ -246,6 +252,7 @@ sealed class SavedSuggestionsPage : UserControl
         double startOpacity = listReveal.Opacity;
         listReveal.IsEnabled = enabled;
         disabledNotice.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        SyncPagerSuppression();
 
         void Finish()
         {
@@ -255,6 +262,8 @@ sealed class SavedSuggestionsPage : UserControl
             listReveal.Height = double.NaN;
             listReveal.Opacity = enabled ? 1 : 0;
             listReveal.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            if (enabled)
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => entriesPager.Refresh(entries.Items.Count)));
         }
 
         if (!animate || !SystemParameters.ClientAreaAnimation || !IsVisible || listView.ActualWidth <= 0)
@@ -539,13 +548,19 @@ sealed class SavedSuggestionsPage : UserControl
         entries.ItemContainerStyle = EntryItemStyle();
         entries.Padding = new Thickness(4, 2, 4, 4);
         entries.FontSize = 13;
-        entries.SelectionChanged += (_, _) => ShowFeedback(listFeedback);
+        entries.SelectionChanged += (_, _) => ShowListFeedback();
         AutomationProperties.SetName(entries, "Sparade specifika förslag");
         ScrollViewer.SetHorizontalScrollBarVisibility(entries, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(entries, ScrollBarVisibility.Auto);
 
+        var topFade = SoftKeyScrollDesign.CreateEdgeFade(bottom: false);
+        var bottomFade = SoftKeyScrollDesign.CreateEdgeFade(bottom: true);
+        entriesPager.Attach(entries, topFade, bottomFade, fallbackStride: 55.0);
+
         var body = new Grid { MinHeight = 148, MaxHeight = 208 };
         body.Children.Add(entries);
+        body.Children.Add(topFade);
+        body.Children.Add(bottomFade);
         body.Children.Add(empty);
         return body;
     }
@@ -877,6 +892,8 @@ sealed class SavedSuggestionsPage : UserControl
         entries.SelectedItem = Array.Find(items, entry => entry.Id == select);
         countText.Text = $"{items.Length} st";
         empty.Visibility = items.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        entriesPager.Refresh(items.Length);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => entriesPager.Refresh(items.Length)));
     }
 
     async Task UseEntry(SavedTextEntry entry)
@@ -889,7 +906,7 @@ sealed class SavedSuggestionsPage : UserControl
         {
             string error = await useEntry(entry);
             if (error == null) close();
-            else ShowFeedback(listFeedback, error, true);
+            else ShowListFeedback(error, true);
         }
         finally
         {
@@ -957,7 +974,7 @@ sealed class SavedSuggestionsPage : UserControl
             }
             CloseEditor();
             Reload(id);
-            ShowFeedback(listFeedback, "Förslaget är sparat.");
+            ShowListFeedback("Förslaget är sparat.");
         }
         finally { CryptographicOperations.ZeroMemory(value); }
     }
@@ -967,13 +984,25 @@ sealed class SavedSuggestionsPage : UserControl
         if (entry == null) return;
         if (!store.Remove(entry.Id))
         {
-            ShowFeedback(fromEditor ? editFeedback : listFeedback, "Kunde inte ta bort förslaget. Försök igen.", true);
+            if (fromEditor) ShowFeedback(editFeedback, "Kunde inte ta bort förslaget. Försök igen.", true);
+            else ShowListFeedback("Kunde inte ta bort förslaget. Försök igen.", true);
             return;
         }
         if (fromEditor) CloseEditor();
         Reload();
-        ShowFeedback(listFeedback, "Förslaget är borttaget.");
+        ShowListFeedback("Förslaget är borttaget.");
     }
+
+    void ShowListFeedback(string message = null, bool error = false)
+    {
+        listFeedbackTimer.Stop();
+        ShowFeedback(listFeedback, message, error);
+        SyncPagerSuppression();
+        if (!string.IsNullOrEmpty(message) && !error) listFeedbackTimer.Start();
+    }
+
+    void SyncPagerSuppression()
+        => entriesPager.SetSuppressed(!suggestionsEnabled || listFeedback.Visibility == Visibility.Visible);
 
     static void ShowFeedback(TextBlock feedback, string message = null, bool error = false)
     {

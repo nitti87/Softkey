@@ -39,6 +39,7 @@ class WordListWindow : Window
     readonly TextBlock searchButtonLabel = new() { Text = "Sök bland ord…", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock listTitle = new() { Text = "Alla ord", FontSize = 13.5, FontWeight = FontWeights.SemiBold };
     readonly TextBlock wordCount = new(), feedback = new(), emptyMessage = new();
+    readonly SoftKeyListPager listPager = new();
     readonly DispatcherTimer feedbackTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     readonly Button add = SoftKeyButtonDesign.Action("Lägg till", true);
     WordListItem editingItem;
@@ -236,6 +237,13 @@ class WordListWindow : Window
         };
         Grid.SetRow(wordList, 1);
         listContent.Children.Add(wordList);
+        var topFade = SoftKeyScrollDesign.CreateEdgeFade(bottom: false);
+        Grid.SetRow(topFade, 1);
+        listContent.Children.Add(topFade);
+        var bottomFade = SoftKeyScrollDesign.CreateEdgeFade(bottom: true);
+        Grid.SetRow(bottomFade, 1);
+        listContent.Children.Add(bottomFade);
+        listPager.Attach(wordList, topFade, bottomFade, fallbackStride: 36.0);
         emptyMessage.Text = "Din ordlista är tom.\nLägg till ditt första ord i fältet ovan.";
         emptyMessage.TextAlignment = TextAlignment.Center;
         emptyMessage.Foreground = MutedText;
@@ -268,6 +276,7 @@ class WordListWindow : Window
         var actions = new Grid();
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.Children.Add(listPager.Control);
         actions.Children.Add(feedback);
         Grid.SetColumn(close, 1);
         actions.Children.Add(close);
@@ -335,6 +344,8 @@ class WordListWindow : Window
         emptyMessage.Text = allWords.Length == 0 ? "Din ordlista är tom.\nLägg till ditt första ord i fältet ovan."
             : "Inga matchande ord.\nProva färre bokstäver.";
         emptyMessage.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        listPager.Refresh(visible.Length);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => listPager.Refresh(visible.Length)));
     }
 
     Border SearchField()
@@ -414,7 +425,11 @@ class WordListWindow : Window
         var duration = new Duration(TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 160 : 0));
         var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
         var height = new DoubleAnimation(searchPanel.ActualHeight, open ? 43 : 0, duration) { EasingFunction = easing };
-        height.Completed += (_, _) => { if (!searchOpen) searchPanel.Visibility = Visibility.Collapsed; };
+        height.Completed += (_, _) =>
+        {
+            if (!searchOpen) searchPanel.Visibility = Visibility.Collapsed;
+            listPager.Refresh(wordList.Items.Count);
+        };
         searchPanel.BeginAnimation(HeightProperty, height);
         searchPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(open ? 1 : 0, duration));
         searchPanel.Child.RenderTransform.BeginAnimation(TranslateTransform.YProperty,
@@ -545,6 +560,7 @@ class WordListWindow : Window
         feedback.ToolTip = text;
         feedback.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
         feedback.Foreground = error ? SoftKeyPopupDesign.ErrorText : MutedText;
+        listPager.SetSuppressed(feedback.Visibility == Visibility.Visible);
         if (feedback.Visibility == Visibility.Visible) feedbackTimer.Start();
     }
 
