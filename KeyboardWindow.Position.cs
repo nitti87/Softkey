@@ -56,7 +56,7 @@ partial class KeyboardWindow
 
     async Task WriteSettingsInBackground(bool reportFailure = false)
     {
-        if (secureMode || storage == null) return;
+        if (secureMode || storage == null || settingsReadOnly) return;
         var snapshot = cfg.Clone();
         long version = Interlocked.Increment(ref settingsSaveVersion);
         bool saved = await Task.Run(() => WriteSettings(snapshot, version)).ConfigureAwait(false);
@@ -73,6 +73,7 @@ partial class KeyboardWindow
 
     bool WriteSettings(Settings snapshot, long version)
     {
+        if (settingsReadOnly) return false;
         lock (storageWriteLock)
         {
             // A delayed position snapshot must not overwrite a newer save, such as an undock.

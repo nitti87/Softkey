@@ -66,6 +66,11 @@ static class Program
                 kb.EnableDesktopSessionTracking(startupReady: () =>
                 {
                     ready?.Set();
+                    _ = kb.Dispatcher.InvokeAsync(() =>
+                    {
+                        if (kb.IsLoaded && !appShutdown.IsCancellationRequested)
+                            kb.EnableRecovery(RecoveryPoints.ForCurrentUser());
+                    }, DispatcherPriority.Background);
                     if (!edgeLaunchHandledInSplash) _ = Task.Run(() => EdgeLaunch.EnsureRunning());
                     heartbeat?.Set();
                     pulse?.Start();

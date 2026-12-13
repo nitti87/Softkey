@@ -1,5 +1,25 @@
 # Startup-inställningar
 
+## Arkiv → Återställning, 13 december 2026
+
+När skrivbordstangentbordet är synligt kontrollerar SoftKey den senaste Windows-starten i bakgrunden. Händelse 41 från Kernel-Power eller 6008 från EventLog efter senaste startmarkören 12 från Kernel-General utlöser en kontroll. Det kan till exempel ha varit strömavbrott. Signalen säger inget säkert om orsaken. SoftKey läser inga kraschdumpar eller meddelandetexter.
+
+Om Windows inte lämnar någon startinformation används en lokal markering av om föregående körning avslutades normalt och en uppskattad starttid utifrån datorns drifttid. Denna reservkontroll kan missa täta omstarter eller påverkas av klockändringar. En avbruten körning visas separat från en bekräftad oväntad Windows-omstart.
+
+Vid en varning går det att fortsätta skriva. Öppna **Arkiv → Återställning** och granska statusen. SoftKey kontrollerar läsbarheten hos tidigare kopior och uppdaterar driftstatus för bland annat inloggning och Autoklick. Automatisk lagring av nya punkter pausas tills kontrollen har granskats. Stäng med **OK** för att behålla nuvarande profil eller välj en punkt, kontrollera urvalet och välj **Återställ valda**. Befintliga ord behålls och slås ihop med kopian. Windows-startval är från början avmarkerade. Ändringar av delade inloggningsinställningar kan kräva Windows godkännande.
+
+Vid vanlig start och därefter var femte minut kontrolleras om profilen ändrats. SoftKey sparar högst fem verifierade återställningspunkter i `%LOCALAPPDATA%\SoftKey\Recovery`. Varje punkt skyddas med Windows DPAPI för aktuell användare. Innan en punkt får ersätta en äldre kopia läses den krypterade filen tillbaka och dekrypteras. En oläslig punkt hoppas över. Inga kopior skapas från inloggningstangentbordet, en skrivskyddad profil eller under en oavslutad profilåterställning.
+
+Autoklick, tangentbord, DragKey och ordlista ingår. Startup och Kantstart tas med när de kan läsas. Sparade lösenord, telefonnummer och e-postposter undantas. Använd **Arkiv → Säkerhetskopia** för en separat lösenordsskyddad export inför datorbyte eller som skydd vid diskfel. Förvara den på ett annat lagringsmedium.
+
+## Profilskydd vid avbrott, 13 december 2026
+
+Om SoftKey vid start inte kan läsa en låst ordlista eller inställningsfil blir den delen skrivskyddad för resten av körningen. En äldre kopia kan användas tillfälligt. Om både huvudfil och reservkopia saknas kan en ny profil skapas som vanligt. Vid skadad JSON kan en läsbar reservkopia fortfarande användas för återställning.
+
+Statusraden visar vilken del som är skrivskyddad. Starta om SoftKey när filen är tillgänglig igen. Om varningen kvarstår, behåll filerna och deras reservkopior för felsökning. SoftKey spärrar även export och återställning som omfattar en skrivskyddad del. Övriga delar kan användas separat.
+
+Vid fortlöpande inmatning schemaläggs en bakgrundssparning av ordlistan tre sekunder efter det första osparade ordet. Senare ord förlänger inte väntetiden. Vid ett abrupt avbrott kan ändringar sedan senaste slutförda sparningen gå förlorade. Detta skydd gäller ordlistan. Texten i andra program sparas av respektive program.
+
 ## Start från skärmkant eller hörn
 
 I **Arkiv → Startup…** aktiveras funktionen på ett enda ställe under **Startval → Starta från en skärmkant eller ett hörn**. När valet är aktiverat kan fliken **Kantstart** öppnas för att välja placering på en ren skärmmodell (fyra kanter och fyra hörn via enradsbrickor eller direkt i skärmbilden) och justera storleken mellan 1 och 20 procent av arbetsytans kortsida via skjutregeln eller snabblägena (**Smal 3 %**, **Standard 6 %**, **Bred 12 %**, **Stor 18 %**). Startbrickan som visas vid skärmkanten har samma bredd och höjd som den valda aktiveringsytan. Spara ändringarna med **Verkställ** eller **OK**.

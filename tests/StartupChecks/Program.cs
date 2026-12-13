@@ -77,6 +77,8 @@ static class StartupChecks
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 EdgeLaunchFirstFrame();
                 DesktopRecoveryDialog();
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                RecoveryPointChecks(Environment.GetEnvironmentVariable("SOFTKEY_RECOVERY_PREVIEW_DIR"));
                 DesktopHeightAfterRestart();
                 int resumed = 0;
                 using (var guard = new SignInMonitorRecovery(Dispatcher.CurrentDispatcher, () => resumed++))
@@ -1050,6 +1052,129 @@ static class StartupChecks
         }
     }
 
+    static void RecoveryPointChecks(string output = null)
+    {
+        const string boot = "Microsoft-Windows-Kernel-General";
+        const string power = "Microsoft-Windows-Kernel-Power";
+        Check(WindowsRestartCheck.Classify([(power, 41), (boot, 12)]) == WindowsStart.Interrupted
+            && WindowsRestartCheck.Classify([("EventLog", 6008), (boot, 12)]) == WindowsStart.Interrupted,
+            "both Windows unexpected shutdown signals enter recovery for this boot");
+        Check(WindowsRestartCheck.Classify([("Other", 41), (boot, 12), (power, 41)]) == WindowsStart.Normal
+            && WindowsRestartCheck.Classify([(power, 41)]) == WindowsStart.Unknown,
+            "an older crash, unrelated event or missing boot record cannot cause a false alarm");
+        long start = WindowsRestartCheck.EstimatedBoot();
+        var previousRun = new WindowsRestartCheck.Run(start - TimeSpan.TicksPerHour, false);
+        Check(WindowsRestartCheck.WithPreviousRun(WindowsStart.Unknown, previousRun, start) == WindowsStart.UnfinishedSession
+            && WindowsRestartCheck.WithPreviousRun(WindowsStart.Normal, previousRun, start) == WindowsStart.Normal
+            && WindowsRestartCheck.WithPreviousRun(WindowsStart.Unknown, previousRun with { Closed = true }, start) == WindowsStart.Unknown
+            && WindowsRestartCheck.WithPreviousRun(WindowsStart.Unknown, previousRun with { EstimatedBoot = start }, start) == WindowsStart.Unknown,
+            "with no event log, only an unfinished run from a previous boot prompts a cautious check");
+        Console.WriteLine("Windows boot signal: " + WindowsRestartCheck.Read().State);
+        Check(StartupLauncher.NeedsReserve(true, true, false, false)
+            && !StartupLauncher.NeedsReserve(false, true, false, false)
+            && !StartupLauncher.NeedsReserve(true, false, false, false)
+            && !StartupLauncher.NeedsReserve(true, true, true, false)
+            && !StartupLauncher.NeedsReserve(true, true, false, true),
+            "the startup reserve is only offered on an unlocked desktop when enabled, missing and not updating");
+        var root = Directory.CreateTempSubdirectory("SoftKey-recovery-points-");
+        var previous = Native.AdditionalInputGuard;
+        Native.AdditionalInputGuard = () => false;
+        KeyboardWindow kb = null;
+        try
+        {
+            string folder = Path.Combine(root.FullName, "points");
+            var store = new JsonFileStorage(root.FullName);
+            var points = new RecoveryPoints(folder);
+            var settings = new Settings { AutoClick = false, AlwaysOnTop = false, DwellMs = 900 };
+            ProfileBackup Sample(int n) => ProfileBackup.Create(ProfileBackupParts.DefaultExport, settings,
+                new StartupChoices(false, true), new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default),
+                new Dictionary<string, int> { ["hemligtprovord"] = n });
+            for (int i = 1; i <= 7; i++) points.Save(Sample(i));
+            var index = points.Inspect();
+            Check(index.Points.Length == 5 && Directory.GetFiles(folder).Length == 5 && !points.Save(Sample(7))
+                && points.Open(index.Points.Last()).Words["hemligtprovord"] == 3,
+                "five distinct verified points rotate oldest first and unchanged content is skipped");
+            var latest = index.Points.First();
+            string path = Path.Combine(folder, latest.Id);
+            byte[] data = File.ReadAllBytes(path);
+            Check(!Encoding.UTF8.GetString(data).Contains("hemligtprovord") && points.Open(latest).EncryptedSavedTexts == null,
+                "local points are encrypted on disk and exclude the saved-text vault");
+            bool blocked = false;
+            try { points.Open(latest with { Id = "../" + latest.Id }); }
+            catch (InvalidDataException) { blocked = true; }
+            Check(blocked, "a recovery selection cannot point outside the managed directory");
+            data[^1] ^= 1;
+            File.WriteAllBytes(path, data);
+            Check(points.Inspect() is { Unreadable: 1, Points.Length: 4 }
+                && points.Open(points.Inspect().Points.First()).Words["hemligtprovord"] == 6,
+                "a damaged newest point leaves earlier encrypted copies available");
+            points.Save(Sample(8));
+            Check(points.Inspect() is { Points.Length: 5, Unreadable: 0 }, "rotation counts only usable points");
+            settings.DwellMs = 1150;
+            store.Save("settings.json", settings);
+            store.Save("words.json", new Dictionary<string, int> { ["senare"] = 1 });
+            void WaitUntil(Func<bool> done)
+            {
+                for (int i = 0; i < 250 && !done(); i++) Pump(20);
+                if (!done()) throw new TimeoutException("Recovery test did not complete");
+            }
+            kb = new KeyboardWindow(store);
+            kb.EnablePreviewClose();
+            ShowOffscreen(kb);
+            kb.EnableRecovery(points, () => (WindowsStart.Interrupted, 7654));
+            WaitUntil(() => Field<Task>(kb, "pendingRecovery").IsCompleted);
+            Check(Field<bool>(kb, "recoveryPending") && Field<TextBlock>(kb, "statusText").Text.Contains("Oväntad")
+                && points.Open(points.Inspect().Points.First()).Words.ContainsKey("hemligtprovord"),
+                "an unexpected restart warns without rotating or silently replacing data");
+            Call(kb, "OpenRecovery");
+            var dialog = Field<RecoveryWindow>(kb, "recoveryWindow");
+            Button[] Choices() => Descendants<Button>(dialog).Where(b => b.Content is string text && text.Contains("Granska")).ToArray();
+            WaitUntil(() => Choices().Length == 5);
+            Check(Choices().All(b => b.ActualHeight >= 36) && Descendants<Button>(dialog).Any(b => Equals(b.Content, "Prova skärmtangentbordet")),
+                "the recovery panel offers five large preview targets and a Windows keyboard test");
+            if (output != null) Render(dialog, Path.Combine(output, "recovery-points.png"));
+            Choices()[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitUntil(() => Field<ProfileBackupWindow>(kb, "profileBackupWindow") != null);
+            var review = Field<ProfileBackupWindow>(kb, "profileBackupWindow");
+            Check(!review.SelectedRestoreParts.HasFlag(ProfileBackupParts.StartupAndEdge)
+                && review.SelectedRestoreParts.HasFlag(ProfileBackupParts.Words) && kb.CurrentSettingsSnapshot().DwellMs == 1150,
+                "selection opens a preview and leaves Windows startup opt-in");
+            if (output != null) { Pump(300); Render(review, Path.Combine(output, "recovery-preview.png")); }
+            kb.BackupStepVisualDelayMs = 0;
+            var restored = review.RestoreSelectedAsync();
+            WaitUntil(() => restored.IsCompleted);
+            var words = store.Load("words.json", new Dictionary<string, int>());
+            Check(restored.GetAwaiter().GetResult() && words.ContainsKey("senare") && words.ContainsKey("hemligtprovord")
+                && kb.CurrentSettingsSnapshot().DwellMs == 900, "confirmed restore merges words and restores the selected timing");
+            review.Close();
+            kb.Close();
+            WaitUntil(() => points.State.Load("recovery-reviewed.json", 0L) == 7654);
+            kb = new KeyboardWindow(store);
+            kb.EnablePreviewClose();
+            ShowOffscreen(kb);
+            kb.EnableRecovery(points, () => (WindowsStart.Interrupted, 7654));
+            WaitUntil(() => Field<Task>(kb, "pendingRecovery").IsCompleted);
+            Check(!Field<bool>(kb, "recoveryPending") && points.Open(points.Inspect().Points.First()).Words.ContainsKey("senare"),
+                "a reviewed boot resumes automatic backup without repeating the warning");
+            kb.Close();
+            Check(!Field<DispatcherTimer>(kb, "recoveryTimer").IsEnabled, "closing the keyboard stops the backup schedule");
+            Check(points.State.Load<WindowsRestartCheck.Run>("run.json", null) is { Closed: true },
+                "a normal exit marks the local session as complete");
+            kb = null;
+            var secure = new KeyboardWindow(null, true, settings);
+            secure.EnableRecovery(points, () => throw new Exception("secure desktop must not inspect user data"));
+            Check(Field<DispatcherTimer>(secure, "recoveryTimer") == null, "secure mode never opens local recovery storage");
+            secure.EnablePreviewClose();
+            secure.Close();
+        }
+        finally
+        {
+            if (kb?.IsLoaded == true) kb.Close();
+            Native.AdditionalInputGuard = previous;
+            root.Delete(true);
+        }
+    }
+
     static void DesktopRecoveryDialog()
     {
         int restartRequests = 0;
@@ -1102,6 +1227,23 @@ static class StartupChecks
         });
         Check(answer != true && fallbackDialog.OpenedWindowsKeyboard && restartRequests == 2,
             "opening the reserve keyboard closes the prompt without terminating SoftKey");
+
+        var reserve = new DesktopRecoveryWindow(() => true, () => throw new Exception("unexpected restart"),
+            800, 25, () => true, startupFailed: true)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -10_000, Top = -10_000, ShowActivated = false
+        };
+        Show(reserve, hidden =>
+        {
+            var fallback = Descendants<Button>(reserve).Single(b => Equals(b.Content, "Windows skärmtangentbord"));
+            Check(!hidden.IsVisible && fallback.IsVisible, "failed autostart offers the Windows keyboard independently of the main process");
+            var output = Environment.GetEnvironmentVariable("SOFTKEY_RECOVERY_PREVIEW_DIR");
+            if (output != null) Render(reserve, Path.Combine(output, "startup-reserve.png"));
+            reserve.ObserveDwell(null, new Native.POINT { X = 10, Y = 40 }, 0, 800, 25);
+            for (int time = 100; time <= 1600; time += 100)
+                reserve.ObserveDwell(fallback, new Native.POINT { X = 100, Y = 40 }, time, 800, 25);
+        });
+        Check(reserve.OpenedWindowsKeyboard, "the failed startup fallback can be used without a mouse click");
 
         DesktopRecoveryWindow NewDialog() => new(() => unresponsive, () => { restartRequests++; return canRestart; }, 800, 10)
         {
@@ -2020,6 +2162,7 @@ static class StartupChecks
         ProfileBackupRoundTrip();
         OtherDialogs(output);
         WordListRowActions(output);
+        RecoveryPointChecks(output);
         SuggestionHeight(output);
         DialogPlacement();
         DwellPause();
@@ -2665,9 +2808,18 @@ static class StartupChecks
             var keyGrid = Field<Grid>(window, "keyboardKeyGrid");
             double baseSize = KeyboardLayout.LegendFontSize(keyGrid.RowDefinitions.Average(row => row.ActualHeight),
                 keyGrid.ColumnDefinitions[0].ActualWidth / KeyboardLayout.KeyUnitsPerRow);
-            Check(keys.Values.All(key => Math.Abs(key.FontSize - baseSize * 1.25
-                * (key.Content is string ? SoftKeyKeyDesign.LegendTextScale : 1)) < 0.01),
-                "the sign-in keyboard applies the shared text scale at the maximum setting");
+            // The main legend leaves space for Shift and AltGr when those corners are populated.
+            static double ExpectedScale(Button key)
+            {
+                if (key.Content is not string) return 1;
+                bool shift = key.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) is string { Length: > 0 };
+                bool altGr = key.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty) is string { Length: > 0 };
+                if (shift && altGr) return 1.00;
+                return shift ? 1.06 : SoftKeyKeyDesign.LegendTextScale;
+            }
+            Check(!settings.SecondaryKeyLegendsHighContrast && keys.Values.All(key =>
+                Math.Abs(key.FontSize - baseSize * 1.25 * ExpectedScale(key)) < 0.01),
+                "at 125 percent sign-in scales every key according to its visible secondary legends");
             var letter = keys.Single(pair => pair.Key.Label == "a").Value;
             Check(letter.FontWeight == FontWeights.Bold && letter.Padding.Top == 0 && letter.Padding.Bottom == 0
                 && TextElement.GetFontSize(FindKeyContent(letter)) > baseSize * 1.25,
@@ -3366,7 +3518,9 @@ static class StartupChecks
                         && (Field<Border>(keyboard, "dragKeyDockHost").Child != null) == (placement != DragKeyPlacement.Floating)
                         && before.Left == after.Left && before.Top == after.Top && before.Right == after.Right && before.Bottom == after.Bottom,
                         placement + ": resume restores the same keyboard frame and its original docking");
-                    Check(!tookFocus && Native.ForegroundWindow == foreground, placement + ": hide, unlock and resume preserve the typing foreground");
+                    var resumedForeground = Native.ForegroundWindow;
+                    Check(!tookFocus && resumedForeground == foreground,
+                        $"{placement}: hide, unlock and resume preserve the typing foreground (activated={tookFocus}, changed={resumedForeground != foreground})");
                     if (placement == DragKeyPlacement.Top) Render(keyboard, Path.Combine(output, "dragkey-keyboard-top.png"));
                     if (placement == DragKeyPlacement.Bottom) Render(keyboard, Path.Combine(output, "dragkey-keyboard-bottom.png"));
                     if (placement == DragKeyPlacement.Left) Render(keyboard, Path.Combine(output, "dragkey-keyboard-left.png"));
@@ -6048,9 +6202,76 @@ static class StartupChecks
         }
     }
 
+    static void ProfileWriteProtection()
+    {
+        var oldGuard = Native.AdditionalInputGuard;
+        Native.AdditionalInputGuard = () => false;
+        var profile = Directory.CreateTempSubdirectory("SoftKey-profile-lock-");
+        try
+        {
+            foreach (string scenario in new[] { "primary", "with-backup", "only-backup", "settings" })
+            {
+                string folder = profile.CreateSubdirectory(scenario).FullName;
+                var store = new JsonFileStorage(folder);
+                bool settings = scenario == "settings";
+                string name = settings ? "settings.json" : "words.json";
+                string path = Path.Combine(folder, name);
+                var current = new Settings { AutoClick = false, AlwaysOnTop = false, DwellMs = 1150 };
+                if (settings) store.Save(name, new Settings { AutoClick = false, DwellMs = 800 });
+                if (scenario == "with-backup") store.Save(name, new Dictionary<string, int> { ["förra"] = 1 });
+                store.Save("settings.json", current);
+                store.Save("words.json", new Dictionary<string, int> { ["senaste"] = 7 });
+                if (scenario == "only-backup") File.Move(path, path + ".bak");
+                string locked = scenario == "only-backup" ? path + ".bak" : path;
+                var before = File.ReadAllBytes(locked);
+                KeyboardWindow keyboard;
+                using (File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+                    keyboard = new KeyboardWindow(store);
+                keyboard.EnablePreviewClose();
+                try
+                {
+                    ShowOffscreen(keyboard);
+                    Check(Field<TextBlock>(keyboard, "statusText").Text.Contains("skrivskyddad"),
+                        $"{scenario}: a temporary startup lock is visible after the file becomes readable");
+                    Call(keyboard, "LearnWord", "nyinlärning");
+                    Check(((bool)Call(keyboard, "SaveSettings")) == !settings
+                        && (Call(keyboard, "AddWord", "nyttord") == null) == settings,
+                        $"{scenario}: only the affected file denies edits");
+                    var parts = settings ? ProfileBackupParts.Autoclick : ProfileBackupParts.Words;
+                    Check(Call(keyboard, "UnavailableProfileParts", parts) != null
+                        && Call(keyboard, "UnavailableProfileParts", ProfileBackupParts.SavedTexts) == null,
+                        $"{scenario}: backup operations distinguish unavailable and independent profile sections");
+                }
+                finally { keyboard.Close(); }
+                Check(before.SequenceEqual(File.ReadAllBytes(locked)) && (scenario != "only-backup" || !File.Exists(path)),
+                    $"{scenario}: closing after unlock leaves the latest generation intact");
+                var restarted = new KeyboardWindow(store);
+                restarted.EnablePreviewClose();
+                try
+                {
+                    ShowOffscreen(restarted);
+                    Check(restarted.CurrentSettingsSnapshot().DwellMs == 1150
+                        && Field<Dictionary<string, int>>(restarted, "words").GetValueOrDefault("senaste") == 7
+                        && Call(restarted, "AddWord", "omstart") == null && (bool)Call(restarted, "SaveSettings"),
+                        $"{scenario}: restart restores the newest data and normal editing");
+                }
+                finally { restarted.Close(); }
+                Check(store.Load("settings.json", new Settings()).DwellMs == 1150
+                    && store.Load("words.json", new Dictionary<string, int>()).GetValueOrDefault("senaste") == 7,
+                    $"{scenario}: the second close cannot lose the original data");
+            }
+        }
+        finally
+        {
+            Native.AdditionalInputGuard = oldGuard;
+            profile.Delete(true);
+        }
+    }
+
     static void WordListRowActions(string output = null)
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        ProfileWriteProtection();
         var profile = Directory.CreateTempSubdirectory("SoftKey-word-list-actions-");
         var storage = new JsonFileStorage(profile.FullName);
         storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false });
@@ -6061,6 +6282,18 @@ static class StartupChecks
         {
             ShowOffscreen(keyboard);
             Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
+            var saveTimer = Field<DispatcherTimer>(keyboard, "wordSaveTimer");
+            var normalInterval = saveTimer.Interval;
+            saveTimer.Interval = TimeSpan.FromMilliseconds(300);
+            int learned = 0;
+            for (int i = 0; i < 40 && learned == 0; i++)
+            {
+                Call(keyboard, "LearnWord", "ordprov");
+                Pump(50);
+                learned = storage.Load("words.json", new Dictionary<string, int>()).GetValueOrDefault("ordprov");
+            }
+            saveTimer.Interval = normalInterval;
+            Check(learned > 0, "continuous typing persists learned words before a pause or shutdown");
             Task stale;
             lock (Field<object>(keyboard, "wordWriteLock"))
             {

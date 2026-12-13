@@ -14,20 +14,23 @@ sealed class DesktopRecoveryWindow : Window
     internal bool OpenedWindowsKeyboard { get; private set; }
 
     public DesktopRecoveryWindow(Func<bool> stillUnresponsive, Func<bool> restart, int dwellMs, int jitterPx,
-        Func<bool> openWindowsKeyboard = null)
+        Func<bool> openWindowsKeyboard = null, bool startupFailed = false)
     {
-        Title = "Starta om SoftKey?";
+        Title = startupFailed ? "Reservtangentbord" : "Starta om SoftKey?";
         SoftKeyPopupDesign.ConfigureWindow(this);
         ShowInTaskbar = false;
         Topmost = true;
 
         var heading = new TextBlock
         {
-            Text = "SoftKey svarar inte", FontSize = 14, FontWeight = FontWeights.SemiBold,
+            Text = startupFailed ? "SoftKey kunde inte öppnas" : "SoftKey svarar inte",
+            FontSize = 14, FontWeight = FontWeights.SemiBold,
             Foreground = SoftKeyPopupDesign.PrimaryText, TextWrapping = TextWrapping.Wrap
         };
         var description = SoftKeyPopupDesign.PromptCard(SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.Accent,
-            RestartOutline, heading, openWindowsKeyboard == null
+            RestartOutline, heading, startupFailed
+                ? "Vila pekaren på Windows skärmtangentbord för att öppna det. Välj Alternativ och sedan Hovra över tangenter om du vill skriva utan klick."
+                : openWindowsKeyboard == null
                 ? "Vila pekaren på OK för att starta om. Osparade ändringar i SoftKey kan försvinna."
                 : "SoftKey har låst sig igen. Öppna Windows skärmtangentbord eller välj OK för att starta om SoftKey. Vid omstart kan osparade ändringar försvinna.");
         dwellBar = new ProgressBar
@@ -54,11 +57,12 @@ sealed class DesktopRecoveryWindow : Window
         cancel.Click += (_, _) => Close();
         confirm.Click += (_, _) => Confirm();
         var actions = SoftKeyButtonDesign.Row(cancel, confirm);
+        if (startupFailed) confirm.Visibility = Visibility.Collapsed;
         Button fallback = null;
         if (openWindowsKeyboard != null)
         {
-            fallback = SoftKeyButtonDesign.Action("Windows skärmtangentbord");
-            fallback.Width = 178;
+            fallback = SoftKeyButtonDesign.Action("Windows skärmtangentbord", startupFailed);
+            fallback.Width = startupFailed ? 210 : 178;
             fallback.MinHeight = 42;
             fallback.Click += (_, _) => OpenFallback();
             actions.Children.Insert(1, fallback);
@@ -82,7 +86,7 @@ sealed class DesktopRecoveryWindow : Window
                 Button over = null;
                 if (Native.IsWindowAt(point, new WindowInteropHelper(this).Handle))
                 {
-                    if (Contains(confirm, point)) over = confirm;
+                    if (!startupFailed && Contains(confirm, point)) over = confirm;
                     else if (fallback != null && Contains(fallback, point)) over = fallback;
                     else if (Contains(cancel, point)) over = cancel;
                 }
@@ -117,7 +121,8 @@ sealed class DesktopRecoveryWindow : Window
             if (!stillUnresponsive()) { Close(); return; }
             OpenedWindowsKeyboard = openWindowsKeyboard();
             if (OpenedWindowsKeyboard) Close();
-            else ShowError("Windows skärmtangentbord kunde inte öppnas. Försök igen eller välj OK för att starta om SoftKey.");
+            else ShowError(startupFailed ? "Skärmtangentbordet kunde inte öppnas. Försök igen."
+                : "Windows skärmtangentbord kunde inte öppnas. Försök igen eller välj OK för att starta om SoftKey.");
         }
 
         void ShowError(string message)

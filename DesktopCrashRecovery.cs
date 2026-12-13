@@ -195,7 +195,7 @@ static class DesktopCrashRecovery
         return false;
     }
 
-    static bool OpenWindowsKeyboard()
+    internal static bool OpenWindowsKeyboard()
     {
         if (!StartupLauncher.IsUnlockedDesktop()) return false;
         try

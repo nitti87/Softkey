@@ -189,9 +189,18 @@ partial class KeyboardWindow
         return !useInstalledLayout || EdgeLaunch.ApplyConfiguration(desired);
     }
 
+    string UnavailableProfileParts(ProfileBackupParts parts)
+    {
+        if (wordsReadOnly && parts.HasFlag(ProfileBackupParts.Words)) return ProfileWarning;
+        if (settingsReadOnly && (parts & (ProfileBackupParts.Autoclick | ProfileBackupParts.KeyboardAndDragKey)) != 0)
+            return ProfileWarning;
+        return null;
+    }
+
     async Task<string> AuthorizeSecretExportAsync(Window owner, ProfileBackupParts parts)
     {
         exportSecretsAuthorized = false;
+        if (UnavailableProfileParts(parts) is string warning) return warning;
         if (!parts.HasFlag(ProfileBackupParts.SavedTexts)) return null;
         if (secureMode || desktopSessionSuspended) return "Säkerhetskopian kan bara sparas på det vanliga skrivbordet.";
         bool hasPasswords = savedTextStore?.Read().Any(entry => entry.Kind == SavedTextKind.Password) == true;
@@ -209,6 +218,7 @@ partial class KeyboardWindow
     {
         bool authorized = exportSecretsAuthorized;
         exportSecretsAuthorized = false;
+        if (UnavailableProfileParts(parts) is string warning) throw new InvalidDataException(warning);
         CaptureWindowPositions();
 
         StartupChoices startupChoices = new(false, false, false);
@@ -274,6 +284,7 @@ partial class KeyboardWindow
         ProfileRestoreProgressWindow cover)
     {
         // Validate the password and protect all entries before applying any changes.
+        if (UnavailableProfileParts(selectedParts) is string warning) throw new InvalidOperationException(warning);
         SavedTextEntry[] preparedSecrets = null;
         if (selectedParts.HasFlag(ProfileBackupParts.SavedTexts) && backup.EncryptedSavedTexts != null)
         {

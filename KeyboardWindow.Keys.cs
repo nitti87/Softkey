@@ -24,6 +24,7 @@ partial class KeyboardWindow
 
     bool WriteWordList(Dictionary<string, int> snapshot, long version)
     {
+        if (wordsReadOnly) return false;
         lock (wordWriteLock)
         {
             // A newer edit or shutdown already owns the next generation.
@@ -63,12 +64,12 @@ partial class KeyboardWindow
     }
 
     bool HasWordOnStatusRow => !secureMode && statusMessage == null && currentWord.Length > 0;
-    bool CanSaveCurrentWord => !mainWindowActionsLocked && pendingWordKeys == null
+    bool CanSaveCurrentWord => !wordsReadOnly && !mainWindowActionsLocked && pendingWordKeys == null
         && HasWordOnStatusRow && !words.ContainsKey(currentWord.ToLower());
 
-    Dictionary<string, int> LoadWordList()
+    Dictionary<string, int> LoadWordList(out bool readOnly)
     {
-        var savedWords = storage.Load<Dictionary<string, int>>(WordListFile, null);
+        var savedWords = storage.LoadForEditing<Dictionary<string, int>>(WordListFile, null, out readOnly);
         if (savedWords != null) return savedWords;
 
         using var defaults = typeof(KeyboardWindow).Assembly.GetManifestResourceStream(WordListFile);
@@ -80,7 +81,7 @@ partial class KeyboardWindow
         if (statusText == null) return;
         bool showingWord = HasWordOnStatusRow;
         if (openMenu == WordMenuIndex && (!showingWord || statusText.Text != currentWord)) CloseMenu();
-        statusText.Text = showingWord ? currentWord : statusMessage ?? "Redo";
+        statusText.Text = showingWord ? currentWord : statusMessage ?? ProfileWarning ?? RecoveryNotice ?? "Redo";
     }
 
     void ShowStatusMessage(string message)
@@ -284,7 +285,7 @@ partial class KeyboardWindow
 
     void LearnWord(string word)
     {
-        if (secureMode) return;
+        if (secureMode || wordsReadOnly) return;
         int count = words.GetValueOrDefault(word);
         if (count < int.MaxValue) words[word] = count + 1;
         ScheduleLearnedWordsSave();
@@ -299,8 +300,8 @@ partial class KeyboardWindow
             wordSaveTimerAttached = true;
             wordSaveTimer.Tick += async (_, _) => await FlushLearnedWordsAsync();
         }
-        wordSaveTimer.Stop();
-        wordSaveTimer.Start();
+        // Measure from the first unsaved word so continuous typing cannot defer a save indefinitely.
+        if (!wordSaveTimer.IsEnabled) wordSaveTimer.Start();
     }
 
     void SaveWord(string word)
@@ -313,6 +314,7 @@ partial class KeyboardWindow
     string AddWord(string word)
     {
         if (secureMode) return "Ordhantering är avstängd vid inloggning.";
+        if (wordsReadOnly) return ProfileWarning;
         word = word.Trim();
         if (word.Length == 0 || !word.All(char.IsLetter)) return "Skriv ett ord med enbart bokstäver.";
         string key = word.ToLower();
@@ -325,6 +327,7 @@ partial class KeyboardWindow
     string RemoveWord(string word)
     {
         if (secureMode) return "Ordhantering är avstängd vid inloggning.";
+        if (wordsReadOnly) return ProfileWarning;
         var updated = new Dictionary<string, int>(words);
         if (!updated.Remove(word)) return "Ordet finns inte längre i ordlistan.";
         return UpdateWordList(updated) ? null : "Kunde inte ta bort ordet. Försök igen.";
@@ -333,6 +336,7 @@ partial class KeyboardWindow
     string RenameWord(string original, string replacement)
     {
         if (secureMode) return "Ordhantering är avstängd vid inloggning.";
+        if (wordsReadOnly) return ProfileWarning;
         replacement = replacement.Trim();
         if (replacement.Length == 0 || !replacement.All(char.IsLetter)) return "Skriv ett ord med enbart bokstäver.";
         if (!words.TryGetValue(original, out int frequency)) return "Ordet finns inte längre i ordlistan.";
@@ -348,7 +352,7 @@ partial class KeyboardWindow
 
     bool UpdateWordList(Dictionary<string, int> updated)
     {
-        if (secureMode) return false;
+        if (secureMode || wordsReadOnly) return false;
         wordSaveTimer.Stop();
         if (!WriteWordList(updated, System.Threading.Interlocked.Increment(ref wordSaveVersion)))
         {

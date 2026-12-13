@@ -67,6 +67,15 @@ partial class KeyboardWindow : Window
 
     public KeyboardWindow() : this(SoftKeyStorage.Default, false, null, KeyboardLayoutSettings.IsInstalled) { }
 
+    readonly bool settingsReadOnly, wordsReadOnly;
+    string ProfileWarning => (settingsReadOnly, wordsReadOnly) switch
+    {
+        (true, true) => "Inställningar och ordlista skrivskyddade. Starta om SoftKey.",
+        (true, false) => "Inställningar skrivskyddade. Starta om SoftKey.",
+        (false, true) => "Ordlistan skrivskyddad. Starta om SoftKey.",
+        _ => null
+    };
+
     public KeyboardWindow(JsonFileStorage storage) : this(storage, false, null) { }
 
     internal void EnablePreviewClose() => closeConfirmed = true;
@@ -90,11 +99,12 @@ partial class KeyboardWindow : Window
         }
         capsLockOn = lastSystemCapsLock = Native.CapsLockOn;
         cfg = secureMode ? startupSettings ?? new Settings()
-            : storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json") ?? storage.Load("settings.json", new Settings());
+            : storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json")
+                ?? storage.LoadForEditing("settings.json", new Settings(), out settingsReadOnly);
         cfg.Normalize();
         if (secureMode) cfg.AlwaysOnTop = true;
         if (useInstalledLayout && !cfg.HasPersonalKeyboardLayout) KeyboardLayoutSettings.ReadInstalled()?.ApplyTo(cfg);
-        words = secureMode ? new Dictionary<string, int>() : LoadWordList();
+        words = secureMode ? new Dictionary<string, int>() : LoadWordList(out wordsReadOnly);
 
         Title = secureMode ? "SoftKey – Inloggning" : "SoftKey";
         Focusable = false;
@@ -768,7 +778,7 @@ partial class KeyboardWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         statusText = new TextBlock
         {
-            Text = "Redo",
+            Text = ProfileWarning ?? "Redo",
             FontFamily = new FontFamily("Segoe UI"),
             FontSize = StatusFontSize,
             FontWeight = FontWeights.SemiBold,
@@ -980,7 +990,7 @@ partial class KeyboardWindow : Window
         modifierStatus.Text = string.Join("  ·  ", active);
     }
 
-    Window UtilityDialog => (Window)driftStatusWindow ?? (Window)updateWindow ?? (Window)startupWin ?? (Window)wordListWin ?? (Window)mouseWin
+    Window UtilityDialog => (Window)recoveryWindow ?? (Window)driftStatusWindow ?? (Window)updateWindow ?? (Window)startupWin ?? (Window)wordListWin ?? (Window)mouseWin
         ?? (Window)keyboardSettingsWin ?? (Window)dragKeySettingsWin ?? (Window)emojiSettingsWin ?? (Window)emojiPickerWin
         ?? (Window)passwordPicker ?? (Window)phoneNumberWindow ?? profileBackupWindow;
 

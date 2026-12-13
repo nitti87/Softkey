@@ -458,6 +458,8 @@ partial class KeyboardWindow
             items.Children.Add(driftMenuAction);
             items.Children.Add(MenuAction("Startup…", OpenStartupSettings, StartupMenuIcon));
             items.Children.Add(MenuAction("Säkerhetskopia…", OpenProfileBackup, BackupMenuIcon));
+            if (recoveryPoints != null)
+                items.Children.Add(MenuAction("Återställning…", OpenRecovery, RecoveryWindow.IconGeometry));
             items.Children.Add(MenuSeparator());
             items.Children.Add(MenuAction("Avsluta", Close, ExitMenuIcon, destructive: true));
         }
@@ -662,6 +664,7 @@ partial class KeyboardWindow
             || IsPointInside(emojiPickerWin, screen)
             || IsPointInside(updateWindow, screen)
             || IsPointInside(driftStatusWindow, screen)
+            || IsPointInside(recoveryWindow, screen)
             || (openMenu >= 0 && IsPointInside(menuPanel, screen));
     }
 

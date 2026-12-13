@@ -594,6 +594,16 @@ sealed class ProfileBackupWindow : Window
     }
 
     internal void LoadFromPath(string path)
+        => LoadSelection(() => ProfileBackup.Read(path), Path.GetFileName(path), path);
+
+    internal void LoadRecoveryPoint(ProfileBackup profile, DateTime localTime)
+    {
+        LoadSelection(() => profile, $"Återställningspunkt · {localTime:g}", null);
+        // A desktop recovery should not change Windows startup unless explicitly requested.
+        SetRestoreChecked(ProfileBackupParts.StartupAndEdge, false);
+    }
+
+    void LoadSelection(Func<ProfileBackup> read, string label, string path)
     {
         restorePasswordField.Clear();
         selected = null;
@@ -602,8 +612,8 @@ sealed class ProfileBackupWindow : Window
         tabs.SelectedIndex = 1;
         try
         {
-            selected = ProfileBackup.Read(path);
-            selectedFileText.Text = Path.GetFileName(path);
+            selected = read();
+            selectedFileText.Text = label;
             selectedFileText.ToolTip = path;
             int availableCount = CountFlags(selected.AvailableParts);
             selectedFileSubtitle.Text = selected.IsLocked ? $"Krypterad kopia · {availableCount} delar" : $"Innehåller {availableCount} av {CategoryDefinitions.Length} delar · Kontrollerad fil";

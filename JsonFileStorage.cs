@@ -89,14 +89,28 @@ sealed class JsonFileStorage
     internal ReadResult ReadCurrent<T>(string name, out T value) => Read(Path.Combine(directory, name), out value);
 
     public T Load<T>(string name, T fallback, bool useBackup)
+        => LoadCore(name, fallback, useBackup, out _);
+
+    // A temporary read failure must survive as a write barrier for this session.
+    // Checking only at save time is too late if the lock has since been released.
+    internal T LoadForEditing<T>(string name, T fallback, out bool readOnly)
+        => LoadCore(name, fallback, true, out readOnly);
+
+    T LoadCore<T>(string name, T fallback, bool useBackup, out bool readOnly)
     {
         string path = Path.Combine(directory, name);
-        if (Read<T>(path, out var value) == ReadResult.Valid) return value;
-        if (useBackup && Read<T>(path + ".bak", out value) == ReadResult.Valid)
+        var primary = Read<T>(path, out var value);
+        readOnly = primary == ReadResult.Unavailable;
+        if (primary == ReadResult.Valid) return value;
+        if (!useBackup) return fallback;
+        var backup = Read<T>(path + ".bak", out value);
+        if (backup == ReadResult.Valid)
         {
             Trace.WriteLine($"Recovered {name} from backup.");
             return value;
         }
+        // Only a genuinely new profile may start writing the defaults.
+        readOnly = primary != ReadResult.Missing || backup != ReadResult.Missing;
         return fallback;
     }
 

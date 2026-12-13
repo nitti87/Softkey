@@ -1,5 +1,13 @@
 # SoftKey vid Windows-inloggning
 
+## Reservtangentbord, 13 december 2026
+
+**Före inloggningen** kan Windows öppna sitt eget skärmtangentbord via **Hjälpmedel**. I **Arkiv → Återställning** kan du prova skärmtangentbordet på skrivbordet och öppna Hjälpmedelscenter. Vill du att Windows ska visa det redan före inloggning väljer du **Ändra inloggningsinställningar** och markerar skärmtangentbordet före inloggning om alternativet finns. Det valet hanteras av Windows och kan medföra att båda tangentborden visas. SoftKey ändrar inte det valet. Kontrollera med alternativ inmatning till hands att HeadMouse, eventuella klick och hovring verkligen fungerar i inloggningsmiljön.
+
+**Efter inloggning eller upplåsning** kan det separata startprogrammet erbjuda **Windows skärmtangentbord** om den aktiverade automatiska starten misslyckas. Flytta först pekaren utanför knappen och vila sedan på den i minst 1,5 sekunder eller längre om din inställda vilotid är längre. Reservrutan stängs när SoftKey är redo, vid låsning, under uppdatering eller efter 90 sekunder. Den kräver att startprogrammet kan köras och att startuppgiften kan verifieras. Den öppnas endast på det upplåsta skrivbordet.
+
+Ingen av dessa funktioner kan användas medan Windows har stannat eller innan Windows har laddat sin inloggningsmiljö.
+
 ## Reservkontroll vid Windows-inloggning, 13 december 2026
 
 Den registrerade inloggningskopian har en separat timer i samma process. När den ordinarie kontrollen av skrivbordet uteblir i minst fem sekunder köas högst ett återställningsförsök. Så fort gränssnittet svarar kontrolleras skrivbordet igen, pågående klick återställs och kontrollen startas om. En ny normal kontroll eller ett stängt fönster gör det väntande försöket inaktuellt.

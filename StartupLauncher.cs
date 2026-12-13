@@ -10,8 +10,50 @@ static class StartupLauncher
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (identity.IsSystem || !string.Equals(DesktopContext.CurrentName, "Default", StringComparison.OrdinalIgnoreCase)) return 2;
-        using var instance = new SingleInstance(LaunchMutex(identity.User.Value));
-        if (!instance.IsOwner) return 0;
+        string sid = identity.User.Value;
+        using (var instance = new SingleInstance(LaunchMutex(sid)))
+        {
+            if (!instance.IsOwner) return 0;
+            try { if (LaunchAtSignIn(identity) == 0) return 0; }
+            catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+            {
+                LogonDiagnostics.Record("desktop-autostart-failed");
+            }
+        }
+        // Release the launch mutex before displaying anything. The main process and its
+        // watcher must remain free to recover while the user is choosing a keyboard.
+        return OfferReserveKeyboard(sid);
+    }
+
+    internal static bool NeedsReserve(bool enabled, bool unlocked, bool ready, bool updating)
+        => enabled && unlocked && !ready && !updating;
+
+    static int OfferReserveKeyboard(string sid)
+    {
+        using var prompt = new SingleInstance(@"Local\SoftKey.Startup.Reserve.v1." + sid);
+        if (!prompt.IsOwner) return 0;
+        using var store = new WindowsStartupStore(sid);
+        var installation = StartupInstallation.Current(store);
+        installation.Validate(login: false, automatic: false);
+        var tasks = new WindowsStartupTasks(sid);
+        bool Enabled() => StartupTask.ReadDesktop(tasks.Read(), installation, sid) is { } triggers
+            && (triggers.Automatic || triggers.AfterUnlock);
+        bool enabled = Enabled();
+        var wait = Stopwatch.StartNew();
+        bool Needed() => wait.Elapsed < TimeSpan.FromSeconds(90) &&
+            NeedsReserve(enabled, IsUnlockedDesktop(), DesktopStartupReady.IsSet(sid), SoftKeyUpdateInstaller.HasPendingRecovery());
+        if (!enabled) return 0;
+        if (!Needed()) return DesktopStartupReady.IsSet(sid) ? 0 : 1;
+        var timing = SoftKeyStorage.Default.Load("settings.json", new Settings());
+        timing.Normalize();
+        var dialog = new DesktopRecoveryWindow(Needed, () => false, timing.DwellMs, timing.JitterPx,
+            () => Needed() && Enabled() && DesktopCrashRecovery.OpenWindowsKeyboard(), startupFailed: true);
+        dialog.ShowDialog();
+        return dialog.OpenedWindowsKeyboard || DesktopStartupReady.IsSet(sid) || Needed() ? 0 : 1;
+    }
+
+    static int LaunchAtSignIn(WindowsIdentity identity)
+    {
         using var store = new WindowsStartupStore(identity.User.Value);
         var installation = StartupInstallation.Current(store);
         var configuration = new StartupConfiguration(store, installation, new WindowsStartupTasks(identity.User.Value), new WindowsStartupTasks(identity.User.Value, true));

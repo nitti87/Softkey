@@ -511,7 +511,7 @@ sealed class ProfileBackup
         return Validate(raw);
     }
 
-    static ProfileBackup Validate(ProfileBackup raw)
+    internal static ProfileBackup Validate(ProfileBackup raw)
     {
         if (raw.Schema == 1)
         {
