@@ -51,18 +51,18 @@ sealed class ProfileBackupWindow : Window
         (ProfileBackupParts.SavedTexts, "Lösenord, e-post och telefonnummer", SecretsGlyph)
     ];
 
-    static readonly Brush InactiveTileBrush = FrozenBrush(0xE2, 0xDF, 0xD7);
-    static readonly Brush InactiveGlyphBrush = FrozenBrush(0x5C, 0x58, 0x50);
-    static readonly Brush SubPanelSurfaceBrush = FrozenBrush(0xF5, 0xF3, 0xEE);
+    static readonly Brush InactiveTileBrush = SoftKeyKeyDesign.ModifierFace;
+    static readonly Brush InactiveGlyphBrush = SoftKeyPopupDesign.SecondaryText;
+    static readonly Brush SubPanelSurfaceBrush = SoftKeyKeyDesign.WindowSurface;
     static readonly Brush SoftDividerBrush = FrozenBrush(0xE6, 0xE3, 0xDC);
-    static readonly Brush MutedTextBrush = FrozenBrush(0x68, 0x63, 0x5A);
-    static readonly Brush PlaceholderTextBrush = FrozenBrush(0x7A, 0x75, 0x6B);
-    static readonly Brush ValidChipBg = FrozenBrush(0xE7, 0xF1, 0xEB);
-    static readonly Brush ValidChipBorder = FrozenBrush(0xB9, 0xD5, 0xC4);
-    static readonly Brush ValidChipText = FrozenBrush(0x27, 0x5A, 0x3F);
-    static readonly Brush IdleChipBg = FrozenBrush(0xEC, 0xEA, 0xE4);
-    static readonly Brush IdleChipBorder = FrozenBrush(0xCF, 0xCB, 0xC2);
-    static readonly Brush IdleChipText = FrozenBrush(0x5C, 0x58, 0x50);
+    static readonly Brush MutedTextBrush = SoftKeyPopupDesign.SecondaryText;
+    static readonly Brush PlaceholderTextBrush = FrozenBrush(0x5B, 0x68, 0x70);
+    static readonly Brush ValidChipBg = SoftKeyPopupDesign.SuccessSurface;
+    static readonly Brush ValidChipBorder = SoftKeyPopupDesign.SuccessBorder;
+    static readonly Brush ValidChipText = SoftKeyPopupDesign.SuccessText;
+    static readonly Brush IdleChipBg = SoftKeyKeyDesign.ModifierFace;
+    static readonly Brush IdleChipBorder = SoftKeyPopupDesign.CardBorder;
+    static readonly Brush IdleChipText = SoftKeyPopupDesign.SecondaryText;
     static readonly Brush SignInPendingBorder = FrozenBrush(0xD9, 0xB6, 0xAC);
     static readonly Brush SignInRowBg = FrozenBrush(0xF6, 0xF4, 0xEF);
     static readonly Brush SignInRowBorder = FrozenBrush(0xE8, 0xE4, 0xDC);

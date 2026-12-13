@@ -26,8 +26,7 @@ partial class MouseSettingsWindow : Window
     const double RingCanvasSize = 92;
     const double RingRadius = 40.25;
 
-    static readonly Brush StageSurface = Rgb(0xF5, 0xF3, 0xEE);
-    static readonly Brush PresetIdleSurface = Rgb(0xEC, 0xE8, 0xDF);
+    static readonly Brush PresetIdleSurface = Rgb(0xEF, 0xEF, 0xEB);
     static readonly Brush ReadyBadgeBg = Rgb(0xE6, 0xF1, 0xE9);
     static readonly Brush ReadyBadgeBorder = Rgb(0xB8, 0xD6, 0xC0);
     static readonly Brush ReadyBadgeText = Rgb(0x1F, 0x6B, 0x41);
@@ -218,7 +217,7 @@ partial class MouseSettingsWindow : Window
 
         var trackRing = new Ellipse
         {
-            Width = 86, Height = 86, Stroke = SoftKeyKeyDesign.TraySurface, StrokeThickness = 5.5,
+            Width = 86, Height = 86, Stroke = SoftKeyPopupDesign.CardSurface, StrokeThickness = 5.5,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false
         };
@@ -282,7 +281,7 @@ partial class MouseSettingsWindow : Window
         };
         preview = new Border
         {
-            Background = StageSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
+            Background = SoftKeyPopupDesign.PracticeSurface, BorderBrush = SoftKeyPopupDesign.PracticeSurface,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
             Padding = new Thickness(12, 16, 12, 14), MinHeight = 204,
             Child = new StackPanel
@@ -293,8 +292,8 @@ partial class MouseSettingsWindow : Window
                     visualStage,
                     new TextBlock
                     {
-                        Text = "Vila här för att prova", FontSize = 13.5, FontWeight = FontWeights.SemiBold,
-                        Foreground = SoftKeyPopupDesign.PrimaryText, HorizontalAlignment = HorizontalAlignment.Center
+                        Text = "Vila här för att prova", FontSize = 15, FontWeight = FontWeights.SemiBold,
+                        Foreground = SoftKeyPopupDesign.ActionText, HorizontalAlignment = HorizontalAlignment.Center
                     },
                     previewSummary
                 }
@@ -636,7 +635,7 @@ partial class MouseSettingsWindow : Window
     {
         var button = new Button
         {
-            Content = label, Height = 30, FontSize = 11.5, Padding = new Thickness(6, 2, 6, 2),
+            Content = label, Height = 32, FontSize = 12, Padding = new Thickness(6, 2, 6, 2),
             Background = PresetIdleSurface, Foreground = SoftKeyPopupDesign.PrimaryText,
             BorderBrush = SoftKeyPopupDesign.CardBorder, BorderThickness = new Thickness(1),
             FocusVisualStyle = null, Template = SoftKeyButtonDesign.ButtonTemplate(8)
@@ -673,7 +672,7 @@ partial class MouseSettingsWindow : Window
         {
             MaxLength = maxLength, MinWidth = minWidth, BorderThickness = new Thickness(0),
             Background = Brushes.Transparent, Padding = new Thickness(0),
-            FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.Accent,
+            FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.Accent,
             TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center,
             HorizontalContentAlignment = HorizontalAlignment.Right, IsInactiveSelectionHighlightEnabled = true
         };
@@ -693,7 +692,7 @@ partial class MouseSettingsWindow : Window
                 box,
                 new TextBlock
                 {
-                    Text = " " + unit, FontSize = 12, FontWeight = FontWeights.SemiBold,
+                    Text = " " + unit, FontSize = 14, FontWeight = FontWeights.SemiBold,
                     Foreground = SoftKeyPopupDesign.Accent, VerticalAlignment = VerticalAlignment.Center,
                     IsHitTestVisible = false
                 }
@@ -701,7 +700,7 @@ partial class MouseSettingsWindow : Window
         };
         var pill = new Border
         {
-            Background = SoftKeyPopupDesign.FieldSelected, BorderBrush = SoftKeyPopupDesign.ActionBorder,
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
             Padding = new Thickness(9, 3, 9, 3), MinWidth = 76, Cursor = Cursors.IBeam, Child = row
         };
@@ -753,7 +752,7 @@ partial class MouseSettingsWindow : Window
         };
         var border = new Border
         {
-            Background = StageSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
+            Background = SoftKeyKeyDesign.WindowSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
             Padding = new Thickness(8, 5, 8, 5), Margin = margin, Cursor = Cursors.IBeam,
             Child = inner
@@ -1215,9 +1214,11 @@ partial class MouseSettingsWindow : Window
                 : isSelected
                     ? SoftKeyPopupDesign.Accent
                     : box == dwell || box == jitter
-                        ? SoftKeyPopupDesign.ActionBorder
+                        ? Brushes.Transparent
                         : SoftKeyPopupDesign.CardBorder;
-            border.BorderThickness = new Thickness(isSelected ? 1.5 : 1);
+            border.Background = hasError ? SoftKeyPopupDesign.ErrorSurface
+                : isSelected ? SoftKeyPopupDesign.FieldSelected
+                : box == dwell || box == jitter ? Brushes.Transparent : SoftKeyKeyDesign.WindowSurface;
         }
     }
 

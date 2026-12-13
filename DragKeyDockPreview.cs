@@ -68,9 +68,9 @@ sealed class DragKeyDockPreview : Border
     internal static Border PreviewButton(DragKeySymbol symbol, bool signIn = false) => new()
     {
         CornerRadius = DragKeyButton.FaceCornerRadius,
-        Background = DragKeyButton.FaceFor(symbol),
+        Background = DragKeyButton.FaceFor(symbol, signIn),
         BorderBrush = SoftKeyKeyDesign.Outline,
-        BorderThickness = new Thickness(1), Child = DragKeyButton.CreateSymbol(symbol, signIn: signIn)
+        BorderThickness = new Thickness(1), Child = DragKeyButton.CreateSymbol(symbol, signIn: signIn, preview: true)
     };
 
     public void SetDragOptions(bool right, bool middle)

@@ -39,23 +39,24 @@ sealed class DragKeyButton : Button
         Cursor = System.Windows.Input.Cursors.Arrow;
         UseLayoutRounding = SnapsToDevicePixels = true;
         Template = signIn ? SignInButtonTemplate : ButtonTemplate;
-        RestingFace = FaceFor(symbol);
+        RestingFace = FaceFor(symbol, signIn);
 
         var artwork = CreateSymbol(symbol, followsButtonState: true, signIn: signIn);
         Content = artwork;
         System.Windows.Automation.AutomationProperties.SetName(this, label);
     }
 
-    public static Viewbox CreateSymbol(DragKeySymbol symbol, bool followsButtonState = false, bool signIn = false)
+    public static Viewbox CreateSymbol(DragKeySymbol symbol, bool followsButtonState = false, bool signIn = false, bool preview = false)
     {
-        var artwork = new DragKeyIconImage(symbol)
+        bool onAccent = symbol == DragKeySymbol.AutoClick && !signIn && (followsButtonState || preview);
+        var artwork = new DragKeyIconImage(symbol, onAccent)
         {
             Width = DragKeySymbols.Width, Height = DragKeySymbols.Height, IsHitTestVisible = false
         };
         if (followsButtonState)
         {
             var style = new Style(typeof(Image));
-            style.Setters.Add(new Setter(Image.SourceProperty, DragKeySymbols.Image(symbol)));
+            style.Setters.Add(new Setter(Image.SourceProperty, DragKeySymbols.Image(symbol, onAccent: onAccent)));
             var paused = new DataTrigger
             {
                 Binding = new Binding(nameof(IsEnabled))
@@ -68,7 +69,7 @@ sealed class DragKeyButton : Button
             style.Triggers.Add(paused);
             artwork.Style = style;
         }
-        else artwork.Source = DragKeySymbols.Image(symbol);
+        else artwork.Source = DragKeySymbols.Image(symbol, onAccent: onAccent);
         double length = signIn ? SignInIconSize : DesktopIconSize;
         return new Viewbox
         {
@@ -110,8 +111,9 @@ sealed class DragKeyButton : Button
         Content = artwork;
     }
 
-    public static Brush FaceFor(DragKeySymbol symbol) => symbol switch
+    public static Brush FaceFor(DragKeySymbol symbol, bool signIn = false) => symbol switch
     {
+        DragKeySymbol.AutoClick when !signIn => SoftKeyKeyDesign.SlateAccent,
         DragKeySymbol.AutoClick or DragKeySymbol.AutoClickPaused => SoftKeyKeyDesign.AccentFace,
         DragKeySymbol.RightClick or DragKeySymbol.DoubleClick or DragKeySymbol.LeftDrag
             or DragKeySymbol.RightDrag or DragKeySymbol.MiddleDrag => SoftKeyKeyDesign.LetterFace,
@@ -133,7 +135,7 @@ sealed class DragKeyButton : Button
                 RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
             });
         var face = new FrameworkElementFactory(typeof(Grid));
-        var sheen = new FrameworkElementFactory(typeof(Border));
+        var sheen = new FrameworkElementFactory(typeof(Border), "Sheen");
         sheen.SetValue(Border.CornerRadiusProperty, new CornerRadius(System.Math.Max(0, cornerRadius.TopLeft - 1)));
         sheen.SetValue(Border.BorderThicknessProperty, new Thickness(0, 1, 0, 0));
         sheen.SetValue(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenLightTopBorder);
@@ -185,6 +187,10 @@ sealed class DragKeyButton : Button
         target.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         target.AppendChild(faceWithShadow);
         template.VisualTree = target;
+        var onAccent = new Trigger { Property = BackgroundProperty, Value = SoftKeyKeyDesign.SlateAccent };
+        onAccent.Setters.Add(new Setter(Border.BackgroundProperty, Brushes.White, "PointerHighlight"));
+        onAccent.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenDarkTopBorder, "Sheen"));
+        template.Triggers.Add(onAccent);
         template.Triggers.Add(PointerState(IsMouseOverProperty, 0.14));
         template.Triggers.Add(PointerState(ButtonBase.IsPressedProperty, 0.24));
         return template;

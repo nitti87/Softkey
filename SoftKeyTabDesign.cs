@@ -50,7 +50,7 @@ static class SoftKeyTabDesign
         var band = new FrameworkElementFactory(typeof(Border));
         band.SetValue(Border.BorderBrushProperty, SoftKeyPopupDesign.CardBorder);
         band.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        band.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.TraySurface);
+        band.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.ModifierFace);
         band.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
         band.SetValue(Border.PaddingProperty, new Thickness(4));
         var headers = new FrameworkElementFactory(typeof(UniformGrid));

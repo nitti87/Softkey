@@ -550,8 +550,8 @@ partial class KeyboardWindow
         bool hasSuggestions = !secureMode && visibleCount > 0;
         if (suggestionCard != null)
         {
-            suggestionCard.Background = hasSuggestions ? SoftKeyPopupDesign.CardSurface : SoftKeyKeyDesign.TraySurface;
-            suggestionCard.BorderBrush = hasSuggestions ? SoftKeyPopupDesign.CardBorder : SoftKeyKeyDesign.MutedDivider;
+            suggestionCard.Background = hasSuggestions ? SoftKeyPopupDesign.CardSurface : SoftKeyKeyDesign.EmptySuggestionFace;
+            suggestionCard.BorderBrush = hasSuggestions ? SoftKeyPopupDesign.CardBorder : SoftKeyKeyDesign.EmptySuggestionFace;
         }
         if (suggestionHeader != null)
         {

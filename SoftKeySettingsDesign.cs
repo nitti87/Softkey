@@ -12,19 +12,10 @@ static class SoftKeySettingsDesign
 {
     public const double Width = 488;
     public const string LockGlyph = "M 6,10 V 7 A 4,4 0 0 1 14,7 V 10 M 6,10 H 14 Q 16,10 16,12 V 16 Q 16,18 14,18 H 6 Q 4,18 4,16 V 12 Q 4,10 6,10 Z M 10,13 V 15";
-    static readonly Brush InactiveTileBrush = FrozenBrush(0xE2, 0xDF, 0xD7);
-    static readonly Brush InactiveGlyphBrush = FrozenBrush(0x5C, 0x58, 0x50);
     static readonly Style IconTileStyle = CreateAncestorCheckedStyle(typeof(Border),
-        Border.BackgroundProperty, InactiveTileBrush, SoftKeyPopupDesign.ActionSurface);
+        Border.BackgroundProperty, SoftKeyKeyDesign.ModifierFace, SoftKeyPopupDesign.ActionSurface);
     static readonly Style IconGlyphStyle = CreateAncestorCheckedStyle(typeof(Path),
-        Shape.StrokeProperty, InactiveGlyphBrush, SoftKeyPopupDesign.Accent);
-
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
+        Shape.StrokeProperty, SoftKeyPopupDesign.SecondaryText, SoftKeyPopupDesign.Accent);
 
     static Style CreateAncestorCheckedStyle(Type targetType, DependencyProperty property, Brush uncheckedBrush, Brush checkedBrush)
     {

@@ -149,6 +149,7 @@ partial class KeyboardWindow
     readonly Button[] menuHeaders = new Button[4];
     readonly List<Control> menuTextControls = new();
     double menuFontSize = 13;
+    double MenuItemFontSize => Math.Max(13, menuFontSize);
     StackPanel menuLayer;
     Border wordMenuAnchor;
     Border menuPanel;
@@ -167,7 +168,7 @@ partial class KeyboardWindow
     {
         menuFontSize = Math.Clamp(keyboardFontSize * 0.72, 11, 16);
         foreach (var header in menuHeaders) header.FontSize = menuFontSize;
-        foreach (var control in menuTextControls) control.FontSize = menuFontSize;
+        foreach (var control in menuTextControls) control.FontSize = MenuItemFontSize;
     }
 
     UIElement TopMenu()
@@ -213,7 +214,7 @@ partial class KeyboardWindow
             CornerRadius = new CornerRadius(11),
             Padding = new Thickness(6),
             Margin = new Thickness(12, 5, 12, 16),
-            MinWidth = 224,
+            MinWidth = 242,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             Visibility = Visibility.Collapsed,
@@ -249,13 +250,13 @@ partial class KeyboardWindow
 
     static Border CreateNewMenuBadge() => new()
     {
-        Background = ActionSurface, CornerRadius = new CornerRadius(6),
+        Background = Accent, CornerRadius = new CornerRadius(6),
         Padding = new Thickness(7, 1, 7, 2), Margin = new Thickness(14, 0, 0, 0),
         VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
         Child = new TextBlock
         {
             Text = "Ny", FontSize = 11, FontWeight = FontWeights.SemiBold,
-            Foreground = ActionText, VerticalAlignment = VerticalAlignment.Center
+            Foreground = OnAccentText, VerticalAlignment = VerticalAlignment.Center
         }
     };
 
@@ -471,7 +472,7 @@ partial class KeyboardWindow
         }
         else if (index == 2)
         {
-            var alwaysOnTop = SoftKeyCheckBox.Menu("Alltid överst", menuFontSize, PinMenuIcon);
+            var alwaysOnTop = SoftKeyCheckBox.Menu("Alltid överst", MenuItemFontSize, PinMenuIcon);
             alwaysOnTop.IsChecked = cfg.AlwaysOnTop;
             alwaysOnTop.ToolTip = "Håll SoftKey framför vanliga programfönster.";
             menuTextControls.Add(alwaysOnTop);
@@ -512,7 +513,7 @@ partial class KeyboardWindow
             Background = MenuSurface, Foreground = destructive ? ErrorText : PrimaryText,
             BorderThickness = new Thickness(0),
             Padding = MenuRowPadding, Margin = MenuRowMargin,
-            FontSize = menuFontSize, FontWeight = FontWeights.Normal,
+            FontSize = MenuItemFontSize, FontWeight = FontWeights.Medium,
             MinHeight = MenuRowHeight, Focusable = false
         };
         if (iconData != null) button.SetValue(MenuIconDataProperty, iconData);
@@ -531,6 +532,7 @@ partial class KeyboardWindow
         Brush next = pressed ? (destructive ? ErrorBorder : ActionHover)
             : hovered ? (destructive ? ErrorSurface : CardHoverSurface)
             : MenuSurface;
+        if (!destructive) button.Foreground = hovered || pressed ? ActionText : PrimaryText;
         SoftKeyHoverTransition.Apply(button, BackgroundProperty, next, animate: !pressed);
     }
 

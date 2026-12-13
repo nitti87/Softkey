@@ -4730,14 +4730,15 @@ static class StartupChecks
                 && toolbar.TargetAt(auto.PointToScreen(pointInCellInset)) == DwellTarget.AutoClick
                 && !toolbar.IsMoveAreaAt(auto.PointToScreen(pointInCellInset)) && auto.InputHitTest(pointInCellInset) != null,
                 "the space beside the AutoClick face is part of its button for dwell and mouse input");
-            Check(auto.Background is SolidColorBrush activeBlue && activeBlue.Color == Color.FromRgb(0xC5, 0xDD, 0xF0)
+            Check(auto.Background == SoftKeyKeyDesign.SlateAccent && auto.Foreground == Brushes.White
+                && ((DragKeyIconImage)((Viewbox)auto.Content).Child).Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: true, onAccent: true)
                 && auto.Template.FindName("ActiveMark", auto) is Border { Background: not null, Height: 2 }
                 && power.Background == SoftKeyKeyDesign.FunctionFace
                 && leftIcon.Background == SoftKeyKeyDesign.LetterFace
                 && liveGrid.Children.OfType<DragKeyButton>().Where(button => button.IsVisible).All(button =>
                     button.Template.FindName("Frame", button) is Border face && face.CornerRadius == DragKeyButton.FaceCornerRadius
                     && button.Template.FindName("PointerHighlight", button) is Border highlight && highlight.CornerRadius == DragKeyButton.FaceCornerRadius),
-                "the live toolbar has rounded faces, slim active marks, and highlights with the existing role colors");
+                "the compact toolbar uses the white AutoClick symbol on slate, with rounded faces and slim active marks");
             var preview = Field<DragKeyDockPreview>(keyboard, "dragKeyDockPreview");
             preview.SetPlacement(DragKeyPlacement.Right);
             var previewGrid = Field<System.Windows.Controls.Primitives.UniformGrid>(preview, "symbols");
@@ -4942,7 +4943,7 @@ static class StartupChecks
             var icon = (DragKeyIconImage)((Viewbox)button.Content).Child;
             var drawing = (DrawingGroup)icon.Artwork.Drawing;
             var artworkGroup = (DrawingGroup)drawing.Children[1];
-            if (icon.Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: icon.UsesCompactArtwork)
+            if (icon.Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: icon.UsesCompactArtwork, onAccent: true)
                 || icon.Artwork == DragKeySymbols.Image(DragKeySymbol.WindowHeaderHidden, compact: icon.UsesCompactArtwork))
             {
                 if (!artworkGroup.Children.OfType<DrawingGroup>().Any(child => child.ClipGeometry != null))
@@ -5986,8 +5987,10 @@ static class StartupChecks
             var suggestionCard = Field<Border>(keyboard, "suggestionCard");
             var suggestionHeader = Field<Border>(keyboard, "suggestionHeader");
             var suggestionHeaderPrefix = Field<TextBlock>(keyboard, "suggestionHeaderPrefix");
-            Check(suggestionCard.Background == SoftKeyKeyDesign.TraySurface && suggestionHeader.Visibility == Visibility.Collapsed,
-                "idle suggestion panel starts in calm tray surface with header collapsed");
+            Check(suggestionCard.Background == SoftKeyKeyDesign.EmptySuggestionFace
+                && suggestionCard.BorderBrush == suggestionCard.Background && suggestionHeader.Visibility == Visibility.Collapsed
+                && Field<TextBlock>(keyboard, "emptySuggestionsLabel").Foreground == SoftKeyPopupDesign.ActionText,
+                "idle suggestions use a continuous blue-grey surface with a dark label and no header");
             Check(Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
                 "the low-level mouse hook stays detached while idle without open menus, drags or active words");
             var typingTimer = Field<DispatcherTimer>(keyboard, "desktopTypingTimer");
@@ -6168,7 +6171,8 @@ static class StartupChecks
             var staleRead = new TaskCompletionSource<(DesktopWordField, string)>();
             var freshRead = new TaskCompletionSource<(DesktopWordField, string)>();
             var readOnlyField = field with { ElementId = "readonly", CanInsertText = false };
-            bool staleReadStarted = false, retryWhileStale = false, freshReadStarted = false;
+            bool staleReadStarted = false, retryWhileStale = false;
+            int freshReads = 0;
             typeof(KeyboardWindow).GetField("beginDisplayedWordFieldRead", Fields)
                 .SetValue(keyboard, (Func<(IntPtr, IntPtr), Task<(DesktopWordField, string)>>)(_ =>
                 {
@@ -6183,7 +6187,7 @@ static class StartupChecks
                         retryWhileStale = true;
                         return null;
                     }
-                    freshReadStarted = true;
+                    freshReads++;
                     return freshRead.Task;
                 }));
             Call(keyboard, "ClearFocusedSuggestions");
@@ -6195,7 +6199,7 @@ static class StartupChecks
             Call(keyboard, "OnDesktopTypingWinEvent", IntPtr.Zero, 0x8005u, IntPtr.Zero, 0, 0, 0u, 0u);
             Check(PumpUntil(() => retryWhileStale), "the focus change tries a new read while the previous provider call is pending");
             staleRead.SetResult((field, null));
-            Check(PumpUntil(() => freshReadStarted) && !showedStaleShortcut,
+            Check(PumpUntil(() => freshReads > 0) && !showedStaleShortcut,
                 "the late writable sample cannot reveal the phone shortcut and triggers a new read");
             freshRead.SetResult((readOnlyField, null));
             Check(PumpUntil(() => Field<DesktopWordField>(keyboard, "focusedSuggestionField") == readOnlyField)
@@ -6206,7 +6210,13 @@ static class StartupChecks
                 && Field<IntPtr>(keyboard, "typingFocusHook") != IntPtr.Zero)
             {
                 typeof(KeyboardWindow).GetField("typingTimerCompletedOneShot", Fields).SetValue(keyboard, true);
-                Check(!typingTimer.IsEnabled, "event-driven focus tracking stays idle between focus changes");
+                // The replacement field can be visible while a coalesced notification is still queued.
+                Check(PumpUntil(() => !typingTimer.IsEnabled && !FocusReadBusy()),
+                    "pending focus notifications drain after the replacement read");
+                int settledReads = freshReads;
+                Pump(100);
+                Check(!typingTimer.IsEnabled && !FocusReadBusy() && freshReads == settledReads,
+                    "event-driven focus tracking stays idle between focus changes");
                 Call(keyboard, "OnDesktopTypingWinEvent", IntPtr.Zero, 0x8005u, IntPtr.Zero, 0, 0, 0u, 0u);
                 Check(typingTimer.IsEnabled, "an EVENT_OBJECT_FOCUS notification schedules a coalesced field check");
                 Check(PumpUntil(() => !typingTimer.IsEnabled), "the coalesced focus check stops again once completed");
@@ -6751,7 +6761,17 @@ static class StartupChecks
             mouseApply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(!mouseApply.IsEnabled && changes == 0 && mouse.IsVisible, "Autoclick Apply starts disabled and ignores clean requests");
             var repeat = Field<SoftKeyCheckBox>(mouse, "repeat");
+            var switchThumb = (System.Windows.Shapes.Ellipse)repeat.Template.FindName("Mark", repeat);
+            var switchTrack = (Border)repeat.Template.FindName("Box", repeat);
+            var onSize = switchThumb.RenderSize;
+            Check(switchThumb.Fill == Brushes.White && switchThumb.HorizontalAlignment == HorizontalAlignment.Right
+                && switchTrack.Background == SoftKeyPopupDesign.Accent && onSize.Width > 0,
+                "active switches show a white thumb on the right of a slate track");
             repeat.IsChecked = false;
+            mouse.UpdateLayout();
+            Check(switchThumb.HorizontalAlignment == HorizontalAlignment.Left && switchThumb.RenderSize == onSize
+                && switchTrack.Background != SoftKeyPopupDesign.Accent && switchThumb.Fill == Brushes.White,
+                "switches change position and track color without shrinking the thumb");
             Check(mouseApply.IsEnabled, "changing only Autoclick repeat enables Apply");
             repeat.IsChecked = true;
             Check(!mouseApply.IsEnabled, "undoing an Autoclick option disables Apply");
@@ -6761,6 +6781,17 @@ static class StartupChecks
             mouse.Topmost = true;
             Native.MoveWithoutActivation(handle, area.Left + 15, area.Top + 15); Pump();
             var preview = Field<Border>(mouse, "preview");
+            Check(preview.Background == SoftKeyPopupDesign.PracticeSurface, "the live test area uses the shared practice surface");
+            var delayFrame = Field<Border>(mouse, "dwellPill");
+            var toleranceFrame = Field<Border>(mouse, "jitterPill");
+            var delaySize = delayFrame.RenderSize;
+            var toleranceSize = toleranceFrame.RenderSize;
+            Call(mouse, "Select", Field<TextBox>(mouse, "jitter"));
+            mouse.UpdateLayout();
+            Check(delayFrame.Background == Brushes.Transparent && toleranceFrame.Background == SoftKeyPopupDesign.FieldSelected
+                && delayFrame.RenderSize == delaySize && toleranceFrame.RenderSize == toleranceSize,
+                "selecting a numeric field moves the accent without moving the dwell targets");
+            Call(mouse, "Select", Field<TextBox>(mouse, "dwell"));
             var point = preview.PointToScreen(new Point(preview.ActualWidth / 2, preview.ActualHeight / 2));
             var sample = new Native.POINT { X = (int)point.X, Y = (int)point.Y };
             var arc = Field<System.Windows.Shapes.Path>(mouse, "previewArc");
@@ -7458,6 +7489,8 @@ static class StartupChecks
                 Check(badge.Visibility == Visibility.Collapsed, "Arkiv initially has no update badge");
                 feed.Json = JsonForBuild(43);
                 RunScheduledCheck();
+                Check(badge.Background == SoftKeyPopupDesign.Accent && badge.Child is TextBlock badgeLabel
+                    && badgeLabel.Foreground == Brushes.White, "the update badge uses white text on a slate background");
                 Check(indicator.IsVisible && badge.Visibility == Visibility.Visible && badge.Child is TextBlock { Text: "Ny" }
                     && timer.IsEnabled && timer.Interval == TimeSpan.FromMinutes(2),
                     "the existing Arkiv row gains the Ny badge and background polling continues");
@@ -7496,7 +7529,12 @@ static class StartupChecks
                         Check(alwaysOnTopItem.GetValue(SoftKeyCheckBox.MenuIconProperty) is Geometry,
                             "Visa -> Alltid överst carries its vector icon and toggle switch");
                     }
-                    Render(openPanel, Path.Combine(output, renderedMenuNames[menuIndex]));
+                    Check(Descendants<Control>(openPanel).Where(c => c is Button or SoftKeyCheckBox)
+                        .All(c => c.ActualHeight >= 39 && c.FontSize >= 13),
+                        renderedMenuNames[menuIndex] + ": menu actions keep large targets and readable labels");
+                    // The panel has outer margins. Capture the popup root to include every edge.
+                    Render((FrameworkElement)PresentationSource.FromVisual(openPanel).RootVisual,
+                        Path.Combine(output, renderedMenuNames[menuIndex]));
                     Call(keyboard, "CloseMenu");
                 }
 

@@ -17,7 +17,7 @@ sealed class KeyboardSettingsWindow : Window
 {
     const double PreviewKeyboardHeight = 216;
     const double KeyboardPageWidth = 552, OtherSettingsPageWidth = SoftKeySettingsDesign.Width;
-    static readonly Brush SuggestionStageSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
+    static readonly Brush SuggestionStageSurface = SoftKeyPopupDesign.PracticeSurface;
     static readonly Brush SuggestionStageBorder = FrozenBrush(0xEC, 0xE9, 0xE1);
     static readonly Brush SelectedCardFill = FrozenBrush(0xEE, 0xF3, 0xF8);
     static readonly Brush SelectedBadgeBorder = FrozenBrush(0xB8, 0xCD, 0xE0);

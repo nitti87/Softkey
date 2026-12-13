@@ -9,40 +9,41 @@ using System.Windows.Media;
 static class SoftKeyKeyDesign
 {
     public const double LegendTextScale = 1.14;
-    public static readonly CornerRadius Radius = new(7);
+    public static readonly CornerRadius Radius = new(6);
     public static readonly DependencyProperty IndicatorBrushProperty = DependencyProperty.RegisterAttached(
         "IndicatorBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
-    public static readonly Brush WindowSurface = FrozenBrush(0xEC, 0xEA, 0xE4);
-    public static readonly Brush TraySurface = FrozenBrush(0xE2, 0xDF, 0xD7);
-    public static readonly Brush LetterFace = FrozenBrush(0xFD, 0xFC, 0xFA);
-    public static readonly Brush FunctionFace = FrozenBrush(0xE8, 0xE5, 0xDE);
-    public static readonly Brush ModifierFace = FrozenBrush(0xE0, 0xDD, 0xD5);
-    public static readonly Brush AccentFace = FrozenBrush(0xD6, 0xE3, 0xEE);
-    public static readonly Brush EnterFace = FrozenBrush(0x2B, 0x57, 0x7C);
-    public static readonly Brush EnterHover = FrozenBrush(0x24, 0x4B, 0x6C);
-    public static readonly Brush EnterPressed = FrozenBrush(0x1D, 0x3E, 0x5A);
+    public static readonly Brush WindowSurface = FrozenBrush(0xF4, 0xF3, 0xEF);
+    public static readonly Brush TraySurface = FrozenBrush(0xDF, 0xDE, 0xD8);
+    public static readonly Brush LetterFace = FrozenBrush(0xFF, 0xFE, 0xFB);
+    public static readonly Brush FunctionFace = FrozenBrush(0xEF, 0xED, 0xE9);
+    public static readonly Brush ModifierFace = FrozenBrush(0xEB, 0xEA, 0xE5);
+    public static readonly Brush AccentFace = FrozenBrush(0xE0, 0xED, 0xF7);
+    public static readonly Brush EnterFace = FrozenBrush(0x20, 0x4D, 0x70);
+    public static readonly Brush EnterHover = FrozenBrush(0x17, 0x3F, 0x60);
+    public static readonly Brush EnterPressed = FrozenBrush(0x12, 0x33, 0x4E);
     public static readonly Brush EnterBorder = FrozenBrush(0x22, 0x46, 0x65);
-    public static readonly Brush Outline = FrozenBrush(0xB5, 0xB0, 0xA4);
-    public static readonly Brush Shadow = FrozenBrush(0xA5, 0xA0, 0x94);
-    public static readonly Brush PrimaryText = FrozenBrush(0x23, 0x21, 0x1E);
-    public static readonly Brush SecondaryText = FrozenBrush(0x3D, 0x3A, 0x35);
-    public static readonly Brush SlateAccent = FrozenBrush(0x2B, 0x57, 0x7C);
-    public static readonly Brush SlateOutline = FrozenBrush(0x6E, 0x94, 0xB4);
-    public static readonly Brush SlateAccentText = FrozenBrush(0x1E, 0x3E, 0x5A);
-    public static readonly Brush KeyHover = FrozenBrush(0xE3, 0xEC, 0xF5);
+    public static readonly Brush Outline = FrozenBrush(0xB0, 0xB3, 0xB2);
+    public static readonly Brush Shadow = FrozenBrush(0x9C, 0x9E, 0x9B);
+    public static readonly Brush PrimaryText = FrozenBrush(0x20, 0x2B, 0x35);
+    public static readonly Brush SecondaryText = FrozenBrush(0x34, 0x46, 0x52);
+    public static readonly Brush SlateAccent = FrozenBrush(0x28, 0x58, 0x79);
+    public static readonly Brush SlateOutline = FrozenBrush(0x5B, 0x87, 0xA7);
+    public static readonly Brush SlateAccentText = FrozenBrush(0x19, 0x49, 0x65);
+    public static readonly Brush KeyHover = FrozenBrush(0xE5, 0xEF, 0xF6);
     public static readonly Brush KeyFlash = FrozenBrush(0xC3, 0xD6, 0xE6);
     public static readonly Brush KeyHeld = FrozenBrush(0xD6, 0xE3, 0xEE);
     public static readonly Brush HeldIndicator = FrozenBrush(0xF1, 0xC9, 0x8C);
-    public static readonly Brush HeaderHover = FrozenBrush(0xE2, 0xDF, 0xD8);
-    public static readonly Brush MutedDivider = FrozenBrush(0xCF, 0xCB, 0xC2);
+    public static readonly Brush HeaderHover = FrozenBrush(0xDE, 0xEB, 0xF4);
+    public static readonly Brush MutedDivider = FrozenBrush(0xD9, 0xD7, 0xD0);
     public static readonly Brush HoverBorder = FrozenBrush(0x5D, 0x85, 0xA8);
     public static readonly Brush HoverShadow = FrozenBrush(0x7C, 0x9B, 0xB5);
     public static readonly Brush EnterShadow = FrozenBrush(0x19, 0x34, 0x4C);
     public static readonly Brush PressedShadow = FrozenBrush(0x6E, 0x94, 0xB4);
-    public static readonly Brush DockCapsuleSurface = FrozenBrush(0xE3, 0xE0, 0xD8);
-    public static readonly Brush DockCapsuleBorder = FrozenBrush(0xC7, 0xC2, 0xB7);
+    public static readonly Brush DockCapsuleSurface = FrozenBrush(0xE4, 0xE3, 0xDE);
+    public static readonly Brush DockCapsuleBorder = FrozenBrush(0xD4, 0xD3, 0xCE);
     public static readonly Brush StatusReadyDot = FrozenBrush(0x27, 0x5A, 0x3F);
-    public static readonly Brush CapsInactiveIndicator = FrozenBrush(0xBD, 0xB8, 0xAC);
+    public static readonly Brush CapsInactiveIndicator = FrozenBrush(0x98, 0x9B, 0x9A);
+    public static readonly Brush EmptySuggestionFace = FrozenBrush(0xE0, 0xE9, 0xEF);
     public static readonly Brush TopSuggestionFace = Brushes.White;
 
     public static readonly DependencyProperty EdgeBrushProperty = DependencyProperty.RegisterAttached(
@@ -53,9 +54,9 @@ static class SoftKeyKeyDesign
     public static readonly Brush KeySheenLightTopBorder = FrozenBrush(0xD9, 0xFF, 0xFF, 0xFF);
     public static readonly Brush KeySheenDarkTopBorder = FrozenBrush(0x38, 0xFF, 0xFF, 0xFF);
 
-    public static readonly Brush CornerLegendStandard = FrozenBrush(0x4E, 0x4A, 0x42);
+    public static readonly Brush CornerLegendStandard = FrozenBrush(0x47, 0x57, 0x68);
     public static readonly Brush CornerLegendHighContrast = FrozenBrush(0x2F, 0x2C, 0x27);
-    public static readonly Brush CornerLegendAltGrStandard = FrozenBrush(0x21, 0x4A, 0x6D);
+    public static readonly Brush CornerLegendAltGrStandard = FrozenBrush(0x21, 0x5B, 0x86);
     public static readonly Brush CornerLegendAltGrHighContrast = FrozenBrush(0x15, 0x36, 0x52);
     public static readonly Brush CornerLegendMonoStandard = FrozenBrush(0x5A, 0x55, 0x4C);
     public static readonly Thickness IsoPrimaryLegendMargin = new(5.5, 0, 2.0, 1.0);
@@ -86,7 +87,7 @@ static class SoftKeyKeyDesign
         return transform;
     }
 
-    static Brush FrozenBrush(byte r, byte g, byte b) => FrozenBrush(0xFF, r, g, b);
+    internal static Brush FrozenBrush(byte r, byte g, byte b) => FrozenBrush(0xFF, r, g, b);
 
     static Brush FrozenBrush(byte a, byte r, byte g, byte b)
     {

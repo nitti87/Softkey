@@ -7,9 +7,8 @@ using System.Windows.Shapes;
 // Gemensam checkbox med layout för menyer och inställningsrutor.
 class SoftKeyCheckBox : CheckBox
 {
-    static readonly Brush ToggleOffTrack = Rgb(0xEC, 0xE9, 0xE1);
-    static readonly Brush ToggleOffBorder = Rgb(0x94, 0x8F, 0x84);
-    static readonly Brush ToggleOffThumb = Rgb(0x6E, 0x69, 0x5F);
+    static readonly Brush ToggleOffTrack = Rgb(0x82, 0x88, 0x89);
+    static readonly Brush ToggleOffBorder = Rgb(0x76, 0x7E, 0x80);
     public static readonly DependencyProperty MenuIconProperty = DependencyProperty.RegisterAttached(
         "MenuIcon", typeof(Geometry), typeof(SoftKeyCheckBox), new PropertyMetadata(null));
     static readonly ControlTemplate MenuTemplate = CreateTemplate(menu: true);
@@ -153,12 +152,12 @@ class SoftKeyCheckBox : CheckBox
         box.SetValue(Border.BackgroundProperty, ToggleOffTrack);
 
         var mark = new FrameworkElementFactory(typeof(Ellipse), "Mark");
-        mark.SetValue(FrameworkElement.WidthProperty, 12.0);
-        mark.SetValue(FrameworkElement.HeightProperty, 12.0);
+        mark.SetValue(FrameworkElement.WidthProperty, 14.0);
+        mark.SetValue(FrameworkElement.HeightProperty, 14.0);
         mark.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
         mark.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        mark.SetValue(FrameworkElement.MarginProperty, new Thickness(3, 0, 0, 0));
-        mark.SetValue(Shape.FillProperty, ToggleOffThumb);
+        mark.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 0, 0, 0));
+        mark.SetValue(Shape.FillProperty, SoftKeyPopupDesign.OnAccentText);
         box.AppendChild(mark);
         row.AppendChild(box);
 
@@ -176,11 +175,8 @@ class SoftKeyCheckBox : CheckBox
         template.Triggers.Add(noIcon);
 
         var checkedSwitch = new Trigger { Property = IsCheckedProperty, Value = true };
-        checkedSwitch.Setters.Add(new Setter(FrameworkElement.WidthProperty, 14.0, "Mark"));
-        checkedSwitch.Setters.Add(new Setter(FrameworkElement.HeightProperty, 14.0, "Mark"));
         checkedSwitch.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right, "Mark"));
         checkedSwitch.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0, 0, 2, 0), "Mark"));
-        checkedSwitch.Setters.Add(new Setter(Shape.FillProperty, SoftKeyPopupDesign.OnAccentText, "Mark"));
         checkedSwitch.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyPopupDesign.Accent, "Box"));
         checkedSwitch.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyPopupDesign.Accent, "Box"));
         template.Triggers.Add(checkedSwitch);
@@ -240,14 +236,14 @@ class SoftKeyCheckBox : CheckBox
 
         var mark = new FrameworkElementFactory(toggleSwitch || radio ? typeof(Ellipse) : typeof(Path));
         mark.Name = "Mark";
-        mark.SetValue(FrameworkElement.WidthProperty, toggleSwitch ? 14.0 : radio ? 8.0 : 13.0);
-        mark.SetValue(FrameworkElement.HeightProperty, toggleSwitch ? 14.0 : radio ? 8.0 : 10.0);
+        mark.SetValue(FrameworkElement.WidthProperty, toggleSwitch ? 16.0 : radio ? 8.0 : 13.0);
+        mark.SetValue(FrameworkElement.HeightProperty, toggleSwitch ? 16.0 : radio ? 8.0 : 10.0);
         mark.SetValue(FrameworkElement.HorizontalAlignmentProperty, toggleSwitch ? HorizontalAlignment.Left : HorizontalAlignment.Center);
         mark.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         if (toggleSwitch)
         {
-            mark.SetValue(FrameworkElement.MarginProperty, new Thickness(3, 0, 0, 0));
-            mark.SetValue(Shape.FillProperty, ToggleOffThumb);
+            mark.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 0, 0, 0));
+            mark.SetValue(Shape.FillProperty, SoftKeyPopupDesign.OnAccentText);
         }
         else if (radio)
         {
@@ -278,11 +274,8 @@ class SoftKeyCheckBox : CheckBox
         var checkedState = new Trigger { Property = IsCheckedProperty, Value = true };
         if (toggleSwitch)
         {
-            checkedState.Setters.Add(new Setter(FrameworkElement.WidthProperty, 16.0, "Mark"));
-            checkedState.Setters.Add(new Setter(FrameworkElement.HeightProperty, 16.0, "Mark"));
             checkedState.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right, "Mark"));
             checkedState.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0, 0, 2, 0), "Mark"));
-            checkedState.Setters.Add(new Setter(Shape.FillProperty, SoftKeyPopupDesign.OnAccentText, "Mark"));
         }
         else
         {

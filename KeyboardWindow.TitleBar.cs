@@ -14,7 +14,7 @@ partial class KeyboardWindow
     const double DesktopTitleBarTotalHeight = DesktopTitleBarHeight + DesktopTitleBarDividerHeight;
     const double DesktopTitleBarResizeStripDip = 5;
 
-    static readonly Brush TitleBarDragGripBrush = FrozenBrush(0xC0, 0xBB, 0xB0);
+    static readonly Brush TitleBarDragGripBrush = FrozenBrush(0xB9, 0xB9, 0xB4);
     static readonly Brush TitleBarClosePressedBrush = FrozenBrush(0x72, 0x20, 0x17);
     static readonly Geometry KeyboardOutlineGlyph = FrozenGeometry(
         "M 1.8,4.2 Q 1.8,3 3,3 H 13 Q 14.2,3 14.2,4.2 V 11.8 Q 14.2,13 13,13 H 3 Q 1.8,13 1.8,11.8 Z " +
@@ -62,15 +62,11 @@ partial class KeyboardWindow
         {
             Width = 22,
             Height = 22,
-            CornerRadius = new CornerRadius(6),
-            Background = SoftKeyKeyDesign.AccentFace,
-            BorderBrush = SoftKeyKeyDesign.SlateOutline,
-            BorderThickness = new Thickness(1),
             SnapsToDevicePixels = true,
             Child = new Viewbox
             {
-                Width = 13,
-                Height = 13,
+                Width = 19,
+                Height = 19,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new Path

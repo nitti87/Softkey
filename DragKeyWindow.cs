@@ -102,7 +102,7 @@ sealed class DragKeyWindow : Window
         title = new Border
         {
             Height = size.TitleHeight, CornerRadius = new CornerRadius(7, 7, 0, 0),
-            Background = SoftKeyKeyDesign.TraySurface, Padding = new Thickness(6, 2, 6, 2),
+            Background = SoftKeyKeyDesign.FunctionFace, Padding = new Thickness(6, 2, 6, 2),
             Cursor = Cursors.SizeAll, Child = titleContent
         };
         buttons = new DragKeyButtonGrid
@@ -252,10 +252,10 @@ sealed class DragKeyWindow : Window
     {
         System.Windows.Automation.AutomationProperties.SetItemStatus(autoClick, enabled ? "På" : "Av");
         autoClick.ChangeSymbol(enabled ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused);
-        autoClick.Foreground = SoftKeyKeyDesign.SlateAccentText;
-        autoClick.Background = enabled ? (autoClickOnly ? autoClick.RestingFace : BlueFace) : SoftKeyKeyDesign.LetterFace;
+        autoClick.Foreground = enabled && !autoClickOnly ? Brushes.White : SoftKeyKeyDesign.SlateAccentText;
+        autoClick.Background = enabled ? autoClick.RestingFace : SoftKeyKeyDesign.LetterFace;
         autoClick.BorderBrush = enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateOutline : BlueEdge) : PausedEdge;
-        if (!autoClickOnly) autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, enabled ? BlueEdge : null);
+        if (!autoClickOnly) autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, enabled ? SoftKeyKeyDesign.AccentFace : null);
         bool rightArmed = selected == MouseAction.Right;
         bool doubleArmed = selected == MouseAction.Double;
         bool dragArmed = MouseActionState.IsDragAction(selected);
@@ -306,7 +306,7 @@ sealed class DragKeyWindow : Window
         hiddenKeyboardStatus.Visibility = keyboardHidden && StatusText != null ? Visibility.Visible : Visibility.Collapsed;
         stateDot.Fill = !enabled ? Brush(0x94, 0x8F, 0x86)
             : dragging ? Brush(0x9C, 0x5D, 0x2D)
-            : selected != MouseAction.Left ? Brush(0xA1, 0x7C, 0x32) : SoftKeyKeyDesign.SlateAccent;
+            : selected != MouseAction.Left ? Brush(0xA1, 0x7C, 0x32) : SoftKeyKeyDesign.StatusReadyDot;
         System.Windows.Automation.AutomationProperties.SetName(autoClick, enabled ? "AutoClick på" : "AutoClick av");
         System.Windows.Automation.AutomationProperties.SetName(rightClick, rightArmed && rightClick.IsEnabled ? "Högerklick valt – välj mål" : "Högerklick");
     }

@@ -28,13 +28,13 @@ sealed class SoftKeyDriftStatusWindow : Window
     const string SmallAlert = "M 8,3.8 V 9.4 M 8,12.2 V 12.6";
     const string SmallDash = "M 4.4,8 H 11.6";
 
-    static readonly Brush OkBg = FrozenBrush(0xE7, 0xF1, 0xEB);
-    static readonly Brush OkBorder = FrozenBrush(0xB9, 0xD5, 0xC4);
-    static readonly Brush OkFg = FrozenBrush(0x27, 0x5A, 0x3F);
-    static readonly Brush NeutralBg = FrozenBrush(0xEC, 0xEA, 0xE4);
-    static readonly Brush NeutralBorder = FrozenBrush(0xCF, 0xCB, 0xC2);
-    static readonly Brush NeutralFg = FrozenBrush(0x5C, 0x58, 0x50);
-    static readonly Brush InsetSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
+    static readonly Brush OkBg = SoftKeyPopupDesign.SuccessSurface;
+    static readonly Brush OkBorder = SoftKeyPopupDesign.SuccessBorder;
+    static readonly Brush OkFg = SoftKeyPopupDesign.SuccessText;
+    static readonly Brush NeutralBg = SoftKeyKeyDesign.ModifierFace;
+    static readonly Brush NeutralBorder = SoftKeyPopupDesign.CardBorder;
+    static readonly Brush NeutralFg = SoftKeyPopupDesign.SecondaryText;
+    static readonly Brush InsetSurface = SoftKeyKeyDesign.WindowSurface;
 
     readonly Func<Task<SoftKeyDriftStatus.Snapshot>> refreshAsync;
     readonly Action openUpdate;
@@ -627,11 +627,4 @@ sealed class SoftKeyDriftStatusWindow : Window
         Foreground = strong ? SoftKeyPopupDesign.PrimaryText : SoftKeyPopupDesign.SecondaryText,
         TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false
     };
-
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 }

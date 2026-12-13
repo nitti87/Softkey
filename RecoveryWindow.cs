@@ -39,16 +39,16 @@ sealed class RecoveryWindow : Window
     const string ChevronGlyph = "M 4,2.5 L 7.5,6 L 4,9.5";
 
     static readonly CultureInfo SwedishCulture = CultureInfo.GetCultureInfo("sv-SE");
-    static readonly Brush OkBg = FrozenBrush(0xE7, 0xF1, 0xEB);
-    static readonly Brush OkBorder = FrozenBrush(0xB9, 0xD5, 0xC4);
-    static readonly Brush OkFg = FrozenBrush(0x27, 0x5A, 0x3F);
-    static readonly Brush NeutralBg = FrozenBrush(0xEC, 0xEA, 0xE4);
-    static readonly Brush NeutralBorder = FrozenBrush(0xCF, 0xCB, 0xC2);
-    static readonly Brush NeutralFg = FrozenBrush(0x5C, 0x58, 0x50);
-    static readonly Brush InsetSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
+    static readonly Brush OkBg = SoftKeyPopupDesign.SuccessSurface;
+    static readonly Brush OkBorder = SoftKeyPopupDesign.SuccessBorder;
+    static readonly Brush OkFg = SoftKeyPopupDesign.SuccessText;
+    static readonly Brush NeutralBg = SoftKeyKeyDesign.ModifierFace;
+    static readonly Brush NeutralBorder = SoftKeyPopupDesign.CardBorder;
+    static readonly Brush NeutralFg = SoftKeyPopupDesign.SecondaryText;
+    static readonly Brush InsetSurface = SoftKeyKeyDesign.WindowSurface;
     static readonly Brush LoadingSurface = FrozenBrush(0xF7, 0xF5, 0xF0);
     static readonly Brush SoftDivider = FrozenBrush(0xEC, 0xE9, 0xE1);
-    static readonly Brush OlderTileBg = FrozenBrush(0xF2, 0xEF, 0xE8);
+    static readonly Brush OlderTileBg = SoftKeyKeyDesign.ModifierFace;
     static readonly Brush CardIdleBorder = FrozenBrush(0xDF, 0xDB, 0xD2);
     static readonly Style PointCardStyle = CreatePointCardStyle();
 

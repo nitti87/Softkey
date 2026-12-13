@@ -18,7 +18,7 @@ static class SoftKeyPopupDesign
     public static readonly Brush CardSurface = SoftKeyKeyDesign.LetterFace;
     public static readonly Brush CardBorder = SoftKeyKeyDesign.MutedDivider;
     public static readonly Brush Border = SoftKeyKeyDesign.Outline;
-    public static readonly Brush ControlOutline = new SolidColorBrush(Color.FromRgb(0x82, 0x7D, 0x73));
+    public static readonly Brush ControlOutline = SoftKeyKeyDesign.FrozenBrush(0x79, 0x83, 0x89);
     public static readonly Brush PrimaryText = SoftKeyKeyDesign.PrimaryText;
     public static readonly Brush SecondaryText = SoftKeyKeyDesign.SecondaryText;
     public static readonly Brush OnAccentText = Brushes.White;
@@ -26,20 +26,24 @@ static class SoftKeyPopupDesign
     public static readonly Brush ActionText = SoftKeyKeyDesign.SlateAccentText;
     public static readonly Brush ActionSurface = SoftKeyKeyDesign.AccentFace;
     public static readonly Brush ActionHover = SoftKeyKeyDesign.KeyFlash;
-    public static readonly Brush ActionPressed = new SolidColorBrush(Color.FromRgb(0xBA, 0xCD, 0xDC));
+    public static readonly Brush ActionPressed = SoftKeyKeyDesign.FrozenBrush(0xBA, 0xCD, 0xDC);
     public static readonly Brush ActionBorder = SoftKeyKeyDesign.SlateOutline;
     public static readonly Brush FieldSelected = ActionSurface;
     public static readonly Brush CardHoverSurface = SoftKeyKeyDesign.KeyHover;
     public static readonly Brush CardHoverBorder = ActionBorder;
+    public static readonly Brush SuccessSurface = SoftKeyKeyDesign.FrozenBrush(0xE7, 0xF1, 0xEB);
+    public static readonly Brush SuccessBorder = SoftKeyKeyDesign.FrozenBrush(0xB9, 0xD5, 0xC4);
+    public static readonly Brush SuccessText = SoftKeyKeyDesign.StatusReadyDot;
+    public static readonly Brush PracticeSurface = SoftKeyKeyDesign.FrozenBrush(0xED, 0xF3, 0xF6);
     public static readonly Brush MenuSurface = CardSurface;
     public static readonly Brush MenuHover = SoftKeyKeyDesign.HeaderHover;
     public static readonly Brush MenuPressed = SoftKeyKeyDesign.ModifierFace;
-    public static readonly Brush ErrorText = new SolidColorBrush(Color.FromRgb(0x9F, 0x30, 0x24));
-    public static readonly Brush ErrorSurface = new SolidColorBrush(Color.FromRgb(0xFA, 0xEC, 0xE6));
-    public static readonly Brush ErrorBorder = new SolidColorBrush(Color.FromRgb(0xD8, 0xA9, 0x9B));
-    public static readonly Thickness MenuRowPadding = new(10, 6, 12, 6);
+    public static readonly Brush ErrorText = SoftKeyKeyDesign.FrozenBrush(0x9F, 0x30, 0x24);
+    public static readonly Brush ErrorSurface = SoftKeyKeyDesign.FrozenBrush(0xFA, 0xEC, 0xE6);
+    public static readonly Brush ErrorBorder = SoftKeyKeyDesign.FrozenBrush(0xD8, 0xA9, 0x9B);
+    public static readonly Thickness MenuRowPadding = new(12, 6, 12, 6);
     public static readonly Thickness MenuRowMargin = new(0, 1, 0, 1);
-    public const double MenuRowHeight = 36;
+    public const double MenuRowHeight = 39;
     public const double TitleFontSize = 12;
     public const double CardCornerRadius = 10;
     const double FrameCornerRadius = 11;
@@ -211,7 +215,7 @@ static class SoftKeyPopupDesign
         Background = surface, BorderBrush = CardBorder, BorderThickness = new Thickness(1),
         Effect = new DropShadowEffect
         {
-            Color = ((SolidColorBrush)PrimaryText).Color, Opacity = 0.22, BlurRadius = 12, ShadowDepth = 2, Direction = 270
+            Color = ((SolidColorBrush)PrimaryText).Color, Opacity = 0.18, BlurRadius = 12, ShadowDepth = 2, Direction = 270
         },
         Child = content
     };

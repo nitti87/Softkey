@@ -23,10 +23,10 @@ class WordListWindow : Window
 
     static readonly Brush MutedText = SoftKeyPopupDesign.SecondaryText;
     static readonly Brush Accent = SoftKeyPopupDesign.Accent;
-    static readonly Brush SubtleInputSurface = FrozenBrush(0xF7, 0xF5, 0xF0);
-    static readonly Brush RowDividerBrush = FrozenBrush(0xEC, 0xE9, 0xE1);
-    static readonly Brush RowHoverBrush = FrozenBrush(0xF5, 0xF3, 0xEE);
-    static readonly Brush RowSelectedBrush = FrozenBrush(0xEE, 0xF3, 0xF8);
+    static readonly Brush SubtleInputSurface = SoftKeyKeyDesign.WindowSurface;
+    static readonly Brush RowDividerBrush = SoftKeyKeyDesign.ModifierFace;
+    static readonly Brush RowHoverBrush = SoftKeyPopupDesign.CardHoverSurface;
+    static readonly Brush RowSelectedBrush = SoftKeyPopupDesign.ActionSurface;
 
     readonly Func<IEnumerable<string>> getWords;
     readonly Func<string, string> addWord, removeWord;
@@ -50,13 +50,6 @@ class WordListWindow : Window
     public Window RemovalConfirmation { get; private set; }
     internal StackPanel DialogBody { get; } = new();
     internal StackPanel WordsPage { get; }
-
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     public WordListWindow(Func<IEnumerable<string>> getWords, Func<string, string> addWord,
         Func<string, string> removeWord, Func<string, string, string> renameWord)

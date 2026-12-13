@@ -28,7 +28,7 @@ sealed class DragKeySettingsWindow : Window
         "M 8,1.8 L 6,3.8 M 8,1.8 L 10,3.8 M 8,14.2 L 6,12.2 M 8,14.2 L 10,12.2 " +
         "M 1.8,8 L 3.8,6 M 1.8,8 L 3.8,10 M 14.2,8 L 12.2,6 M 14.2,8 L 12.2,10";
 
-    static readonly Brush StageSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
+    static readonly Brush StageSurface = SoftKeyPopupDesign.PracticeSurface;
     static readonly Brush StageBorder = FrozenBrush(0xEC, 0xE9, 0xE1);
     static readonly Brush SelectedCardFill = FrozenBrush(0xEE, 0xF3, 0xF8);
     static readonly Brush PresetIdleSurface = FrozenBrush(0xEC, 0xE8, 0xDF);
@@ -718,7 +718,7 @@ sealed class DragKeySettingsWindow : Window
 
         Button CreatePreviewButton(PreviewButtonInfo info, Thickness margin)
         {
-            var icon = DragKeyButton.CreateSymbol(info.Symbol);
+            var icon = DragKeyButton.CreateSymbol(info.Symbol, preview: true);
             DragKeyButton.SetIconSize(icon, small);
             var key = new Button
             {

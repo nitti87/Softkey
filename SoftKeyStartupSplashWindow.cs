@@ -29,17 +29,17 @@ sealed class SoftKeyStartupSplashWindow : Window
     const string SmallDash = "M 4.4,8 H 11.6";
     const string SmallRingArc = "M 8,3 A 5,5 0 0 1 13,8 A 5,5 0 0 1 8,13 A 5,5 0 0 1 3,8";
 
-    static readonly Brush OkBg = FrozenBrush(0xE7, 0xF1, 0xEB);
-    static readonly Brush OkBorder = FrozenBrush(0xB9, 0xD5, 0xC4);
-    static readonly Brush OkFg = FrozenBrush(0x27, 0x5A, 0x3F);
+    static readonly Brush OkBg = SoftKeyPopupDesign.SuccessSurface;
+    static readonly Brush OkBorder = SoftKeyPopupDesign.SuccessBorder;
+    static readonly Brush OkFg = SoftKeyPopupDesign.SuccessText;
     static readonly Brush LagBg = FrozenBrush(0xFB, 0xF1, 0xDC);
     static readonly Brush LagBorder = FrozenBrush(0xDF, 0xC3, 0x88);
     static readonly Brush LagFg = FrozenBrush(0x7A, 0x4E, 0x0B);
     static readonly Brush LagCalloutBody = FrozenBrush(0x5B, 0x3A, 0x08);
     static readonly Brush LagFill = FrozenBrush(0xB8, 0x7A, 0x19);
-    static readonly Brush NeutralBg = FrozenBrush(0xEC, 0xEA, 0xE4);
-    static readonly Brush NeutralBorder = FrozenBrush(0xCF, 0xCB, 0xC2);
-    static readonly Brush NeutralFg = FrozenBrush(0x5C, 0x58, 0x50);
+    static readonly Brush NeutralBg = SoftKeyKeyDesign.ModifierFace;
+    static readonly Brush NeutralBorder = SoftKeyPopupDesign.CardBorder;
+    static readonly Brush NeutralFg = SoftKeyPopupDesign.SecondaryText;
     static readonly Brush StepDividerBrush = FrozenBrush(0xE6, 0xE2, 0xD9);
     static readonly Brush BadgeBorder = FrozenBrush(0xB5, 0xCB, 0xE0);
 

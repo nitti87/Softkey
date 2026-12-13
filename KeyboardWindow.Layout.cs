@@ -183,8 +183,8 @@ partial class KeyboardWindow
         {
             suggestionCard = new Border
             {
-                Background = SoftKeyKeyDesign.TraySurface,
-                BorderBrush = SoftKeyKeyDesign.MutedDivider,
+                Background = SoftKeyKeyDesign.EmptySuggestionFace,
+                BorderBrush = SoftKeyKeyDesign.EmptySuggestionFace,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Margin = new Thickness(0, -1, 6, 0),
@@ -256,12 +256,10 @@ partial class KeyboardWindow
             suggestionViewport.Margin = new Thickness(3, 3, 9, 3);
             suggestionArea.Children.Add(suggestionViewport);
         }
-        var emptyStrokeBrush = new SolidColorBrush(Color.FromRgb(0x3D, 0x3A, 0x35));
-        emptyStrokeBrush.Freeze();
         var emptySuggestionsDrawing = new GeometryDrawing
         {
             Geometry = Geometry.Parse("M 6.2,3.5 V 7.5 M 4.2,5.5 H 8.2 M 11,5.5 H 19 M 5,11 H 19 M 5,16.5 H 15.5"),
-            Pen = new Pen(emptyStrokeBrush, 1.55)
+            Pen = new Pen(SoftKeyKeyDesign.SlateAccent, 1.55)
             {
                 StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
             }
@@ -279,15 +277,14 @@ partial class KeyboardWindow
         emptyIconBadge = new Border
         {
             Width = 36, Height = 36, CornerRadius = new CornerRadius(9),
-            Background = SoftKeyKeyDesign.LetterFace, BorderBrush = SoftKeyKeyDesign.MutedDivider,
-            BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Child = emptySuggestionsIcon, IsHitTestVisible = false
         };
         emptySuggestionsLabel = new TextBlock
         {
-            Text = "Ordförslag", FontSize = 10.5, FontWeight = FontWeights.Medium,
-            Foreground = SoftKeyPopupDesign.SecondaryText, TextAlignment = TextAlignment.Center,
+            Text = "Ordförslag", FontSize = 10.5, FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.ActionText, TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 6, 0, 0), IsHitTestVisible = false
         };
@@ -409,7 +406,7 @@ partial class KeyboardWindow
         double badgeSize = Math.Clamp(Math.Min(usableWidth * 0.52, areaSize.Height * 0.24), 24, 38);
         emptyCenterStack.Orientation = Orientation.Vertical;
         emptyIconBadge.Width = emptyIconBadge.Height = badgeSize;
-        emptySuggestionsIcon.Width = emptySuggestionsIcon.Height = Math.Clamp(badgeSize * 0.5, 13, 19);
+        emptySuggestionsIcon.Width = emptySuggestionsIcon.Height = Math.Clamp(badgeSize * 0.62, 15, 23);
         emptySuggestionsLabel.FontSize = 10.5;
         emptySuggestionsLabel.Margin = new Thickness(0, 6, 0, 0);
         emptySuggestionsLabel.Visibility = usableWidth >= 56 && areaSize.Height >= 115 ? Visibility.Visible : Visibility.Collapsed;

@@ -30,13 +30,13 @@ sealed class HeadMouseCalibrationWindow : Window
         (0, SmallTargetDiameter)
     ];
 
-    static readonly Brush OkBg = FrozenBrush(0xE7, 0xF1, 0xEB);
-    static readonly Brush OkBorder = FrozenBrush(0xB9, 0xD5, 0xC4);
-    static readonly Brush OkFg = FrozenBrush(0x27, 0x5A, 0x3F);
-    static readonly Brush NeutralBg = FrozenBrush(0xEC, 0xEA, 0xE4);
-    static readonly Brush NeutralBorder = FrozenBrush(0xCF, 0xCB, 0xC2);
-    static readonly Brush NeutralFg = FrozenBrush(0x5C, 0x58, 0x50);
-    static readonly Brush InsetSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
+    static readonly Brush OkBg = SoftKeyPopupDesign.SuccessSurface;
+    static readonly Brush OkBorder = SoftKeyPopupDesign.SuccessBorder;
+    static readonly Brush OkFg = SoftKeyPopupDesign.SuccessText;
+    static readonly Brush NeutralBg = SoftKeyKeyDesign.ModifierFace;
+    static readonly Brush NeutralBorder = SoftKeyPopupDesign.CardBorder;
+    static readonly Brush NeutralFg = SoftKeyPopupDesign.SecondaryText;
+    static readonly Brush InsetSurface = SoftKeyPopupDesign.PracticeSurface;
     static readonly Brush SoftDivider = FrozenBrush(0xE6, 0xE3, 0xDC);
     static readonly Brush TrailSlateFill = FrozenBrush(0xCC, 0xDE, 0xED);
     static readonly Brush TrailAmberFill = FrozenBrush(0xF5, 0xDE, 0xC0);
