@@ -4433,7 +4433,9 @@ static class StartupChecks
                 button.GroupName == "DragKeyPlacement" && System.Windows.Automation.AutomationProperties.GetName(button) == name);
             var initialButtonSize = leftIcon.RenderSize;
             static bool UsesIconSize(Viewbox icon, bool small) => icon.Child is DragKeyIconImage artwork
-                && artwork.PreferCompactArtwork == small && icon.Width == (small ? 21 : 23) && icon.Height == icon.Width;
+                && artwork.PreferCompactArtwork == small
+                && icon.Width == (small ? DragKeyButton.SmallDesktopIconSize : DragKeyButton.DesktopIconSize)
+                && icon.Height == icon.Width;
             var dkTabs = Field<TabControl>(dialog, "tabs");
             Check(dkTabs.SelectedIndex == 0
                 && dkTabs.Items.Cast<TabItem>().Select(t => t.Header).SequenceEqual(new object[] { "Placering", "Panel & knappar", "Mellanrum" })
@@ -4471,7 +4473,7 @@ static class StartupChecks
             Check(SizeChoice("Normal").IsChecked == false
                 && previewIcons.Length >= 8
                 && previewIcons.All(icon => UsesIconSize(icon, true)),
-                "the two radio choices are exclusive and the small preview uses the compact glyphs at 21 DIP");
+                "the two radio choices are exclusive and the small preview uses the compact glyphs at 20 DIP");
             Command(dialog, "Avbryt").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(!storage.Load("settings.json", new Settings()).SmallDragKeyIcons && UsesIconSize((Viewbox)leftIcon.Content, false),
                 "cancelling the size choice keeps the stored and live sizes");
@@ -4557,12 +4559,13 @@ static class StartupChecks
                 && !toolbar.IsMoveAreaAt(auto.PointToScreen(pointInCellInset)) && auto.InputHitTest(pointInCellInset) != null,
                 "the space beside the AutoClick face is part of its button for dwell and mouse input");
             Check(auto.Background is SolidColorBrush activeBlue && activeBlue.Color == Color.FromRgb(0xC5, 0xDD, 0xF0)
-                && auto.Template.FindName("ActiveMark", auto) is Border { Background: not null } && power.Background == SoftKeyKeyDesign.FunctionFace
+                && auto.Template.FindName("ActiveMark", auto) is Border { Background: not null, Height: 2 }
+                && power.Background == SoftKeyKeyDesign.FunctionFace
                 && leftIcon.Background == SoftKeyKeyDesign.LetterFace
                 && liveGrid.Children.OfType<DragKeyButton>().Where(button => button.IsVisible).All(button =>
                     button.Template.FindName("Frame", button) is Border face && face.CornerRadius == DragKeyButton.FaceCornerRadius
                     && button.Template.FindName("PointerHighlight", button) is Border highlight && highlight.CornerRadius == DragKeyButton.FaceCornerRadius),
-                "the live toolbar has rounded faces and highlights with the existing role colors");
+                "the live toolbar has rounded faces, slim active marks, and highlights with the existing role colors");
             var preview = Field<DragKeyDockPreview>(keyboard, "dragKeyDockPreview");
             preview.SetPlacement(DragKeyPlacement.Right);
             var previewGrid = Field<System.Windows.Controls.Primitives.UniformGrid>(preview, "symbols");
@@ -4766,13 +4769,22 @@ static class StartupChecks
             var face = (Border)button.Template.FindName("Frame", button);
             var icon = (DragKeyIconImage)((Viewbox)button.Content).Child;
             var drawing = (DrawingGroup)icon.Artwork.Drawing;
-            var ink = icon.TransformToAncestor(face).TransformBounds(drawing.Children[1].Bounds);
+            var artworkGroup = (DrawingGroup)drawing.Children[1];
+            if (icon.Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: icon.UsesCompactArtwork)
+                || icon.Artwork == DragKeySymbols.Image(DragKeySymbol.WindowHeaderHidden, compact: icon.UsesCompactArtwork))
+            {
+                if (!artworkGroup.Children.OfType<DrawingGroup>().Any(child => child.ClipGeometry != null))
+                    return false;
+            }
+            var ink = icon.TransformToAncestor(face).TransformBounds(artworkGroup.Bounds);
             var safeArea = new Rect(face.RenderSize);
             double clearance = icon.PreferCompactArtwork ? 2.5 : 3;
             safeArea.Inflate(-clearance, -clearance);
             double span = Math.Max(ink.Width, ink.Height);
+            double minSpan = icon.PreferCompactArtwork ? 15.8 : 17.5;
+            double maxSpan = icon.PreferCompactArtwork ? 17.4 : 19.2;
             firstSpan ??= span;
-            if (!safeArea.Contains(ink) || span is < 17 or > 19.5 || Math.Abs(span - firstSpan.Value) > 0.8
+            if (!safeArea.Contains(ink) || span < minSpan || span > maxSpan || Math.Abs(span - firstSpan.Value) > 0.9
                 || Math.Abs(ink.Left + ink.Width / 2 - face.ActualWidth / 2) > 0.8
                 || Math.Abs(ink.Top + ink.Height / 2 - face.ActualHeight / 2) > 0.8) return false;
         }
@@ -8203,6 +8215,8 @@ static class StartupChecks
                 desktop.UpdateLayout();
             }
             var lessThanContent = (DependencyObject)lessThanKey.Template.FindName("KeyLegendContent", lessThanKey);
+            var lessThanLegend = (FrameworkElement)lessThanKey.Template.FindName("KeyLegend", lessThanKey);
+            var letterALegend = (FrameworkElement)letterA.Template.FindName("KeyLegend", letterA);
             var lessThanTopLeft = (TextBlock)lessThanKey.Template.FindName("TopLeftLegend", lessThanKey);
             var lessThanBottomRight = (TextBlock)lessThanKey.Template.FindName("BottomRightLegend", lessThanKey);
             var lessThanFace = (Border)lessThanKey.Template.FindName("KeyFace", lessThanKey);
@@ -8212,11 +8226,20 @@ static class StartupChecks
                 && (int)lessThanKey.GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) == 4
                 && TextOptions.GetTextFormattingMode(lessThanContent) == TextFormattingMode.Ideal
                 && TextOptions.GetTextRenderingMode(lessThanContent) == TextRenderingMode.Grayscale
-                && lessThanTlPos.X >= 5 && lessThanTlPos.Y >= 2.5
-                && lessThanBrPos.X <= lessThanFace.ActualWidth - 5 && lessThanBrPos.Y <= lessThanFace.ActualHeight - 2.5
+                && TextOptions.GetTextFormattingMode(lessThanTopLeft) == TextFormattingMode.Display
+                && TextOptions.GetTextRenderingMode(lessThanTopLeft) == TextRenderingMode.Grayscale
+                && TextOptions.GetTextFormattingMode(lessThanBottomRight) == TextFormattingMode.Display
+                && TextOptions.GetTextRenderingMode(lessThanBottomRight) == TextRenderingMode.Grayscale
+                && lessThanTopLeft.FontWeight == FontWeights.Normal
+                && lessThanLegend.HorizontalAlignment == HorizontalAlignment.Left
+                && lessThanLegend.VerticalAlignment == VerticalAlignment.Bottom
+                && letterALegend.HorizontalAlignment == HorizontalAlignment.Center
+                && letterALegend.VerticalAlignment == VerticalAlignment.Center
+                && lessThanTlPos.X >= 3 && lessThanTlPos.Y >= 1
+                && lessThanBrPos.X <= lessThanFace.ActualWidth - 3 && lessThanBrPos.Y <= lessThanFace.ActualHeight - 1.5
                 && (string)letterA.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) == null
                 && (int)letterA.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 0,
-                "secondary legends stay inside rounded key borders, smooth diagonal symbols like <, and leave simple letters clean");
+                "secondary legends use crisp Swedish ISO placement, smooth diagonal symbols like <, and leave simple letters centered and clean");
             if (synthesizedIsoLessThan)
             {
                 desktop.ApplySecondaryKeyLegendsVisuals();
@@ -8274,9 +8297,11 @@ static class StartupChecks
                 Pump();
                 for (int i = 0; i < 80 && (settingsWin.IsSaving || !tabs.IsEnabled); i++) Pump(25);
                 var saved = storage.Load("settings.json", new Settings());
+                var digitTwoTopLeft = (TextBlock)digitTwo.Template.FindName("TopLeftLegend", digitTwo);
                 Check(!saved.SecondaryAltGrLegendsEnabled && saved.SecondaryKeyLegendsHighContrast
                     && (string)digitTwo.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty) == null
-                    && (int)digitTwo.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 2,
+                    && (int)digitTwo.GetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty) == 2
+                    && digitTwoTopLeft.FontWeight == FontWeights.SemiBold,
                     "applying Tydlig and disabled AltGr persists settings and updates live keycaps");
 
                 mainToggle.IsChecked = false;

@@ -13,7 +13,7 @@ enum DragKeySymbol
 // Compact vector-only buttons; names and state remain available to assistive tools.
 sealed class DragKeyButton : Button
 {
-    const double DesktopIconSize = 23, SmallDesktopIconSize = 21;
+    internal const double DesktopIconSize = 22, SmallDesktopIconSize = 20;
     internal const double SignInIconSize = 26;
     public static readonly CornerRadius FaceCornerRadius = new(5);
     static readonly CornerRadius SignInFaceCornerRadius = new(8);
@@ -82,6 +82,7 @@ sealed class DragKeyButton : Button
         icon.Width = icon.Height = small ? SmallDesktopIconSize : DesktopIconSize;
         var artwork = (DragKeyIconImage)icon.Child;
         artwork.PreferCompactArtwork = small;
+        artwork.Width = artwork.Height = small ? DragKeySymbols.CompactCanvasSize : DragKeySymbols.NormalCanvasSize;
         artwork.InvalidateVisual();
     }
 
@@ -164,11 +165,11 @@ sealed class DragKeyButton : Button
         {
             var mark = new FrameworkElementFactory(typeof(Border), "ActiveMark");
             mark.SetValue(WidthProperty, 14d);
-            mark.SetValue(HeightProperty, 3d);
-            mark.SetValue(MarginProperty, new Thickness(0, 0, 0, -1));
+            mark.SetValue(HeightProperty, 2d);
+            mark.SetValue(MarginProperty, new Thickness(0));
             mark.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
             mark.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            mark.SetValue(Border.CornerRadiusProperty, new CornerRadius(1.5));
+            mark.SetValue(Border.CornerRadiusProperty, new CornerRadius(1.0));
             mark.SetValue(IsHitTestVisibleProperty, false);
             mark.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
             face.AppendChild(mark);
