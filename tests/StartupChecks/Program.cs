@@ -4596,6 +4596,7 @@ static class StartupChecks
             Check(leftIcon.IsVisible && !rightIcon.IsVisible && middleIcon.IsVisible,
                 "old middle-only settings are kept and left drag is restored as a permanent button");
             Check(DragKeyIconsFit(toolbar), "normal DragKey artwork has equal visual size, centered with clearance");
+            CheckKeyboardIconSeparation();
             var dialog = Open();
             SoftKeyCheckBox Choice(string name) => Descendants<SoftKeyCheckBox>(dialog).Single(box =>
                 System.Windows.Automation.AutomationProperties.GetName(box) == name);
@@ -4931,6 +4932,47 @@ static class StartupChecks
             button.IsEnabled = true;
         }
         Check(highlight.Opacity == 0 && frame.BorderBrush == restingBorder, "leaving the DragKey button restores its normal appearance");
+    }
+
+    static void CheckKeyboardIconSeparation()
+    {
+        foreach (bool compact in new[] { false, true })
+        foreach (int dpi in new[] { 96, 120, 144, 168, 192 })
+        {
+            var icon = DragKeySymbols.Image(DragKeySymbol.Keyboard, compact: compact);
+            int keys = compact ? 3 : 4;
+            // Docking shifts the icon origin. Cover each pixel phase at quarter-step scales.
+            for (int offset = 0; offset < 4; offset++)
+            {
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                    dc.DrawImage(icon, new Rect(offset, offset, icon.Width, icon.Height));
+                int side = (int)Math.Ceiling((icon.Width + offset) * dpi / 96);
+                var bitmap = new RenderTargetBitmap(side, side, dpi, dpi, PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                var pixels = new byte[side * side * 4];
+                bitmap.CopyPixels(pixels, side * 4, 0);
+
+                // Count separate dark strokes across each scanline, including both sides of the frame.
+                var bands = new List<int>();
+                for (int y = 0; y < side; y++)
+                {
+                    int runs = 0;
+                    bool previous = false;
+                    for (int x = 0; x < side; x++)
+                    {
+                        int i = (side * y + x) * 4;
+                        bool ink = pixels[i + 3] > 128 && pixels[i + 2] < 155;
+                        if (ink && !previous) runs++;
+                        previous = ink;
+                    }
+                    if (bands.Count == 0 || bands[^1] != runs) bands.Add(runs);
+                }
+                if (!bands.Where(n => n >= 2).SequenceEqual(new[] { 2, keys + 2, 2, keys + 2, 2, 3, 2 }))
+                    throw new Exception($"DragKey keyboard details merged at {dpi} DPI, compact={compact}, offset={offset}: {string.Join(",", bands)}");
+            }
+        }
+        Check(true, "DragKey keyboard rows, keys and spacebar stay separate at 100–200% in both sizes");
     }
 
     static bool DragKeyIconsFit(DragKeyWindow toolbar)

@@ -4,6 +4,15 @@
 
 Dialogerna följer temat **Varm Sten & Skiffer**. `SoftKeyPopupDesign` hämtar de varma ytorna och skifferaccenterna från tangentbordets palett i `SoftKeyKeyDesign`. Använd de delade färgerna även i egna fält, ikoner, listor och reglage. Laddningsindikatorer använder `SoftKeyPopupDesign.ProgressTemplate` för både bestämt och obestämt förlopp.
 
+## Visuella referenser för kommande dialoger
+
+Utgå från de två valda färgskisserna från 14 december 2026 när de här vyerna vidareutvecklas. De visar önskad formgivning. Dagens funktioner, tillgängliga klickytor och skydd för sparade uppgifter gäller även där skisserna är förenklade.
+
+- **Warm Scandinavian Startup and Ordlista Dialogs.png** visar miniatyrerna för startvy och ordlistans markerade rad med separata knappar för redigering och borttagning.
+- **Warm stone backup and restore dialogs.png** visar grupperade säkerhetskopieringsval, lösenordsdelen, tidslinjen och varningen efter en oväntad omstart.
+
+Välj varmvit och ljus sten för stora ytor och grafit för text och ikoner. Använd dämpad skifferblå sparsamt för aktiva val och huvudknappar. Behåll terrakotta för varningar och borttagning. Undvik stora blå bakgrundsfält.
+
 ## Färger och klickytor
 
 - Använd `SoftKeyPopupDesign` för dialogens ytor, text och statusfärger. Låt `SuccessSurface`, `SuccessBorder` och `SuccessText` markera bekräftade resultat. Kombinera färg med en symbol eller text så att tillståndet går att läsa även utan färg.

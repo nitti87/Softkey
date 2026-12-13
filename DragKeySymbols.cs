@@ -224,44 +224,35 @@ static class DragKeySymbols
                 }
 
                 case DragKeySymbol.Keyboard:
-                {
-                    var frameRect = compact ? new Rect(2.4, 4.4, 15.2, 11.2) : new Rect(2.5, 4.5, 17.0, 13.0);
-                    double radius = compact ? 2.0 : 2.3;
-                    SnapRect(drawing, cardSurface, outline, frameRect, radius);
-
-                    int cols = compact ? 3 : 4;
-                    double kw = compact ? 3.0 : 2.8, kh = compact ? 1.8 : 2.0;
-                    double pitch = compact ? 4.2 : 3.6, sx = compact ? 4.3 : 4.6, sy = compact ? 6.4 : 6.8;
-                    double rowStep = compact ? 2.9 : 3.2;
-                    for (int row = 0; row < 2; row++)
-                        for (int col = 0; col < cols; col++)
-                            SnapRect(drawing, innerInk, null, new Rect(sx + col * pitch, sy + row * rowStep, kw, kh), 0.5);
-                    double sw = compact ? 8.4 : 10.0, spaceY = compact ? 12.2 : 13.4;
-                    SnapRect(drawing, accent, null, new Rect(c - sw / 2, spaceY, sw, kh), 0.7);
-                    break;
-                }
-
                 case DragKeySymbol.WindowHeader:
                 case DragKeySymbol.WindowHeaderHidden:
                 {
-                    var frameRect = compact ? new Rect(2.4, 4.4, 15.2, 11.2) : new Rect(2.5, 4.5, 17.0, 13.0);
-                    double radius = compact ? 2.0 : 2.3;
-                    double headerH = compact ? 3.8 : 4.4;
-                    var frameGeo = new RectangleGeometry(frameRect, radius, radius);
-                    bool hidden = symbol == DragKeySymbol.WindowHeaderHidden;
-
-                    if (!hidden)
+                    // The outside of the shared frame lands on whole DIPs at both icon sizes.
+                    var frameRect = new Rect(2.75, c - 6.25, canvasSize - 5.5, 12.5);
+                    var framePen = Line(ink, 1.5);
+                    const double radius = 2;
+                    if (symbol == DragKeySymbol.Keyboard)
                     {
-                        drawing.DrawGeometry(cardSurface, null, frameGeo);
-                        double dotY = frameRect.Top + headerH / 2, dotR = compact ? 0.8 : 0.9;
-                        drawing.DrawEllipse(ink, null, new Point(frameRect.Right - 3.2, dotY), dotR, dotR);
-                        Path(string.Create(CultureInfo.InvariantCulture,
-                            $"M {frameRect.Left + 0.4:0.##},{frameRect.Top + headerH:0.##} H {frameRect.Right - 0.4:0.##}"),
-                            stroke: innerStroke);
-                        SnapRect(drawing, null, outline, frameRect, radius);
+                        SnapRect(drawing, cardSurface, framePen, frameRect, radius);
+                        // Keep at least one DIP between keys even when undocking changes the pixel origin.
+                        ReadOnlySpan<int> columns = compact ? [5, 9, 13] : [5, 8, 12, 15];
+                        for (int row = 0; row < 2; row++)
+                            foreach (int x in columns)
+                                SnapRect(drawing, innerInk, null, new Rect(x, c - 4 + row * 3, 2, 2), 0.45);
+                        SnapRect(drawing, accent, null, new Rect(c - 4, c + 2, 8, 2), 0.65);
+                        break;
+                    }
+
+                    if (symbol == DragKeySymbol.WindowHeader)
+                    {
+                        SnapRect(drawing, cardSurface, framePen, frameRect, radius);
+                        drawing.DrawEllipse(ink, null, new Point(canvasSize - 6, c - 3.75), 0.9, 0.9);
+                        SnapRect(drawing, innerInk, null, new Rect(3, c - 2, canvasSize - 6, 1));
                     }
                     else
                     {
+                        var frameGeo = new RectangleGeometry(frameRect, radius, radius);
+                        double headerH = c - 1.5 - frameRect.Top;
                         string slashData = compact ? "M 6.5,9.8 L 13.5,3.4" : "M 7.2,10.8 L 14.8,3.6";
                         var slashGeo = Geometry.Parse(slashData);
                         drawing.PushClip(CutoutAround(slashGeo, compact ? 1.15 : 1.25, canvasSize));
@@ -277,7 +268,7 @@ static class DragKeySymbols
                         Path(string.Create(CultureInfo.InvariantCulture,
                             $"M {frameRect.Left + 1.5:0.##},{frameRect.Top + headerH:0.##} H {frameRect.Right - 1.5:0.##}"),
                             stroke: dashed);
-                        SnapRect(drawing, null, outline, frameRect, radius);
+                        SnapRect(drawing, null, framePen, frameRect, radius);
                         drawing.Pop();
                         drawing.DrawGeometry(null, Line(dragBrush, compact ? 1.65 : 1.85), slashGeo);
                     }
