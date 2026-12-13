@@ -19,6 +19,32 @@ partial class KeyboardWindow
     readonly DispatcherTimer wordSaveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(3) };
     bool wordSaveTimerAttached;
     bool wordsDirty;
+    readonly object wordWriteLock = new();
+    long wordSaveVersion;
+
+    bool WriteWordList(Dictionary<string, int> snapshot, long version)
+    {
+        lock (wordWriteLock)
+        {
+            // A newer edit or shutdown already owns the next generation.
+            return version != System.Threading.Volatile.Read(ref wordSaveVersion)
+                || storage.Save(WordListFile, snapshot);
+        }
+    }
+
+    async Task FlushLearnedWordsAsync()
+    {
+        wordSaveTimer.Stop();
+        if (secureMode || !wordsDirty || storage == null) return;
+        wordsDirty = false;
+        long version = System.Threading.Interlocked.Increment(ref wordSaveVersion);
+        var snapshot = new Dictionary<string, int>(words);
+        if (!await Task.Run(() => WriteWordList(snapshot, version)) && version == wordSaveVersion && IsLoaded)
+        {
+            wordsDirty = true;
+            ShowStatusMessage("Kunde inte spara ordlistan");
+        }
+    }
     string currentWord = "";
     string[] suggestionCandidates = Array.Empty<string>();
     string statusMessage;
@@ -271,17 +297,7 @@ partial class KeyboardWindow
         if (!wordSaveTimerAttached)
         {
             wordSaveTimerAttached = true;
-            wordSaveTimer.Tick += (_, _) =>
-            {
-                wordSaveTimer.Stop();
-                if (secureMode || !wordsDirty || storage == null) return;
-                wordsDirty = false;
-                var snapshot = new Dictionary<string, int>(words);
-                _ = Task.Run(() =>
-                {
-                    lock (storageWriteLock) storage.Save(WordListFile, snapshot);
-                });
-            };
+            wordSaveTimer.Tick += async (_, _) => await FlushLearnedWordsAsync();
         }
         wordSaveTimer.Stop();
         wordSaveTimer.Start();
@@ -334,11 +350,12 @@ partial class KeyboardWindow
     {
         if (secureMode) return false;
         wordSaveTimer.Stop();
-        lock (storageWriteLock)
+        if (!WriteWordList(updated, System.Threading.Interlocked.Increment(ref wordSaveVersion)))
         {
-            if (!storage.Save(WordListFile, updated)) return false;
-            wordsDirty = false;
+            ScheduleLearnedWordsSave();
+            return false;
         }
+        wordsDirty = false;
         words = updated;
         RefreshWordFeedback();
         return true;

@@ -44,7 +44,8 @@ static class SoftKeyDriftStatus
         Item AutoclickAndPrivilege = null,
         DateTimeOffset? CheckedAtUtc = null,
         Item EdgeLaunch = null,
-        Item DesktopRecovery = null);
+        Item DesktopRecovery = null,
+        Item SigningCertificate = null);
 
     internal static void RecordDesktopRecovery(DesktopRecoveryState state) =>
         UserStorage.Save(DesktopRecoveryFile, new DesktopRecoveryActivity(state, DateTimeOffset.UtcNow, CurrentLogonId()));
@@ -180,7 +181,30 @@ static class SoftKeyDriftStatus
         var activity = SoftKeyUpdates.CanInstall ? UserStorage.Load<DesktopRecoveryActivity>(DesktopRecoveryFile, null) : null;
         var recovery = activity?.State is DesktopRecoveryState.WaitingForDesktop or DesktopRecoveryState.Restarting
             && (activity.LogonId == null || activity.LogonId != CurrentLogonId()) ? null : DesktopRecoveryItem(activity);
-        return new(build, update, unlock, signIn, autoclick, DateTimeOffset.UtcNow, edgeLaunch, recovery);
+        return new(build, update, unlock, signIn, autoclick, DateTimeOffset.UtcNow, edgeLaunch, recovery,
+            SoftKeyUpdates.CanInstall ? SigningCertificateWarning() : null);
+    }
+
+    static Item SigningCertificateWarning()
+    {
+        try
+        {
+            using var certificate = SoftKeyUpdateArchive.LoadTrustedCertificate();
+            return CertificateWarning(certificate.NotBefore, certificate.NotAfter, DateTimeOffset.UtcNow);
+        }
+        catch (Exception ex) when (IsReadError(ex) || ex is CryptographicException)
+        {
+            return new("Ej verifierat", "SoftKeys signeringscertifikat kunde inte läsas.", Warning: true);
+        }
+    }
+
+    internal static Item CertificateWarning(DateTimeOffset start, DateTimeOffset end, DateTimeOffset now)
+    {
+        if (now < start) return new("Ej giltigt ännu", "Kontrollera datorns datum och tid.", Warning: true);
+        if (now >= end) return new("Utgånget", "Signeringscertifikatet har löpt ut. Kontrollera uppdateringsvägen.", Warning: true);
+        return (end - now).TotalDays <= 180
+            ? new("Förnya", $"Förbered certifikatbytet före {end.ToLocalTime():yyyy-MM-dd}.", Warning: true)
+            : null;
     }
 
     internal static Item EdgeLaunchItem(bool enabled, bool running, EdgeLaunchSettings settings = null)
@@ -271,6 +295,7 @@ static class SoftKeyDriftStatus
         if (snapshot.AutoclickAndPrivilege?.Warning == true) count++;
         if (snapshot.EdgeLaunch?.Warning == true) count++;
         if (snapshot.DesktopRecovery?.Warning == true) count++;
+        if (snapshot.SigningCertificate?.Warning == true) count++;
         return count;
     }
 
@@ -302,6 +327,8 @@ static class SoftKeyDriftStatus
             sb.AppendLine($"Autoklick & behörighet: {snapshot.AutoclickAndPrivilege.State} – {snapshot.AutoclickAndPrivilege.Detail}");
         if (snapshot.EdgeLaunch != null)
             sb.AppendLine($"Reservstart med mus: {snapshot.EdgeLaunch.State} – {snapshot.EdgeLaunch.Detail}");
+        if (snapshot.SigningCertificate != null)
+            sb.AppendLine($"Signeringscertifikat: {snapshot.SigningCertificate.State} – {snapshot.SigningCertificate.Detail}");
         if (snapshot.DesktopRecovery != null)
             sb.AppendLine($"Återstart efter krasch: {snapshot.DesktopRecovery.State} – {snapshot.DesktopRecovery.Detail}");
         if (snapshot.Update != null)
@@ -424,6 +451,7 @@ static class SoftKeyDriftStatus
             return cached.Hash;
         using var stream = File.OpenRead(path);
         var hash = SHA256.HashData(stream);
+        if (FileHashCache.Count >= 128) FileHashCache.Clear();
         FileHashCache[path] = (length, mtime, hash);
         return hash;
     }
@@ -449,6 +477,7 @@ static class SoftKeyDriftStatus
             {
                 valid = false;
             }
+            if (SignatureCache.Count >= 128) SignatureCache.Clear();
             SignatureCache[path] = (length, mtime, valid);
             return valid;
         }

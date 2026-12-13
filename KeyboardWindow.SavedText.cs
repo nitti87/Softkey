@@ -79,7 +79,7 @@ partial class KeyboardWindow
             var result = await VerifySavedPasswords(editor);
             if (!cfg.SpecificSuggestionsEnabled || desktopSessionSuspended || wordListWin != editor || !editor.IsSpecific) return targetChanged;
             if (result == WindowsHelloResult.Cancelled) return "Verifieringen avbröts.";
-            if (!result.AllowsPasswordUse()) return "Windows Hello kunde inte verifiera dig. Försök igen.";
+            if (!result.AllowsPasswordUse()) return result.FailureMessage();
         }
         if (!Native.RestoreForegroundWindow(previous)) return targetChanged;
 

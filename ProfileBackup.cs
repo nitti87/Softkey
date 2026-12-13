@@ -283,7 +283,7 @@ sealed record EncryptedSavedTextsPayload(int Iterations, int Count, string SaltB
         }
     }
 
-    static byte[] DeriveKey(string password, byte[] salt, int iterations)
+    internal static byte[] DeriveKey(string password, byte[] salt, int iterations)
     {
         byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
         try
@@ -296,7 +296,7 @@ sealed record EncryptedSavedTextsPayload(int Iterations, int Count, string SaltB
         }
     }
 
-    static byte[] DeriveKey(SecureString password, byte[] salt, int iterations)
+    internal static byte[] DeriveKey(SecureString password, byte[] salt, int iterations)
     {
         IntPtr unmanaged = Marshal.SecureStringToGlobalAllocUnicode(password);
         char[] chars = new char[password.Length];
@@ -324,6 +324,58 @@ sealed class ProfileBackup
     const int MaxBytes = 16 * 1024 * 1024;
 
     public int Schema { get; init; } = 2;
+    public sealed record Envelope(byte[] Salt, byte[] Nonce, byte[] Tag, byte[] Data);
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Envelope ProtectedProfile { get; init; }
+    [JsonIgnore] public bool IsLocked => ProtectedProfile != null;
+
+    // Schema 3 exposes the category mask for selection. Authenticate it before applying anything.
+    static byte[] Header(ProfileBackupParts parts) => [.. "SoftKey-Profile-3"u8, (byte)parts];
+
+    ProfileBackup Protect(SecureString password)
+    {
+        if (password.Length < EncryptedSavedTextsPayload.MinPasswordLength || IsLocked)
+            throw new InvalidDataException("Ange minst åtta tecken för kopians lösenord.");
+        var plain = JsonSerializer.SerializeToUtf8Bytes(this);
+        try
+        {
+            if (plain.Length > MaxBytes) throw new InvalidDataException("Välj färre delar. Kopian överstiger 16 MiB.");
+            var payload = new Envelope(RandomNumberGenerator.GetBytes(16), RandomNumberGenerator.GetBytes(12),
+                new byte[16], new byte[plain.Length]);
+            var key = EncryptedSavedTextsPayload.DeriveKey(password, payload.Salt, 600_000);
+            try
+            {
+                using var aes = new AesGcm(key, 16);
+                aes.Encrypt(payload.Nonce, plain, payload.Data, payload.Tag, Header(IncludedParts));
+                return new ProfileBackup { Schema = 3, IncludedParts = IncludedParts, ProtectedProfile = payload };
+            }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    public ProfileBackup Unlock(SecureString password)
+    {
+        if (!IsLocked) return this;
+        if (password == null || password.Length == 0) throw new CryptographicException();
+        var payload = ProtectedProfile;
+        var plain = new byte[payload.Data.Length];
+        var key = EncryptedSavedTextsPayload.DeriveKey(password, payload.Salt, 600_000);
+        try
+        {
+            using var aes = new AesGcm(key, 16);
+            aes.Decrypt(payload.Nonce, payload.Data, payload.Tag, plain, Header(IncludedParts));
+            var inner = JsonSerializer.Deserialize<ProfileBackup>(plain);
+            if (inner is not { Schema: 2, IsLocked: false } || inner.AvailableParts != IncludedParts)
+                throw new InvalidDataException();
+            return Validate(inner);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+            CryptographicOperations.ZeroMemory(plain);
+        }
+    }
     public ProfileBackupParts IncludedParts { get; init; }
     public Settings Settings { get; init; }
     public AutoclickBackupSection Autoclick { get; init; }
@@ -431,6 +483,7 @@ sealed class ProfileBackup
     {
         get
         {
+            if (IsLocked) return IncludedParts;
             var available = ProfileBackupParts.None;
             if (Autoclick != null) available |= ProfileBackupParts.Autoclick;
             if (Keyboard != null) available |= ProfileBackupParts.KeyboardAndDragKey;
@@ -444,9 +497,22 @@ sealed class ProfileBackup
     public static ProfileBackup Read(string path)
     {
         using var stream = File.OpenRead(path);
-        if (stream.Length is <= 0 or > MaxBytes) throw new InvalidDataException();
+        if (stream.Length is <= 0 or > 24 * 1024 * 1024) throw new InvalidDataException();
         var raw = JsonSerializer.Deserialize<ProfileBackup>(stream) ?? throw new InvalidDataException();
 
+        if (raw.Schema == 3)
+        {
+            if (raw.IncludedParts == ProfileBackupParts.None || (raw.IncludedParts & ~ProfileBackupParts.All) != 0
+                || raw.ProtectedProfile is not { Salt.Length: 16, Nonce.Length: 12, Tag.Length: 16, Data.Length: > 0 and <= MaxBytes })
+                throw new InvalidDataException();
+            return new ProfileBackup { Schema = 3, IncludedParts = raw.IncludedParts, ProtectedProfile = raw.ProtectedProfile };
+        }
+        if (raw.IsLocked || stream.Length > MaxBytes) throw new InvalidDataException();
+        return Validate(raw);
+    }
+
+    static ProfileBackup Validate(ProfileBackup raw)
+    {
         if (raw.Schema == 1)
         {
             if (raw.Settings == null || raw.Words == null || !AreWordsValid(raw.Words))
@@ -508,13 +574,18 @@ sealed class ProfileBackup
             Directory.CreateDirectory(dir);
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, this);
-                if (stream.Length > MaxBytes)
+                JsonSerializer.Serialize(stream, verificationPassword == null ? this : Protect(verificationPassword));
+                if (verificationPassword == null && stream.Length > MaxBytes)
                     throw new InvalidDataException("Säkerhetskopian överskrider gränsen på 16 MiB. Välj färre delar.");
                 stream.Flush(flushToDisk: true);
             }
             ProfileBackup verified;
-            try { verified = Read(temporary); }
+            try
+            {
+                verified = Read(temporary);
+                if (verificationPassword != null && !verified.IsLocked) throw new InvalidDataException();
+                verified = verified.Unlock(verificationPassword);
+            }
             catch (Exception ex) when (ex is InvalidDataException or JsonException)
             {
                 throw new InvalidDataException("Den skrivna kopian kunde inte läsas tillbaka. Säkerhetskopian har inte sparats.", ex);

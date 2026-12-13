@@ -13,7 +13,13 @@ Bygg paketet med **New-SoftKeyPrivateInstaller.ps1** och ange en verifierad, sig
 
 Packa upp paketet från din betrodda privata kopia och dubbelklicka på **Installera SoftKey.cmd**. Windows ber om administratörsbehörighet. Installeraren validerar det signerade paketet, ordnar .NET 10 Desktop Runtime för x64, kontrollerar Defender och installerar signerade programfiler och en genväg. Med byggarens **RuntimeInstaller** kan du bifoga Microsofts signerade offlineinstallatör. Utan den kan installationen behöva nätverk. Startvalen för Windows-inloggning ställs in i SoftKeys vanliga Startup-dialog. En redan befintlig installation uppdateras via **Arkiv → Uppdatering**.
 
-Öppna **Arkiv → Säkerhetskopia** på den gamla datorn och spara en kopia. Öppna filen i samma dialog på den nya datorn. Du kan lägga till ord med bibehållen användningsfrekvens och läsa in skrivbordsinställningar vid nästa start. Inställningarna för låsskärm och inloggning ändras via deras vanliga dialoger. Sparade lösenord, e-postadresser och telefonnummer ingår inte.
+### Flytta en profil
+
+Öppna **Arkiv → Säkerhetskopia** på den gamla datorn. Välj vilka delar som ska ingå och ange ett unikt lösenord på minst åtta tecken. Förvara det separat. SoftKey kan inte återställa det. Lösenord, e-post och telefonnummer är ett separat tillval. För att använda eller exportera sparade lösenord behöver du verifiera dig med Windows Hello.
+
+Öppna filen i samma dialog på den nya datorn. Välj delarna och ange kopians lösenord. SoftKey kontrollerar kopian innan den tillämpar någon ändring. Äldre kopior (format 1 och 2) går fortfarande att läsa. Format 3 krypterar innehållet med AES-GCM och en nyckel från PBKDF2-SHA256 med 600 000 iterationer. Formatversion och valda kategorier är synliga och kontrolleras vid upplåsningen.
+
+Den lokala ordlistan och dess vanliga reservkopia skyddas med Windows DPAPI för det aktuella användarkontot vid nästa lyckade sparning. Använd säkerhetskopian för datorbyte. Äldre versioner kan inte läsa den skyddade ordlistan eller format 3. Spara en separat kompatibel kopia före ett eventuellt versionsbyte tillbaka. Befintliga exporter och tidigare felkopior ändras inte.
 
 ## Läget den 17 november 2026
 

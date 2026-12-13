@@ -11,6 +11,23 @@ partial class KeyboardWindow
         { Interval = TimeSpan.FromMilliseconds(400) };
     bool positionTrackingReady, nativeWindowMove;
     long settingsSaveVersion;
+    Task pendingPositionSave = Task.CompletedTask;
+
+    bool displayRefreshQueued;
+    void QueueDesktopDisplayRefresh()
+    {
+        if (displayRefreshQueued || !positionTrackingReady || Dispatcher.HasShutdownStarted) return;
+        displayRefreshQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            displayRefreshQueued = false;
+            if (!IsVisible || desktopSessionSuspended || WindowState != WindowState.Normal) return;
+            if (!nativeWindowMove && !mouseActions.IsWindowDragging) ApplyKeyboardEdges();
+            UpdateDragKeyHostLocations();
+            if (keyboardKeyGrid?.ActualHeight > 0) ScaleText(keyboardKeyGrid);
+            InvalidateIdleDwellPoint();
+        }));
+    }
 
     void InitializePositionTracking()
     {
@@ -27,8 +44,14 @@ partial class KeyboardWindow
             if (mouseActions.IsWindowDragging || manualDragKeyMove || nativeWindowMove) return;
             positionSaveTimer.Stop();
             CaptureWindowPositions();
-            _ = WriteSettingsInBackground();
+            pendingPositionSave = WriteSettingsInBackground();
         };
+    }
+
+    void SavePositionInBackground()
+    {
+        CaptureWindowPositions();
+        pendingPositionSave = WriteSettingsInBackground(reportFailure: true);
     }
 
     async Task WriteSettingsInBackground(bool reportFailure = false)
@@ -36,10 +59,14 @@ partial class KeyboardWindow
         if (secureMode || storage == null) return;
         var snapshot = cfg.Clone();
         long version = Interlocked.Increment(ref settingsSaveVersion);
-        bool saved = await Task.Run(() => WriteSettings(snapshot, version));
-        if (reportFailure && !saved && !desktopSessionSuspended && !Dispatcher.HasShutdownStarted
-            && version == Volatile.Read(ref settingsSaveVersion))
-            ShowStatusMessage("Kunde inte spara inställningarna");
+        bool saved = await Task.Run(() => WriteSettings(snapshot, version)).ConfigureAwait(false);
+        if (!reportFailure || saved || Dispatcher.HasShutdownStarted || version != Volatile.Read(ref settingsSaveVersion)) return;
+        // A native move-loop exit can arrive without a dispatcher synchronization context.
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            if (IsLoaded && !desktopSessionSuspended && version == Volatile.Read(ref settingsSaveVersion))
+                ShowStatusMessage("Kunde inte spara inställningarna");
+        }));
     }
 
     bool WriteCurrentSettings() => WriteSettings(cfg, Interlocked.Increment(ref settingsSaveVersion));

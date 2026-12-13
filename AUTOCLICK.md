@@ -1,5 +1,11 @@
 # Autoklick och SofType-känsla
 
+## Fokus och DragKey, 13 december 2026
+
+När skrivfönstret eller det aktiva fältet ändras under ett viloklick på en tangent startar väntetiden om. Orange markering visar valt högerklick eller dubbelklick. Vinrött visar dragläge och blått visar aktivt Autoklick. Den korta linjen under symbolen visar också att knappen är vald. Vid dockning visas en streckad ram och statusraden namnger kanten. När DragKey släpps sparas positionen i bakgrunden.
+
+Utvecklartestet `dotnet tests/StartupChecks/bin/Release/net10.0-windows/StartupChecks.dll --dock-duration 60` växlar mellan fyra kanter och fristående läge i en tillfällig profil. Det kontrollerar returpositionen och skriver ut minne samt antal Windows-, GDI- och USER-handtag. Tiden anges i sekunder upp till 86400. Kör på ett separat testskrivbord. Använd resultaten för att granska trender över tid.
+
 ## Rekommenderad inställning för HeadMouse
 
 Den verifierade bästa inställningen i **Mus → Autoklick** (motsvarande användarens inställning i Origin Instruments SofType) är:

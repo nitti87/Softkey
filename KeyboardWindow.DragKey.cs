@@ -166,9 +166,21 @@ partial class KeyboardWindow
         dragKeyDockPreview?.SetHeaderHidden(KeyboardHeaderHidden);
         RefreshParkedSignInAutoclick();
         if (secureMode) RefreshSignInGripVisual();
+        RefreshDragKeyStatus();
+    }
+
+    void RefreshDragKeyStatus()
+    {
         if (dragKeyStatus != null)
         {
-            string status = dragKeyWin?.StatusText;
+            string status = dragKeyPreviewPlacement switch
+            {
+                DragKeyPlacement.Left => "Släpp för att docka · Vänster",
+                DragKeyPlacement.Right => "Släpp för att docka · Höger",
+                DragKeyPlacement.Top => "Släpp för att docka · Upptill",
+                DragKeyPlacement.Bottom => "Släpp för att docka · Nedtill",
+                _ => dragKeyWin?.StatusText
+            };
             dragKeyStatus.Text = status ?? "";
             dragKeyStatus.Visibility = status == null ? Visibility.Collapsed : Visibility.Visible;
         }

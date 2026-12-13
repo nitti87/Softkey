@@ -140,7 +140,9 @@ partial class KeyboardWindow
             ? DockMatchFor(screenBounds) : new DragKeyDockMatch(DragKeyPlacement.Floating, 0);
         var placement = match.Placement;
         if (placement == dragKeyPreviewPlacement && Math.Abs(match.Position - dragKeyPreviewPosition) < 0.000001) return;
+        bool changedEdge = dragKeyPreviewPlacement != placement;
         dragKeyPreviewPlacement = placement;
+        if (changedEdge) RefreshDragKeyStatus();
         dragKeyPreviewPosition = match.Position;
         if (placement == DragKeyPlacement.Floating)
         {
@@ -156,6 +158,7 @@ partial class KeyboardWindow
     void ClearDragKeyDockPreview()
     {
         dragKeyPreviewPlacement = DragKeyPlacement.Floating;
+        RefreshDragKeyStatus();
         dragKeyPreviewPosition = 0;
         if (dragKeyDockPreview != null) dragKeyDockPreview.Visibility = Visibility.Collapsed;
     }
@@ -202,12 +205,7 @@ partial class KeyboardWindow
             cfg.WindowHeight = Height + hiddenHeaderHeight - DockHeight(placement);
         }
         finally { changingDragKeyDock = false; }
-        if (undocking)
-        {
-            CaptureWindowPositions();
-            _ = WriteSettingsInBackground(reportFailure: true);
-        }
-        else SaveSettings();
+        SavePositionInBackground();
         SuppressCurrentDwell();
     }
 
@@ -321,7 +319,7 @@ partial class KeyboardWindow
             TryDockDragKey();
         }
         finally { manualDragKeyMove = false; dragKeyMoveStartPosition = null; ClearDragKeyDockPreview(); }
-        SaveSettings();
+        if (!IsDragKeyDocked) SavePositionInBackground();
         SuppressCurrentDwell();
     }
 
@@ -347,7 +345,7 @@ partial class KeyboardWindow
             try { SetDragKeyPlacementAt(placement, position); }
             finally { dragKeyMoveStartPosition = null; }
         }
-        if (released && movedWindow) SaveSettings();
+        else if (released && movedWindow) SavePositionInBackground();
         return released;
     }
 

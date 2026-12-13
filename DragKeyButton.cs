@@ -13,7 +13,7 @@ enum DragKeySymbol
 // Compact vector-only buttons; names and state remain available to assistive tools.
 sealed class DragKeyButton : Button
 {
-    const double DesktopIconSize = 22, SmallDesktopIconSize = 21;
+    const double DesktopIconSize = 23, SmallDesktopIconSize = 21;
     internal const double SignInIconSize = 26;
     public static readonly CornerRadius FaceCornerRadius = new(5);
     static readonly CornerRadius SignInFaceCornerRadius = new(8);
@@ -25,6 +25,8 @@ sealed class DragKeyButton : Button
     DragKeySymbol symbol;
     public Thickness FaceInset => (Thickness)GetValue(FaceInsetProperty);
     public Brush RestingFace { get; }
+    public bool IsDragAction => symbol is DragKeySymbol.LeftDrag or DragKeySymbol.MiddleDrag or DragKeySymbol.RightDrag;
+    public bool IsClickAction => symbol is DragKeySymbol.RightClick or DragKeySymbol.DoubleClick;
 
     public DragKeyButton(string label, DragKeySymbol symbol, bool signIn = false)
     {
@@ -158,6 +160,20 @@ sealed class DragKeyButton : Button
         indicator.SetValue(IsHitTestVisibleProperty, false);
         indicator.SetValue(System.Windows.Shapes.Shape.FillProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
         face.AppendChild(indicator);
+        if (cornerRadius == FaceCornerRadius)
+        {
+            var mark = new FrameworkElementFactory(typeof(Border), "ActiveMark");
+            mark.SetValue(WidthProperty, 14d);
+            mark.SetValue(HeightProperty, 3d);
+            mark.SetValue(MarginProperty, new Thickness(0, 0, 0, -1));
+            mark.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
+            mark.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            mark.SetValue(Border.CornerRadiusProperty, new CornerRadius(1.5));
+            mark.SetValue(IsHitTestVisibleProperty, false);
+            mark.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
+            face.AppendChild(mark);
+            indicator.SetValue(VisibilityProperty, Visibility.Collapsed);
+        }
         border.AppendChild(face);
         var faceWithShadow = SoftKeyKeyDesign.Raised(border, shadowRadius: cornerRadius);
         faceWithShadow.SetBinding(FrameworkElement.MarginProperty, new Binding(nameof(FaceInset))

@@ -57,7 +57,7 @@ partial class KeyboardWindow
             if (passwordPicker != picker || desktopSessionSuspended || !picker.IsVisible) return;
             if (result == WindowsHelloResult.Cancelled) picker.Close();
             else if (!result.AllowsPasswordUse() || !Native.CanSendInput())
-                picker.SetStatus("Windows Hello kunde inte verifiera dig. Stäng listan och försök igen.");
+                picker.SetStatus(result.FailureMessage());
             else
             {
                 picker.ShowEntries(choices);

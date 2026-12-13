@@ -78,6 +78,20 @@ static class StartupChecks
                 EdgeLaunchFirstFrame();
                 DesktopRecoveryDialog();
                 DesktopHeightAfterRestart();
+                int resumed = 0;
+                using (var guard = new SignInMonitorRecovery(Dispatcher.CurrentDispatcher, () => resumed++))
+                {
+                    guard.Check(Environment.TickCount64);
+                    Pump();
+                    Check(resumed == 0, "a healthy sign-in monitor is left alone");
+                    guard.Check(Environment.TickCount64 + 6000);
+                    guard.Check(Environment.TickCount64 + 6000);
+                    Pump();
+                    Check(resumed == 1, "a stalled sign-in monitor receives one recovery on the dispatcher");
+                    guard.Check(Environment.TickCount64 + 6000);
+                }
+                Pump();
+                Check(resumed == 1, "a closed sign-in window cannot be restarted by a queued recovery");
                 UndockPositionSaveOrder();
                 AdaptiveSignInLayout();
                 SignInStartViewConfiguration();
@@ -87,6 +101,21 @@ static class StartupChecks
                 SystemShortcutInterface();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} desktop recovery checks passed.");
+                return 0;
+            }
+            if (args.Length == 2 && args[0] == "--dock-duration" && int.TryParse(args[1], out int seconds) && seconds is >= 1 and <= 86400)
+            {
+                DockDuration(seconds);
+                return 0;
+            }
+            if (args.Length == 1 && args[0] == "--dragkey")
+            {
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                var output = Directory.CreateTempSubdirectory("SoftKey-dragkey-ui-");
+                try { DragKeySettings(output.FullName); }
+                finally { app.Shutdown(); output.Delete(true); }
+                Console.WriteLine($"All {checks} DragKey checks passed.");
                 return 0;
             }
             if (args.Length == 1 && args[0] == "--autoclick")
@@ -235,6 +264,13 @@ static class StartupChecks
                     .SetValue(keyboard, new IntPtr(localLayout.ToInt64() ^ 0x10000));
             }
 
+            bool Focus(int field, int version) => (bool)Call(keyboard, "ConfirmDwellFocus", ((IntPtr)1, (IntPtr)field), version);
+            Focus(1, 0);
+            Tick(letter, 0);
+            Check(Focus(1, 0) && Tick(letter, 800) && !Focus(2, 0) && tracker.Progress(800, 800) == 0,
+                "changing fields just before a dwell click cancels the pending key");
+            Tick(letter, 0);
+            Check(!Focus(2, 1) && tracker.Progress(800, 800) == 0, "a focus event within a shared window restarts dwell");
             var legend = letter.Content;
             Tick(letter, 0);
             Call(keyboard, "ApplyKeyboardLabels", IntPtr.Zero);
@@ -421,10 +457,14 @@ static class StartupChecks
 
             static void CheckPinHover(Button button, Brush hover)
             {
+                button.UpdateLayout();
+                Pump(50);
                 var previousBounds = button.RenderSize;
                 button.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
                     { RoutedEvent = UIElement.MouseEnterEvent });
-                FinishTabTransition();
+                // Wait for the actual WPF animation clock even when earlier render tests have queued frames.
+                for (int attempt = 0; attempt < 40 && ((SolidColorBrush)button.Background).Color != ((SolidColorBrush)hover).Color; attempt++)
+                    Pump(25);
                 Check(((SolidColorBrush)button.Background).Color == ((SolidColorBrush)hover).Color
                     && button.RenderSize == previousBounds, $"PIN {AutomationProperties.GetName(button)} hover changes color without moving the target");
                 button.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
@@ -494,6 +534,63 @@ static class StartupChecks
                 "the parked sign-in bar leaves safe clearance above Windows corner buttons");
         }
         finally { keyboard.CloseForDesktopTransition(); }
+    }
+
+    [DllImport("user32.dll")]
+    static extern uint GetGuiResources(IntPtr process, uint flags);
+
+    static void DockDuration(int seconds)
+    {
+        var folder = Directory.CreateTempSubdirectory("SoftKey-dock-duration-");
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var storage = new JsonFileStorage(folder.FullName);
+        if (!storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false,
+            DragKeyPlacement = DragKeyPlacement.Floating })) throw new IOException();
+        Native.AdditionalInputGuard = () => false;
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        var keyboard = new KeyboardWindow(storage) { Opacity = 0, ShowActivated = false, IsHitTestVisible = false };
+        keyboard.EnablePreviewClose();
+        try
+        {
+            keyboard.Show();
+            var toolbar = Field<DragKeyWindow>(keyboard, "dragKeyWin");
+            toolbar.Opacity = 0;
+            toolbar.IsHitTestVisible = false;
+            Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
+            Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
+            Pump();
+            var handle = new WindowInteropHelper(toolbar).Handle;
+            var origin = WindowPositioning.Capture(handle) ?? throw new Exception("Missing toolbar");
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var sides = new[] { DragKeyPlacement.Top, DragKeyPlacement.Left, DragKeyPlacement.Right, DragKeyPlacement.Bottom };
+            int cycles = 0;
+            long nextReport = 60000;
+            void Report()
+            {
+                process.Refresh();
+                Console.WriteLine($"cycles={cycles} seconds={timer.Elapsed.TotalSeconds:F1} managed={GC.GetTotalMemory(true)} private={process.PrivateMemorySize64} handles={process.HandleCount} GDI={GetGuiResources(process.Handle, 0)} USER={GetGuiResources(process.Handle, 1)}");
+            }
+            Report();
+            while (timer.Elapsed.TotalSeconds < seconds)
+            {
+                Call(keyboard, "SetDragKeyPlacementAt", sides[cycles % sides.Length], 0.5, null);
+                Pump(20);
+                if (toolbar.IsVisible) throw new Exception("Toolbar did not dock");
+                Call(keyboard, "FloatDragKeyFromBackground", default(Point));
+                Pump(20);
+                if (!toolbar.IsVisible || WindowPositioning.Capture(handle) != origin) throw new Exception("Toolbar return drift");
+                cycles++;
+                if (timer.ElapsedMilliseconds >= nextReport) { Report(); nextReport += 60000; }
+            }
+            Report();
+            Check(cycles > 0, "every completed dock cycle restored the original position");
+        }
+        finally
+        {
+            keyboard.CloseForDesktopTransition();
+            app.Shutdown();
+            folder.Delete(true);
+        }
     }
 
     static void UndockPositionSaveOrder()
@@ -3206,7 +3303,11 @@ static class StartupChecks
                     var savedToolbar = settings.DragKeyPosition;
                     var savedKeyboard = settings.KeyboardPosition;
                     Native.GetWindowRect(new WindowInteropHelper(keyboard).Handle, out var before);
-                    IntPtr foreground = Native.ForegroundWindow;
+                    // Detect even brief activation, while sampling the foreground around each
+                    // gesture rather than across unrelated renders and menu tests.
+                    bool tookFocus = false;
+                    keyboard.Activated += (_, _) => tookFocus = true;
+                    toolbar.Activated += (_, _) => tookFocus = true;
                     Call(keyboard, "ToggleAutoClick");
                     var controls = Field<System.Windows.Controls.Primitives.UniformGrid>(toolbar, "buttons").Children.OfType<DragKeyButton>().ToArray();
                     var autoClick = Field<DragKeyButton>(toolbar, "autoClick");
@@ -3230,6 +3331,8 @@ static class StartupChecks
                     Check(settings.AutoClick && controls.Where(b => b.Visibility == Visibility.Visible).All(b => b.IsEnabled),
                         placement + ": AutoClick resumes the available toolbar buttons");
                     CheckKeyboardHeader(keyboard, toolbar, headerToggle, placement, output);
+                    Check(!tookFocus, placement + ": neither toolbar nor keyboard activates during title bar changes");
+                    IntPtr foreground = Native.ForegroundWindow;
                     toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
                     Check(!keyboard.IsVisible && !Native.WindowIsVisible(new WindowInteropHelper(keyboard).Handle)
                         && keyboard.WindowState == WindowState.Normal && toolbar.IsVisible,
@@ -3262,7 +3365,7 @@ static class StartupChecks
                         && (Field<Border>(keyboard, "dragKeyDockHost").Child != null) == (placement != DragKeyPlacement.Floating)
                         && before.Left == after.Left && before.Top == after.Top && before.Right == after.Right && before.Bottom == after.Bottom,
                         placement + ": resume restores the same keyboard frame and its original docking");
-                    Check(Native.ForegroundWindow == foreground, placement + ": hide, unlock and resume preserve the typing foreground");
+                    Check(!tookFocus && Native.ForegroundWindow == foreground, placement + ": hide, unlock and resume preserve the typing foreground");
                     if (placement == DragKeyPlacement.Top) Render(keyboard, Path.Combine(output, "dragkey-keyboard-top.png"));
                     if (placement == DragKeyPlacement.Bottom) Render(keyboard, Path.Combine(output, "dragkey-keyboard-bottom.png"));
                     if (placement == DragKeyPlacement.Left) Render(keyboard, Path.Combine(output, "dragkey-keyboard-left.png"));
@@ -3321,10 +3424,11 @@ static class StartupChecks
                         && compact.Top == area.Top && compact.Bottom < snapped.Bottom
                         && settings.KeyboardPosition?.Y == area.Top,
                         placement + ": hiding the header keeps the keyboard and its saved position at the upper edge");
+                    foreground = Native.ForegroundWindow;
                     Call(keyboard, "PerformDwell", DwellTarget.ToggleKeyboardHeader); Pump();
                     Native.GetWindowRect(handle, out var restored);
-                    Check(restored.Equals(snapped) && Native.ForegroundWindow == foreground,
-                        placement + ": showing the header restores the upper-edge frame without moving typing focus");
+                    Check(restored.Equals(snapped), placement + ": showing the header restores the upper-edge frame");
+                    Check(Native.ForegroundWindow == foreground, placement + ": showing the header preserves typing focus");
                     if (placement == DragKeyPlacement.Right) CheckSmallKeyboard(keyboard, "desktop", output);
                 }
                 finally { keyboard.GetType().GetField("closeConfirmed", Fields).SetValue(keyboard, true); keyboard.Close(); }
@@ -3447,6 +3551,15 @@ static class StartupChecks
             Check(applyButton.IsEnabled && applyButton.Opacity == 1, "changing a slider enables Apply");
             h.Value = 4;
             Check(!applyButton.IsEnabled, "restoring the last applied slider value disables Apply again");
+            // Exercise the real hit test on an uncovered part of the desktop.
+            foreach (var location in new[] { new Point(30, 65), new Point(480, 40), new Point(80, 320), new Point(620, 250) })
+            {
+                dialog.Left = location.X;
+                dialog.Top = location.Y;
+                Pump();
+                var sampleCenter = otherTab.PointToScreen(new Point(otherTab.ActualWidth / 2, otherTab.ActualHeight / 2));
+                if (Native.IsWindowAt(new Native.POINT { X = (int)sampleCenter.X, Y = (int)sampleCenter.Y }, new WindowInteropHelper(dialog).Handle)) break;
+            }
             var tabCenter = otherTab.PointToScreen(new Point(otherTab.ActualWidth / 2, otherTab.ActualHeight / 2));
             Check((DwellTarget)Call(keyboard, "GetDwellTarget", new Native.POINT { X = (int)tabCenter.X, Y = (int)tabCenter.Y })
                 == DwellTarget.SoftKeyControl, "the other settings tab can be targeted by Autoclick");
@@ -4020,7 +4133,6 @@ static class StartupChecks
         var menu = Field<StackPanel>(keyboard, "menuLayer");
         var keys = Field<FrameworkElement>(keyboard, "keyboardSurface");
         var dock = Field<Border>(keyboard, "dragKeyDockHost");
-        var foreground = Native.ForegroundWindow;
         Native.GetWindowRect(handle, out var before);
         bool atTopEdge = WindowPositioning.TryWorkArea(before, out var area) && before.Top == area.Top;
         double minimum = keyboard.MinHeight, keyHeight = keys.ActualHeight, savedHeight = settings.WindowHeight;
@@ -4196,11 +4308,13 @@ static class StartupChecks
                 Pump();
             }
         }
+        var foreground = Native.ForegroundWindow;
         Call(keyboard, "PerformDwell", DwellTarget.ToggleKeyboardHeader); Pump();
         Native.GetWindowRect(handle, out var after);
         Check(HasDesktopTitleBar(keyboard) && menu.IsVisible && after.Equals(before)
-            && Math.Abs(keyboard.MinHeight - minimum) < 0.01 && Native.ForegroundWindow == foreground,
-            placement + ": a dwell restores the exact frame, menu and title bar without taking focus");
+            && Math.Abs(keyboard.MinHeight - minimum) < 0.01,
+            placement + ": a dwell restores the exact frame, menu and title bar");
+        Check(Native.ForegroundWindow == foreground, placement + ": a dwell preserves the typing foreground");
         CheckHeaderArtwork(DragKeySymbol.WindowHeader);
         if (placement != DragKeyPlacement.Right) return;
 
@@ -4319,7 +4433,7 @@ static class StartupChecks
                 button.GroupName == "DragKeyPlacement" && System.Windows.Automation.AutomationProperties.GetName(button) == name);
             var initialButtonSize = leftIcon.RenderSize;
             static bool UsesIconSize(Viewbox icon, bool small) => icon.Child is DragKeyIconImage artwork
-                && artwork.PreferCompactArtwork == small && icon.Width == (small ? 21 : 22) && icon.Height == icon.Width;
+                && artwork.PreferCompactArtwork == small && icon.Width == (small ? 21 : 23) && icon.Height == icon.Width;
             var dkTabs = Field<TabControl>(dialog, "tabs");
             Check(dkTabs.SelectedIndex == 0
                 && dkTabs.Items.Cast<TabItem>().Select(t => t.Header).SequenceEqual(new object[] { "Placering", "Panel & knappar", "Mellanrum" })
@@ -4442,7 +4556,8 @@ static class StartupChecks
                 && toolbar.TargetAt(auto.PointToScreen(pointInCellInset)) == DwellTarget.AutoClick
                 && !toolbar.IsMoveAreaAt(auto.PointToScreen(pointInCellInset)) && auto.InputHitTest(pointInCellInset) != null,
                 "the space beside the AutoClick face is part of its button for dwell and mouse input");
-            Check(auto.Background == SoftKeyKeyDesign.AccentFace && power.Background == SoftKeyKeyDesign.FunctionFace
+            Check(auto.Background is SolidColorBrush activeBlue && activeBlue.Color == Color.FromRgb(0xC5, 0xDD, 0xF0)
+                && auto.Template.FindName("ActiveMark", auto) is Border { Background: not null } && power.Background == SoftKeyKeyDesign.FunctionFace
                 && leftIcon.Background == SoftKeyKeyDesign.LetterFace
                 && liveGrid.Children.OfType<DragKeyButton>().Where(button => button.IsVisible).All(button =>
                     button.Template.FindName("Frame", button) is Border face && face.CornerRadius == DragKeyButton.FaceCornerRadius
@@ -4455,6 +4570,21 @@ static class StartupChecks
             Check(previewGrid.Columns == 2 && previewSurface.Height == toolbar.Surface.Height
                 && previewSurface.Width == toolbar.Surface.Width && previewGrid.Margin == liveGrid.Margin,
                 "the side-dock preview uses the same compact spacing and dimensions as the live toolbar");
+            Check(!preview.IsHitTestVisible && Descendants<System.Windows.Shapes.Rectangle>(preview)
+                .Any(r => r.StrokeThickness == 2 && r.StrokeDashArray.Count == 2), "the dashed outline does not intercept dwell or pointer input");
+            var clickButton = Field<DragKeyButton>(toolbar, "rightClick");
+            Brush Mark(DragKeyButton button) => ((Border)button.Template.FindName("ActiveMark", button)).Background;
+            toolbar.Refresh(true, MouseAction.Right, false, true);
+            Check(Mark(clickButton) == clickButton.BorderBrush && Mark(leftIcon) == null
+                && ((SolidColorBrush)clickButton.Background).Color == Color.FromRgb(255, 223, 145),
+                "an armed right click has an amber face and a separate visible mark");
+            toolbar.Refresh(true, MouseAction.Drag, false, true);
+            Check(Mark(leftIcon) == leftIcon.BorderBrush && Mark(clickButton) == null
+                && ((SolidColorBrush)leftIcon.Background).Color == Color.FromRgb(244, 203, 208),
+                "the drag mark replaces the click mark and uses the burgundy color family");
+            toolbar.Refresh(false, MouseAction.Drag, false, true);
+            Check(Mark(auto) == null && Mark(leftIcon) == null, "pause clears armed marks");
+            Call(keyboard, "RefreshDragKey");
             bool nextDestination = !Field<bool>(toolbar, "keyboardMovesToTop");
             toolbar.SetKeyboardMoveDestination(nextDestination);
             preview.SetKeyboardMoveDestination(nextDestination);
@@ -4579,8 +4709,8 @@ static class StartupChecks
             string MenuLabel(Button button) => button.Content?.ToString();
             Button MenuItem(string label) => Descendants<Button>(menuPanel).Single(button => MenuLabel(button) == label);
             keyboardMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(Descendants<Button>(menuPanel).Select(MenuLabel).SequenceEqual(new[] { "Inställningar…", "Ordlista…" }),
-                "the keyboard menu offers settings and one combined word list");
+            Check(Descendants<Button>(menuPanel).Select(MenuLabel).SequenceEqual(new[] { "Inställningar…", "Ordlista…", "Emojis…" }),
+                "the keyboard menu offers settings, the combined word list and emojis");
             MenuItem("Ordlista…").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var wordBook = Field<TabbedWordListWindow>(keyboard, "wordListWin");
             var tabs = Field<TabControl>(wordBook, "tabs");
@@ -4642,7 +4772,7 @@ static class StartupChecks
             safeArea.Inflate(-clearance, -clearance);
             double span = Math.Max(ink.Width, ink.Height);
             firstSpan ??= span;
-            if (!safeArea.Contains(ink) || span is < 17 or > 19 || Math.Abs(span - firstSpan.Value) > 0.8
+            if (!safeArea.Contains(ink) || span is < 17 or > 19.5 || Math.Abs(span - firstSpan.Value) > 0.8
                 || Math.Abs(ink.Left + ink.Width / 2 - face.ActualWidth / 2) > 0.8
                 || Math.Abs(ink.Top + ink.Height / 2 - face.ActualHeight / 2) > 0.8) return false;
         }
@@ -5266,7 +5396,14 @@ static class StartupChecks
                 Call(keyboard, "SetFocusedSuggestionField", protectedField, null);
                 nextVerification = Task.FromResult(WindowsHelloResult.NotConfigured);
                 picker = OpenPicker();
-                Check(picker is { IsVisible: true, IsUnlocked: true }, "the existing session unlocks the picker when Windows Hello is not configured");
+                Check(picker is { IsVisible: true, IsUnlocked: false }, "unconfigured Windows Hello keeps passwords locked");
+                picker.Close();
+                Pump();
+                protectedField = FocusPasswordField();
+                Call(keyboard, "SetFocusedSuggestionField", protectedField, null);
+                nextVerification = Task.FromResult(WindowsHelloResult.Verified);
+                picker = OpenPicker();
+                Check(picker is { IsVisible: true, IsUnlocked: true }, "verified Windows Hello unlocks the picker");
                 Gmail(picker).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 for (int i = 0; i < 30 && picker.IsVisible; i++) Pump(50);
                 string fillFeedback = picker.IsVisible
@@ -5911,6 +6048,18 @@ static class StartupChecks
         {
             ShowOffscreen(keyboard);
             Field<DispatcherTimer>(keyboard, "desktopTypingTimer").Stop();
+            Task stale;
+            lock (Field<object>(keyboard, "wordWriteLock"))
+            {
+                Call(keyboard, "LearnWord", "ordprov");
+                stale = (Task)Call(keyboard, "FlushLearnedWordsAsync");
+                Check(Call(keyboard, "RemoveWord", "ordprov") == null, "remove a word while its background save is queued");
+            }
+            while (!stale.IsCompleted) Pump(10);
+            stale.GetAwaiter().GetResult();
+            Check(!storage.Load<Dictionary<string, int>>("words.json", null).ContainsKey("ordprov")
+                && !Field<Dictionary<string, int>>(keyboard, "words").ContainsKey("ordprov"),
+                "a delayed word save cannot resurrect a removed word");
             var menu = Field<Button[]>(keyboard, "menuHeaders").Single(button => Equals(button.Content, "Tangentbord"));
             menu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Descendants<Button>(Field<Border>(keyboard, "menuPanel")).Single(button => Equals(button.Content, "Ordlista…"))
@@ -6020,22 +6169,37 @@ static class StartupChecks
             }
 
             string fourPartPath = Path.Combine(profile.FullName, "four-parts" + ProfileBackup.Extension);
-            backup.ExportToPath(fourPartPath);
+            bool FinishExport(Task<bool> task)
+            {
+                while (!task.IsCompleted) Pump(10);
+                return task.GetAwaiter().GetResult();
+            }
+            using var copyPassword = new System.Security.SecureString();
+            foreach (char c in "kopia-2026") copyPassword.AppendChar(c);
+            Check(!FinishExport(backup.ExportToPath(fourPartPath)) && !File.Exists(fourPartPath),
+                "default exports also require a password");
+            backup.SetExportPasswords("kopia-2026", "kopia-2026");
+            FinishExport(backup.ExportToPath(fourPartPath));
             Check(File.Exists(fourPartPath)
-                && ProfileBackup.Read(fourPartPath).AvailableParts == ProfileBackupParts.DefaultExport
+                && ProfileBackup.Read(fourPartPath).IsLocked && !File.ReadAllText(fourPartPath).Contains("DwellMs")
+                && ProfileBackup.Read(fourPartPath).Unlock(copyPassword).AvailableParts == ProfileBackupParts.DefaultExport
                 && Field<TextBlock>(backup, "status").Text == "Säkerhetskopian har sparats.",
                 "the backup dialog exports the 4 default categories including Startup and Kantstart");
 
+            var altered = ProfileBackup.Read(fourPartPath);
+            altered.ProtectedProfile.Data[0] ^= 1;
+            try { altered.Unlock(copyPassword); throw new Exception("tampered profile decrypted"); }
+            catch (System.Security.Cryptography.CryptographicException) { Check(true, "modified profile is rejected before use"); }
             var goodCopy = File.ReadAllBytes(fourPartPath);
             keyboard.BackupReadEdgeLaunchOverride = () => throw new IOException();
-            Check(!backup.ExportToPath(fourPartPath, ProfileBackupParts.StartupAndEdge)
+            Check(!FinishExport(backup.ExportToPath(fourPartPath, ProfileBackupParts.StartupAndEdge, "kopia-2026"))
                 && Field<TextBlock>(backup, "status").Text.Contains("Startup")
                 && File.ReadAllBytes(fourPartPath).SequenceEqual(goodCopy),
                 "unreadable start settings leave the previous backup intact");
             keyboard.BackupReadEdgeLaunchOverride = () => mockEdge;
             var goodEntries = seededSecrets.Read();
             storage.Save("saved-text.json", new[] { new SavedTextEntry(Guid.NewGuid(), "Test", SavedTextKind.Phone, [1]) });
-            Check(!backup.ExportToPath(fourPartPath, ProfileBackupParts.SavedTexts, "test-ord-123")
+            Check(!FinishExport(backup.ExportToPath(fourPartPath, ProfileBackupParts.SavedTexts, "test-ord-123"))
                 && Field<TextBlock>(backup, "status").Text.Contains("Telefonnummer")
                 && File.ReadAllBytes(fourPartPath).SequenceEqual(goodCopy),
                 "an unreadable phone entry aborts the export before replacing a good backup");
@@ -6086,10 +6250,10 @@ static class StartupChecks
                 Render(backup, Path.Combine(output, "profile-backup-password-revealed.png"));
             exportReveal.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
-            Check(exportPlainBoxes.All(box => !box.IsVisible) && AutomationProperties.GetName(exportReveal) == "Visa lösenord",
-                "clicking Dölj hides both export password fields again");
+            Check(exportPlainBoxes.All(box => !box.IsVisible && box.Text.Length == 0 && !box.CanUndo) && AutomationProperties.GetName(exportReveal) == "Visa lösenord",
+                "Dölj clears revealed backup passwords and leaves no undo history");
             string guardedExportPath = Path.Combine(profile.FullName, "guarded" + ProfileBackup.Extension);
-            Check(!backup.ExportToPath(guardedExportPath) && !File.Exists(guardedExportPath),
+            Check(!FinishExport(backup.ExportToPath(guardedExportPath)) && !File.Exists(guardedExportPath),
                 "direct export of saved passwords without Windows Hello authorization is rejected");
             IntPtr exportHelloOwner = IntPtr.Zero;
             WindowsHelloResult nextExportHello = WindowsHelloResult.Cancelled;
@@ -6105,12 +6269,15 @@ static class StartupChecks
                 && exportHelloOwner == new WindowInteropHelper(backup).Handle
                 && !File.Exists(guardedExportPath),
                 "cancelling Windows Hello aborts exporting saved passwords");
+            nextExportHello = WindowsHelloResult.NotConfigured;
+            Check(!FinishExport(backup.ExportToPathAsync(guardedExportPath)) && !File.Exists(guardedExportPath),
+                "missing Windows Hello cannot authorize password export");
             nextExportHello = WindowsHelloResult.Verified;
             var verifiedExportTask = backup.ExportToPathAsync(guardedExportPath);
             while (!verifiedExportTask.IsCompleted) Pump(15);
             Check(verifiedExportTask.GetAwaiter().GetResult()
                 && File.Exists(guardedExportPath)
-                && ProfileBackup.Read(guardedExportPath).EncryptedSavedTexts.Decrypt("kopia-2026")
+                && ProfileBackup.Read(guardedExportPath).Unlock(copyPassword).EncryptedSavedTexts.Decrypt("kopia-2026")
                     .Any(item => item.Name == "Bankinloggning" && item.Kind == SavedTextKind.Password),
                 "Windows Hello verification authorizes exporting saved passwords and clears dialog fields afterwards");
             string fullExportPath = Path.Combine(profile.FullName, "full" + ProfileBackup.Extension);
@@ -6145,6 +6312,11 @@ static class StartupChecks
 
             backup.LoadFromPath(fourPartPath);
             Pump(180);
+            Check(Field<Border>(backup, "restorePasswordPanel").IsVisible && backup.CanType
+                && backup.SelectedRestoreParts == ProfileBackupParts.DefaultExport,
+                "an encrypted profile without saved texts still has an accessible password field");
+            backup.SetRestorePassword("wrong-password");
+            Check(!FinishExport(backup.RestoreSelectedAsync()), "an incorrect password prevents even a settings-only restore");
             var restoreIcons = Descendants<CheckBox>(backup)
                 .Where(c => c.IsVisible)
                 .Select(c => Descendants<System.Windows.Shapes.Path>(c).First().Data.ToString())
@@ -6753,6 +6925,13 @@ static class StartupChecks
             && !SoftKeyDriftStatus.AutoclickItem(defaultSettings, uiAccess: false, installedPath: false).Warning,
             "missing UIAccess warns only on an installed SoftKey path");
 
+        var expiry = DateTimeOffset.UtcNow.AddYears(2);
+        var startDate = expiry.AddYears(-3);
+        Check(SoftKeyDriftStatus.CertificateWarning(startDate, expiry, expiry.AddDays(-181)) == null
+            && SoftKeyDriftStatus.CertificateWarning(startDate, expiry, expiry.AddDays(-180)) is { Warning: true, State: "Förnya" }
+            && SoftKeyDriftStatus.CertificateWarning(startDate, expiry, expiry) is { Warning: true, State: "Utgånget" }
+            && SoftKeyDriftStatus.CertificateWarning(startDate, expiry, startDate.AddSeconds(-1)) is { Warning: true },
+            "certificate warnings cover renewal, expiry and incorrect clock without changing trust");
         var liveSnapshot = SoftKeyDriftStatus.Read(defaultSettings);
         Check(liveSnapshot.AutoclickAndPrivilege != null && liveSnapshot.CheckedAtUtc.HasValue,
             "live driftstatus read includes privilege info and check timestamp");

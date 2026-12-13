@@ -66,6 +66,7 @@ static class LogonProgram
                 });
                 bool? previousActive = null;
                 var monitor = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+                SignInMonitorRecovery recovery = null;
                 monitor.Tick += (_, _) =>
                 {
                     bool? registered = LogonRegistration.ReadState();
@@ -75,6 +76,7 @@ static class LogonProgram
                     }
                     bool active = DesktopContext.IsCurrentInputDesktop;
                     display.Observe(active && registered == true);
+                    recovery?.Pulse();
                     if (active == previousActive) return;
                     previousActive = active;
                     window.SetSecureDesktopActive(active);
@@ -87,9 +89,22 @@ static class LogonProgram
                     previousActive = active;
                     window.SetSecureDesktopActive(active);
                     ReportSecureKeyboardVisit(active);
+                    recovery ??= new SignInMonitorRecovery(window.Dispatcher, () =>
+                    {
+                        monitor.Stop();
+                        previousActive = null;
+                        monitor.Start();
+                        window.SetSecureDesktopActive(DesktopContext.IsCurrentInputDesktop);
+                        window.RecoverFromTransientError();
+                        LogonDiagnostics.Record("secure-monitor-resumed");
+                    });
                     monitor.Start();
                 };
-                window.Closed += (_, _) => monitor.Stop();
+                window.Closed += (_, _) =>
+                {
+                    recovery?.Dispose();
+                    monitor.Stop();
+                };
             }
             if (preview)
             {

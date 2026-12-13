@@ -30,7 +30,12 @@ static class WindowsHelloConsent
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int AsyncAction(IntPtr self);
 
     public static bool AllowsPasswordUse(this WindowsHelloResult result)
-        => result is WindowsHelloResult.Verified or WindowsHelloResult.NotConfigured;
+        => result == WindowsHelloResult.Verified;
+
+    public static string FailureMessage(this WindowsHelloResult result)
+        => result == WindowsHelloResult.NotConfigured
+            ? "Konfigurera Windows Hello i Windows inställningar för att använda sparade lösenord."
+            : "Windows Hello kunde inte verifiera dig. Försök igen.";
 
     // Call from the UI thread so the WinRT objects stay in the same apartment across awaits.
     public static async Task<WindowsHelloResult> Verify(IntPtr owner, CancellationToken cancellationToken)

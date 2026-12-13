@@ -1,5 +1,11 @@
 # SoftKeys uppdateringsfunktion
 
+## Planera certifikatbytet
+
+Driftstatus kontrollerar giltighetstiden för det fastställda signeringscertifikatet i installationen. En varning visas från 180 dagar före slutdatum, även om den senaste uppdateringen lyckades. Kontrollen ändrar inga betrodda certifikat.
+
+Förbered en övergångsversion medan den gamla nyckeln fortfarande är giltig. Kontrollera det nya offentliga certifikatet separat. Samordna verifieringen i StartupTrust, SoftKeyUpdateArchive, installation, leverans och återställning. Testa både en uppdatering från föregående version och en återställning på en isolerad dator. En övergångsversion behöver godta båda uttryckligen valda certifikaten och distribueras med den befintliga signaturen innan signeringen byts. Avveckla den gamla nyckeln efter verifierad övergång. Stöd för två certifikat kräver ett separat versionsbyte.
+
 ## Uppdatera från SoftKey
 
 SoftKey läser Windows anslutningsstatus varannan sekund samt precis före varje versionssökning och pakethämtning. När Windows saknar internetåtkomst visas en diskret överstruken nätverksikon längst ner till höger i tangentbordets statusrad (med verktygstipset **Ingen internetanslutning**) samt i uppdateringsdialogen om den är öppen. En pågående versionssökning eller pakethämtning avbryts direkt och nya sökningar pausas. Ikonen försvinner och sökningen återupptas automatiskt när Windows rapporterar internetåtkomst igen.

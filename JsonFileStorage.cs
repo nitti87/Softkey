@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using System.Security.Cryptography;
 
 // Keep the previous readable generation. An invalid primary must never replace its good backup.
 sealed class JsonFileStorage
@@ -11,17 +12,64 @@ sealed class JsonFileStorage
 
     public JsonFileStorage(string directory) => this.directory = directory;
 
-    static ReadResult Read<T>(string path, out T value)
+    static bool IsWordFile(string path)
+    {
+        string file = Path.GetFileName(path);
+        return file.Equals("words.json", StringComparison.OrdinalIgnoreCase)
+            || file.Equals("words.json.bak", StringComparison.OrdinalIgnoreCase);
+    }
+    static ReadOnlySpan<byte> Marker => "SoftKey-Words-1\n"u8;
+    static readonly byte[] WordEntropy = "SoftKey/WordList/v1"u8.ToArray();
+
+    static void WriteFile<T>(string path, T value, bool protect)
+    {
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        if (!protect) JsonSerializer.Serialize(stream, value);
+        else
+        {
+            byte[] data = JsonSerializer.SerializeToUtf8Bytes(value);
+            try
+            {
+                stream.Write(Marker);
+                stream.Write(ProtectedData.Protect(data, WordEntropy, DataProtectionScope.CurrentUser));
+            }
+            finally { CryptographicOperations.ZeroMemory(data); }
+        }
+        stream.Flush(flushToDisk: true);
+    }
+
+    static ReadResult Read<T>(string path, out T value) => Read(path, out value, out _);
+
+    static ReadResult Read<T>(string path, out T value, out bool legacy)
     {
         value = default;
+        legacy = false;
         try
         {
-            using var stream = File.OpenRead(path);
+            // A reader sees one complete generation even if a background writer replaces it.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (IsWordFile(path))
+            {
+                Span<byte> header = stackalloc byte[Marker.Length];
+                if (stream.ReadAtLeast(header, header.Length, false) == header.Length && header.SequenceEqual(Marker))
+                {
+                    if (stream.Length - stream.Position > int.MaxValue) return ReadResult.Unavailable;
+                    byte[] encrypted = new byte[stream.Length - stream.Position];
+                    stream.ReadExactly(encrypted);
+                    byte[] plain = ProtectedData.Unprotect(encrypted, WordEntropy, DataProtectionScope.CurrentUser);
+                    try { value = JsonSerializer.Deserialize<T>(plain); }
+                    finally { CryptographicOperations.ZeroMemory(plain); }
+                    return value is null ? ReadResult.Invalid : ReadResult.Valid;
+                }
+                stream.Position = 0;
+                legacy = true;
+            }
             value = JsonSerializer.Deserialize<T>(stream);
             return value is null ? ReadResult.Invalid : ReadResult.Valid;
         }
         catch (FileNotFoundException) { return ReadResult.Missing; }
         catch (DirectoryNotFoundException) { return ReadResult.Missing; }
+        catch (CryptographicException) { return ReadResult.Unavailable; }
         catch (JsonException)
         {
             // Do not put personal words or malformed file contents in diagnostic logs.
@@ -80,34 +128,60 @@ sealed class JsonFileStorage
         if (value is null) return false;
         string destination = Path.Combine(directory, name);
         string temporary = destination + $".{Guid.NewGuid():N}.tmp";
+        string backupTemp = temporary + ".bak.tmp";
+        bool protect = IsWordFile(destination);
         try
         {
             Directory.CreateDirectory(directory);
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
-            {
-                JsonSerializer.Serialize(stream, value);
-                stream.Flush(flushToDisk: true);
-            }
-
-            var existing = Read<T>(destination, out _);
+            WriteFile(temporary, value, protect);
+            var existing = Read<T>(destination, out var previous, out bool legacy);
             if (existing == ReadResult.Unavailable || (!keepBackup && !repairInvalid && existing == ReadResult.Invalid)) return false;
+            // Never rotate a plain legacy generation into the backup, or overwrite
+            // an inaccessible recovery copy with the built-in dictionary.
+            if (protect && keepBackup && (legacy || existing != ReadResult.Valid))
+            {
+                if (existing != ReadResult.Valid)
+                {
+                    var backup = Read<T>(destination + ".bak", out previous, out legacy);
+                    if (backup == ReadResult.Unavailable) return false;
+                    legacy &= backup == ReadResult.Valid;
+                }
+                if (legacy)
+                {
+                    WriteFile(backupTemp, previous, true);
+                    File.Move(backupTemp, destination + ".bak", overwrite: true);
+                }
+            }
             if (existing == ReadResult.Missing) File.Move(temporary, destination);
             else
             {
                 if (keepBackup && existing == ReadResult.Invalid)
-                    File.Copy(destination, destination + $".corrupt-{Guid.NewGuid():N}");
-                File.Replace(temporary, destination, keepBackup && existing == ReadResult.Valid ? destination + ".bak" : null);
+                {
+                    string damaged = destination + $".corrupt-{Guid.NewGuid():N}";
+                    if (!protect) File.Copy(destination, damaged);
+                    else
+                    {
+                        byte[] bytes = File.ReadAllBytes(destination);
+                        try { WriteFile(damaged, bytes, true); }
+                        finally { CryptographicOperations.ZeroMemory(bytes); }
+                    }
+                }
+                File.Replace(temporary, destination, keepBackup && !legacy && existing == ReadResult.Valid ? destination + ".bak" : null);
             }
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or CryptographicException)
         {
             Trace.WriteLine($"Cannot save {name}: {ex.Message}");
             return false;
         }
         finally
         {
-            try { File.Delete(temporary); }
+            try
+            {
+                File.Delete(temporary);
+                if (protect && File.Exists(backupTemp)) File.Delete(backupTemp);
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Trace.WriteLine($"Cannot remove temporary file: {ex.Message}");

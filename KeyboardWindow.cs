@@ -102,6 +102,7 @@ partial class KeyboardWindow : Window
         ResizeMode = ResizeMode.CanResize;   // går att dra i kanterna
         WindowStyle = WindowStyle.None;
         if (secureMode) ShowInTaskbar = false;
+        else ShowActivated = false;
         UpdateKeyboardMinimumSize();
         var workArea = SystemParameters.WorkArea;
         Width = Math.Clamp(cfg.WindowWidth + DockWidth(cfg.DragKeyPlacement), MinWidth, Math.Max(MinWidth, workArea.Width));
@@ -194,11 +195,8 @@ partial class KeyboardWindow : Window
             if (!secureMode)
             {
                 WriteCurrentSettings();
-                lock (storageWriteLock)
-                {
-                    storage.Save(WordListFile, words);
-                    wordsDirty = false;
-                }
+                WriteWordList(words, System.Threading.Interlocked.Increment(ref wordSaveVersion));
+                wordsDirty = false;
             }
         };
 
@@ -514,7 +512,11 @@ partial class KeyboardWindow : Window
 
     IntPtr FilterMainWindowCommands(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (message is 0x007E or 0x001A or 0x02E0) QueueAdaptiveSignInLayout(); // Display, work area or DPI changed.
+        if (message is 0x007E or 0x001A or 0x02E0) // Display, work area or DPI changed.
+        {
+            if (secureMode) QueueAdaptiveSignInLayout();
+            else QueueDesktopDisplayRefresh();
+        }
         if (WindowStyle == WindowStyle.None && WindowState != WindowState.Minimized)
         {
             if (message == Native.WmNcActivate)
@@ -569,7 +571,7 @@ partial class KeyboardWindow : Window
         {
             nativeWindowMove = false; // WM_EXITSIZEMOVE
             CompleteKeyboardTextResize();
-            if (positionTrackingReady) SaveSettings();
+            if (positionTrackingReady) SavePositionInBackground();
         }
         if (SingleInstance.RestoreMessage != 0 && (uint)message == SingleInstance.RestoreMessage)
         {
@@ -687,7 +689,7 @@ partial class KeyboardWindow : Window
         foreach (var b in allButtons)
         {
             if (b.Template == KeyTemplate) SetKeyLegendSize(b, keyFontSize, cfg.KeyFontSizePercent, cfg.SecondaryKeyLegendsHighContrast, rowH);
-            else b.FontSize = fs;
+            else b.FontSize = !secureMode && b.Content is TextBlock ? Math.Max(13, fs) : fs;
         }
         if (emojiKey != null)
         {
@@ -699,7 +701,7 @@ partial class KeyboardWindow : Window
         if (suggestionCandidates.Length > 0) RefreshSuggestionButtons();
         if (statusText != null)
         {
-            statusText.FontSize = Math.Min(StatusFontSize, fs);
+            statusText.FontSize = StatusFontSize;
             if (dragKeyStatus != null) dragKeyStatus.FontSize = statusText.FontSize;
             if (updateConnectionIconBox != null)
                 updateConnectionIconBox.Width = updateConnectionIconBox.Height = Math.Clamp(statusText.FontSize + 1.5, 11, 13.5);
@@ -718,7 +720,7 @@ partial class KeyboardWindow : Window
             ? Math.Max(7.0, maxKeyHeight * (highContrastCorners ? 0.29 : 0.25))
             : double.PositiveInfinity;
         double cornerSize = Math.Clamp(Math.Min(rawCorner, heightCap),
-            highContrastCorners ? 8.0 : 7.0, highContrastCorners ? 11.5 : 10.0);
+            highContrastCorners ? 9.0 : 8.0, highContrastCorners ? 11.5 : 10.0);
         button.SetValue(SoftKeyKeyDesign.CornerLegendFontSizeProperty, cornerSize);
         if (button.Content is Viewbox icon)
         {
@@ -742,7 +744,7 @@ partial class KeyboardWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         statusDot = new System.Windows.Shapes.Ellipse
         {
-            Width = 6, Height = 6, Fill = SoftKeyKeyDesign.StatusReadyDot,
+            Width = 7, Height = 7, Fill = SoftKeyKeyDesign.StatusReadyDot,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0), IsHitTestVisible = false
         };

@@ -42,6 +42,26 @@ sealed class DragKeyDockPreview : Border
             BorderBrush = SoftKeyKeyDesign.SlateAccent, BorderThickness = new Thickness(1),
             Background = SoftKeyKeyDesign.WindowSurface, Child = body
         };
+        if (!autoClickOnly)
+        {
+            panelSurface.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xDC, 0xEA, 0xF5));
+            panelSurface.BorderBrush = System.Windows.Media.Brushes.Transparent;
+            body.Opacity = 0.54;
+            panelSurface.Child = null;
+            panelSurface.Child = new Grid
+            {
+                Children =
+                {
+                    body,
+                    new System.Windows.Shapes.Rectangle
+                    {
+                        RadiusX = 7, RadiusY = 7, Stroke = SoftKeyKeyDesign.SlateAccent,
+                        StrokeThickness = 2, StrokeDashArray = new System.Windows.Media.DoubleCollection { 3, 2 },
+                        Margin = new Thickness(-1), IsHitTestVisible = false
+                    }
+                }
+            };
+        }
         Child = panelSurface;
     }
 

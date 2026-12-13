@@ -215,6 +215,18 @@ partial class KeyboardWindow
             && (heldButton == MouseAction.MiddleDrag || !Native.MiddleMouseButtonDown);
     }
 
+    (IntPtr Active, IntPtr Focus) dwellTypingTarget;
+    int dwellFocusVersion;
+
+    bool ConfirmDwellFocus((IntPtr Active, IntPtr Focus) target, int version)
+    {
+        bool stable = dwellTypingTarget == target && dwellFocusVersion == version;
+        dwellTypingTarget = target;
+        dwellFocusVersion = version;
+        if (!stable) dwellTracker.Reset();
+        return stable;
+    }
+
     void TrackDwell(Native.POINT point, DwellTarget target, double now)
     {
         if (!IsDwellTargetEnabled(target)) { dwellTracker.Reset(); return; }
@@ -232,6 +244,9 @@ partial class KeyboardWindow
             dwellTracker.Reset();
             return;
         }
+        // A tab switch may retain both the key under the pointer and the keyboard layout.
+        bool typingKey = !secureMode && control is ValueTuple<DependencyObject, object> { Item1: Button { Tag: KeyDef } };
+        if (typingKey) ConfirmDwellFocus(readDesktopTypingTarget(), typingFocusEventVersion);
         bool repeat = CanRepeatDwell(target);
         if (!dwellTracker.Update(point.X, point.Y, target, now, cfg.DwellMs, cfg.JitterPx, repeat, control)) return;
 
@@ -246,6 +261,7 @@ partial class KeyboardWindow
             return;
         }
         if (IsPrintableDwellControl(control) && !ConfirmDwellKeyboardLayout(ReadTypingLayout())) return;
+        if (typingKey && !ConfirmDwellFocus(readDesktopTypingTarget(), typingFocusEventVersion)) return;
         double dispatchTime = DwellClock;
         if (dwellTracker.ResetIfPointerSamplesPaused(dispatchTime)) return;
         if (dwellTracker.Update(current.X, current.Y, target, dispatchTime, cfg.DwellMs, cfg.JitterPx, repeat, control))

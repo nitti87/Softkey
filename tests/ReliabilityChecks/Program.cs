@@ -153,13 +153,36 @@ static class Program
             Check(store.Save("words.json", first), "first generation can be saved");
             Check(store.Load<Dictionary<string, int>>("words.json", null)["äpple"] == 1, "Unicode words survive stream serialization");
             Check(store.Save("words.json", second), "second generation can replace the first");
-            Check(JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(path + ".bak")).Count == 1, "previous generation is retained as backup");
+            Check(store.Load<Dictionary<string, int>>("words.json.bak", null).Count == 1, "previous generation is retained as backup");
+            File.WriteAllText(path, JsonSerializer.Serialize(first));
+            Check(store.Save("words.json", second) && store.Load<Dictionary<string, int>>("words.json.bak", null)["äpple"] == 1
+                && new[] { path, path + ".bak" }.All(p => File.ReadAllText(p).StartsWith("SoftKey-Words-1")),
+                "legacy words migrate with an encrypted previous generation");
+            byte[] tampered = File.ReadAllBytes(path);
+            tampered[^1] ^= 1;
+            File.WriteAllBytes(path, tampered);
+            Check(!store.Save("words.json", first) && File.ReadAllBytes(path).SequenceEqual(tampered),
+                "an unreadable protected dictionary cannot be replaced by defaults");
             File.WriteAllText(path, "{broken");
             Check(store.Load<Dictionary<string, int>>("words.json", null)["äpple"] == 1, "malformed primary recovers from backup");
             Check(File.ReadAllText(path) == "{broken", "loading does not destroy the damaged primary");
             Check(store.Save("words.json", second), "recovered data can be saved");
-            Check(File.ReadAllText(Directory.GetFiles(folder, "*.corrupt-*").Single()) == "{broken", "damaged primary is preserved separately");
-            Check(JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(path + ".bak")).Count == 1, "corrupt primary never replaces the readable backup");
+            string damaged = Directory.GetFiles(folder, "*.corrupt-*").Single();
+            Check(File.ReadAllText(damaged).StartsWith("SoftKey-Words-1"), "damaged personal data remains protected");
+            string recoveryFolder = Directory.CreateDirectory(Path.Combine(folder, "recovery")).FullName;
+            string recoveryFile = Path.Combine(recoveryFolder, "words.json");
+            try
+            {
+                File.Copy(damaged, recoveryFile);
+                var raw = new JsonFileStorage(recoveryFolder).Load<byte[]>("words.json", null);
+                Check(System.Text.Encoding.UTF8.GetString(raw) == "{broken", "damaged primary is preserved separately");
+            }
+            finally
+            {
+                File.Delete(recoveryFile);
+                Directory.Delete(recoveryFolder);
+            }
+            Check(store.Load<Dictionary<string, int>>("words.json.bak", null).Count == 1, "corrupt primary never replaces the readable backup");
             File.WriteAllText(path, "null");
             Check(store.Load<Dictionary<string, int>>("words.json", null).Count == 1, "JSON null is treated as invalid rather than an empty word list");
             File.WriteAllText(path, "{\"äpple\":\"wrong type\"}");
@@ -327,6 +350,14 @@ static class Program
         var nearEdge = Bounds(21, 41);
         Check(Same(DragKeyScreenBounds.Constrain(nearEdge, area), nearEdge), "DragKey has hard boundaries without SoftKey's magnetic edge snapping");
         var negative = new Native.RECT { Left = -1920, Top = -1080, Right = 0, Bottom = -40 };
+        foreach (double dpi in new[] { 1.0, 1.25, 1.5, 1.75, 2.0 })
+        {
+            int w = (int)Math.Round(378 * dpi), h = (int)Math.Round(58 * dpi);
+            var scaled = DragKeyScreenBounds.Constrain(Bounds(-20, -45, w, h), negative);
+            Check(scaled.Right == 0 && scaled.Bottom == -40 && scaled.Left == -w && scaled.Top == -40 - h
+                && Same(scaled, DragKeyScreenBounds.Constrain(scaled, negative)),
+                $"DragKey stays on the negative monitor without applying {dpi:P0} scaling twice");
+        }
         var negativeResult = DragKeyScreenBounds.Constrain(Bounds(-2000, -1200), negative);
         Check(negativeResult.Left == -1920 && negativeResult.Top == -1080 && negativeResult.Right - negativeResult.Left == 288,
             "DragKey bounds use physical coordinates on monitors left of and above the primary monitor");
@@ -799,6 +830,15 @@ static class Program
             return result;
         }
         WindowPosition Position(Window target) => WindowPositioning.Capture(new System.Windows.Interop.WindowInteropHelper(target).Handle);
+        Settings SavedPosition()
+        {
+            var pending = (Task)Get(window, "pendingPositionSave");
+            var limit = System.Diagnostics.Stopwatch.StartNew();
+            while (!pending.IsCompleted && limit.ElapsedMilliseconds < 3000) Pump(10);
+            if (!pending.IsCompleted) throw new TimeoutException("Position write timed out");
+            pending.GetAwaiter().GetResult();
+            return disk.Load("settings.json", new Settings());
+        }
         WindowPosition ConfigPosition(string name)
         {
             object position = Get(window, "cfg").GetType().GetProperty(name).GetValue(Get(window, "cfg"));
@@ -988,8 +1028,8 @@ static class Program
             Call(window, "UpdateWindowDrag", Point(area.Right + 200 + 20, area.Bottom + 200 + 10));
             Check(Bounds().Right == area.Right && Bounds().Bottom == area.Bottom, "dwell movement respects both limits at the bottom-right corner");
             Call(window, "FinishWindowDrag");
-            var persisted = disk.Load("settings.json", new Settings()).KeyboardPosition;
-            Check(persisted == Position(window), "the snapped position is saved rather than the raw pointer destination");
+            var finalPosition = Position(window);
+            Check(SavedPosition().KeyboardPosition == finalPosition, "the snapped position is saved rather than the raw pointer destination");
         }
         void DockReturnPosition()
         {
@@ -1032,9 +1072,14 @@ static class Program
                 });
                 Call(window, "UpdateWindowDrag", Point((int)destination.X + 10, (int)destination.Y + 10));
                 Check(Position(toolbar) != lastOrigin, side + " docking target differs from the original floating position");
+                Check(((TextBlock)Get(window, "dragKeyStatus")).Text.StartsWith("Släpp för att docka"),
+                    side + " preview announces the drop action");
+                long version = (long)Get(window, "settingsSaveVersion");
                 Call(window, "FinishWindowDrag");
+                Check((long)Get(window, "settingsSaveVersion") == version + 1, side + " docking schedules a single write");
                 Check(cfg.GetType().GetProperty("DragKeyPlacement").GetValue(cfg).ToString() == side, side + " drag actually docks the toolbar");
-                Check(ConfigPosition("DragKeyPosition") == lastOrigin && disk.Load("settings.json", new Settings()).DragKeyPosition == lastOrigin,
+                var written = SavedPosition();
+                Check(ConfigPosition("DragKeyPosition") == lastOrigin && written.DragKeyPosition == lastOrigin && written.DragKeyPlacement.ToString() == side,
                     side + " docking saves the position from before the drag rather than the drop point");
                 var focus = Native.ForegroundWindow;
                 Undock();
@@ -1098,11 +1143,11 @@ static class Program
             Check(disk.Load("settings.json", new Settings()).KeyboardPosition == keyboardPosition, "native move loop also defers disk writes while dragging");
             keyboardPosition = Position(window);
             Call(window, "FilterMainWindowCommands", handle, 0x0232, IntPtr.Zero, IntPtr.Zero, false);
-            Check(disk.Load("settings.json", new Settings()).KeyboardPosition == keyboardPosition, "native move-loop exit immediately saves the final position");
+            Check(SavedPosition().KeyboardPosition == keyboardPosition, "native move-loop exit saves the final position");
             DwellMove(window); keyboardPosition = Position(window);
-            Check(disk.Load("settings.json", new Settings()).KeyboardPosition == keyboardPosition, "SoftKey dwell movement persists when released");
+            Check(SavedPosition().KeyboardPosition == keyboardPosition, "SoftKey dwell movement persists when released");
             DwellMove(toolbar); toolbarPosition = Position(toolbar);
-            Check(disk.Load("settings.json", new Settings()).DragKeyPosition == toolbarPosition, "DragKey dwell movement persists when released");
+            Check(SavedPosition().DragKeyPosition == toolbarPosition, "DragKey dwell movement persists when released");
             Call(window, "SetDragKeyPlacementAt", Enum.Parse(assembly.GetType("DragKeyPlacement"), "Top"), 0.6, null);
             Check(ConfigPosition("DragKeyPosition") == toolbarPosition, "docking preserves the last floating position");
             window.WindowState = WindowState.Minimized; Pump();

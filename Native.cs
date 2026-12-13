@@ -161,12 +161,15 @@ static class Native
         const uint MAPVK_VSC_TO_VK_EX = 3;
         var characterKey = (layout, scan, extended, shift, altGr, capsLock);
         if (CharacterCache.TryGetValue(characterKey, out var cached)) return cached;
+        // A long session can encounter many temporary input layouts.
+        if (CharacterCache.Count >= 4096) CharacterCache.Clear();
 
         uint scanCode = (uint)scan | (extended ? 0xE000u : 0u);
         var virtualKeyKey = (layout, scanCode);
         if (!VirtualKeyCache.TryGetValue(virtualKeyKey, out uint virtualKey))
         {
             virtualKey = MapVirtualKeyEx(scanCode, MAPVK_VSC_TO_VK_EX, layout);
+            if (VirtualKeyCache.Count >= 1024) VirtualKeyCache.Clear();
             VirtualKeyCache[virtualKeyKey] = virtualKey;
         }
         if (virtualKey == 0)

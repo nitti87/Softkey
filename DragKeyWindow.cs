@@ -224,7 +224,7 @@ sealed class DragKeyWindow : Window
                 }
             }
         }
-        if (message is 0x007E or 0x001A) // Display/work-area changes can make the previous position unreachable.
+        if (message is 0x007E or 0x001A or 0x02E0) // Display/work-area changes can make the previous position unreachable.
             Dispatcher.BeginInvoke(new Action(ApplyScreenBounds));
         if (message != Native.WmMouseActivate) return IntPtr.Zero;
         handled = true;
@@ -241,16 +241,21 @@ sealed class DragKeyWindow : Window
             Native.ResizeWithoutActivation(window, bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
     }
 
+    static readonly Brush BlueFace = Brush(0xC5, 0xDD, 0xF0), BlueEdge = Brush(0x24, 0x59, 0x82);
+    static readonly Brush ClickFace = Brush(0xFF, 0xDF, 0x91), ClickEdge = Brush(0x92, 0x60, 0x08);
+    static readonly Brush DragFace = Brush(0xF4, 0xCB, 0xD0), DragEdge = Brush(0x85, 0x2F, 0x40);
+    static readonly Brush PausedFace = Brush(0xE4, 0xE1, 0xDA), PausedEdge = Brush(0xCC, 0xC8, 0xBE),
+        PausedText = Brush(0x8C, 0x88, 0x80);
+
     public void Refresh(bool enabled, MouseAction selected, bool dragging, bool actionsAvailable, string movingWindow = null,
         bool resizing = false, bool keyboardHidden = false, bool headerHidden = false)
     {
         System.Windows.Automation.AutomationProperties.SetItemStatus(autoClick, enabled ? "På" : "Av");
         autoClick.ChangeSymbol(enabled ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused);
         autoClick.Foreground = SoftKeyKeyDesign.SlateAccentText;
-        autoClick.Background = enabled ? autoClick.RestingFace : SoftKeyKeyDesign.LetterFace;
-        autoClick.BorderBrush = autoClickOnly
-            ? (enabled ? SoftKeyKeyDesign.SlateOutline : Brush(0xC6, 0xC2, 0xB8))
-            : (enabled ? SoftKeyKeyDesign.Outline : Brush(0xC6, 0xC2, 0xB8));
+        autoClick.Background = enabled ? (autoClickOnly ? autoClick.RestingFace : BlueFace) : SoftKeyKeyDesign.LetterFace;
+        autoClick.BorderBrush = enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateOutline : BlueEdge) : PausedEdge;
+        if (!autoClickOnly) autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, enabled ? BlueEdge : null);
         bool rightArmed = selected == MouseAction.Right;
         bool doubleArmed = selected == MouseAction.Double;
         bool dragArmed = MouseActionState.IsDragAction(selected);
@@ -473,8 +478,7 @@ sealed class DragKeyWindow : Window
         SetAction(button, label, selected, enabled && (dragging ? held : actionsAvailable));
         button.ToolTip = label;
         if (!held) return;
-        button.Background = Brush(0xEE, 0xD0, 0xB5);
-        button.BorderBrush = Brush(0x96, 0x59, 0x2C);
+        button.Background = Brush(0xE9, 0xAD, 0xB8);
         System.Windows.Automation.AutomationProperties.SetName(button, $"{label} pågår – släpp");
         System.Windows.Automation.AutomationProperties.SetItemStatus(button, "Drag pågår");
     }
@@ -499,9 +503,12 @@ sealed class DragKeyWindow : Window
         selected &= enabled;
         System.Windows.Automation.AutomationProperties.SetItemStatus(button,
             !enabled ? "Pausad" : selected ? "Valt - välj mål" : "Redo");
-        button.Background = !enabled ? Brush(0xE4, 0xE1, 0xDA) : selected ? Brush(0xF2, 0xE5, 0xC4) : button.RestingFace;
-        button.BorderBrush = !enabled ? Brush(0xCC, 0xC8, 0xBE) : selected ? Brush(0x94, 0x74, 0x35) : SoftKeyKeyDesign.Outline;
-        button.Foreground = enabled ? SoftKeyKeyDesign.PrimaryText : Brush(0x8C, 0x88, 0x80);
+        var face = button.IsDragAction ? DragFace : button.IsClickAction ? ClickFace : BlueFace;
+        var edge = button.IsDragAction ? DragEdge : button.IsClickAction ? ClickEdge : BlueEdge;
+        button.Background = !enabled ? PausedFace : selected ? face : button.RestingFace;
+        button.BorderBrush = !enabled ? PausedEdge : selected ? edge : SoftKeyKeyDesign.Outline;
+        button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, selected ? edge : null);
+        button.Foreground = enabled ? SoftKeyKeyDesign.PrimaryText : PausedText;
         button.IsEnabled = enabled;
         System.Windows.Automation.AutomationProperties.SetName(button, selected ? label + " valt – välj mål" : label);
     }

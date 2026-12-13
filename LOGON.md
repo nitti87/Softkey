@@ -1,5 +1,11 @@
 # SoftKey vid Windows-inloggning
 
+## Reservkontroll vid Windows-inloggning, 13 december 2026
+
+Den registrerade inloggningskopian har en separat timer i samma process. När den ordinarie kontrollen av skrivbordet uteblir i minst fem sekunder köas högst ett återställningsförsök. Så fort gränssnittet svarar kontrolleras skrivbordet igen, pågående klick återställs och kontrollen startas om. En ny normal kontroll eller ett stängt fönster gör det väntande försöket inaktuellt.
+
+Detta hanterar tillfälliga avbrott. Om processen har avslutats eller gränssnittet förblir låst kan timern inte öppna ett nytt tangentbord. Windows styr fortsatt starten på Winlogon. Prova alltid återgång från låsskärmen och den inbyggda reservvägen via Hjälpmedel med en alternativ inmatningsmöjlighet innan en ny version tas i dagligt bruk.
+
 ## Tydligare tangenttext, 26 november 2026
 
 Den aktiva inloggningskopian använder samma större tangenttext, fetare bokstäver och siffror samt mindre inre marginaler som skrivbordet. Vyproven bekräftade att etiketterna ryms även vid minsta fönsterstorlek och att teckenstorleken matchar skrivbordet när tangentytan är densamma. Se [UIACCESS.md](UIACCESS.md) för installation och provresultat.

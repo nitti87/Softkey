@@ -200,12 +200,12 @@ partial class KeyboardWindow
         if (desktopSessionSuspended || profileBackupWindow != owner || !owner.IsVisible)
             return "Säkerhetskopieringen avbröts.";
         if (result == WindowsHelloResult.Cancelled) return "Verifieringen avbröts.";
-        if (!result.AllowsPasswordUse()) return "Windows Hello kunde inte verifiera dig. Försök igen.";
+        if (!result.AllowsPasswordUse()) return result.FailureMessage();
         exportSecretsAuthorized = true;
         return null;
     }
 
-    void ExportProfileWithSelection(string path, ProfileBackupParts parts, SecureString password)
+    async Task ExportProfileWithSelection(string path, ProfileBackupParts parts, SecureString password)
     {
         bool authorized = exportSecretsAuthorized;
         exportSecretsAuthorized = false;
@@ -247,8 +247,14 @@ partial class KeyboardWindow
                 }
             }
 
-            var backup = ProfileBackup.Create(parts, cfg, startupChoices, edgeConfig, words, plainSecrets, password);
-            backup.Write(path, password);
+            if (password == null) throw new InvalidDataException("Ange kopians lösenord.");
+            var settingsSnapshot = cfg.Clone();
+            var wordSnapshot = parts.HasFlag(ProfileBackupParts.Words) ? new Dictionary<string, int>(words) : null;
+            await Task.Run(() =>
+            {
+                var backup = ProfileBackup.Create(parts, settingsSnapshot, startupChoices, edgeConfig, wordSnapshot, plainSecrets, password);
+                backup.Write(path, password);
+            });
         }
         finally
         {

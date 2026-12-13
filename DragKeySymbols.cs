@@ -65,7 +65,7 @@ static class DragKeySymbols
         var dragBrush = Paint(DragAccent);
         var dragSheen = Paint(DragHighlight);
         var dragGrip = Paint(DragGripTint);
-        Pen Line(Brush color, double width) => new(color, width)
+        Pen Line(Brush color, double width) => new(color, compact ? width * 1.08 : width)
         {
             StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
         };
