@@ -222,21 +222,15 @@ sealed class EmojiPickerWindow : Window
             SnapsToDevicePixels = true,
             Child = headerGrid
         };
-        dragHeader.MouseEnter += (_, _) =>
-        {
-            if (!isMouseDragging) dragGripPill.Background = DragGripHoverBrush;
-        };
-        dragHeader.MouseLeave += (_, _) =>
-        {
-            if (!isMouseDragging) dragGripPill.Background = DragGripBrush;
-        };
+        dragHeader.MouseEnter += (_, _) => RefreshDragGripVisual();
+        dragHeader.MouseLeave += (_, _) => RefreshDragGripVisual();
         dragHeader.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (IsDescendantButton(e.OriginalSource as DependencyObject)) return;
             var handle = new WindowInteropHelper(this).Handle;
             if (handle == IntPtr.Zero || !Native.GetCursorPos(out var cursor) || !Native.GetWindowRect(handle, out var bounds)) return;
             isMouseDragging = true;
-            dragGripPill.Background = SoftKeyPopupDesign.Accent;
+            RefreshDragGripVisual();
             mouseDragStartCursor = cursor;
             mouseDragStartBounds = bounds;
             mouseDragLastPosition = new Native.POINT { X = bounds.Left, Y = bounds.Top };
@@ -418,8 +412,17 @@ sealed class EmojiPickerWindow : Window
     void EndMouseDrag()
     {
         isMouseDragging = false;
-        dragGripPill.Background = dragHeader.IsMouseOver ? DragGripHoverBrush : DragGripBrush;
+        RefreshDragGripVisual();
         if (Mouse.Captured == dragHeader) Mouse.Capture(null);
+    }
+
+    void RefreshDragGripVisual()
+    {
+        dragGripPill.Background = isMouseDragging
+            ? SoftKeyPopupDesign.Accent
+            : dragHeader.IsMouseOver && !closeButton.IsMouseOver
+                ? DragGripHoverBrush
+                : DragGripBrush;
     }
 
     bool IsDescendantButton(DependencyObject source)
@@ -689,6 +692,7 @@ sealed class EmojiPickerWindow : Window
             Width = 34,
             Height = 30,
             Margin = new Thickness(0),
+            Cursor = Cursors.Arrow,
             Background = Brushes.Transparent,
             Foreground = SoftKeyPopupDesign.SecondaryText,
             BorderBrush = Brushes.Transparent,
@@ -701,11 +705,13 @@ sealed class EmojiPickerWindow : Window
         AutomationProperties.SetName(button, "Stäng");
         button.MouseEnter += (_, _) =>
         {
+            RefreshDragGripVisual();
             SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.ErrorText);
             SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.OnAccentText);
         };
         button.MouseLeave += (_, _) =>
         {
+            RefreshDragGripVisual();
             SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, Brushes.Transparent);
             SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.SecondaryText);
         };

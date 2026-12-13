@@ -39,8 +39,9 @@ class WordListWindow : Window
     readonly TextBlock searchButtonLabel = new() { Text = "Sök bland ord…", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock listTitle = new() { Text = "Alla ord", FontSize = 13.5, FontWeight = FontWeights.SemiBold };
     readonly TextBlock wordCount = new(), feedback = new(), emptyMessage = new();
+    readonly Border feedbackToast;
     readonly SoftKeyListPager listPager = new();
-    readonly DispatcherTimer feedbackTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    readonly DispatcherTimer feedbackTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
     readonly Button add = SoftKeyButtonDesign.Action("Lägg till", true);
     WordListItem editingItem;
     WordListItem[] allWords = Array.Empty<WordListItem>();
@@ -253,6 +254,10 @@ class WordListWindow : Window
         emptyMessage.IsHitTestVisible = false;
         Grid.SetRow(emptyMessage, 1);
         listContent.Children.Add(emptyMessage);
+        AutomationProperties.SetLiveSetting(feedback, AutomationLiveSetting.Polite);
+        feedbackToast = SoftKeyScrollDesign.CreateFeedbackToast(feedback);
+        Grid.SetRow(feedbackToast, 1);
+        listContent.Children.Add(feedbackToast);
         var listCard = new Border
         {
             Background = SoftKeyPopupDesign.CardSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
@@ -262,14 +267,6 @@ class WordListWindow : Window
         Grid.SetRow(listCard, 1);
         body.Children.Add(listCard);
 
-        feedback.Foreground = MutedText;
-        feedback.FontSize = 11.5;
-        feedback.Margin = new Thickness(0, 0, 14, 0);
-        feedback.VerticalAlignment = VerticalAlignment.Center;
-        feedback.Visibility = Visibility.Collapsed;
-        feedback.TextTrimming = TextTrimming.CharacterEllipsis;
-        AutomationProperties.SetLiveSetting(feedback, AutomationLiveSetting.Polite);
-
         var close = SoftKeyButtonDesign.Action("OK", true);
         close.Margin = new Thickness(0);
         close.Click += (_, _) => Close();
@@ -277,7 +274,6 @@ class WordListWindow : Window
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         actions.Children.Add(listPager.Control);
-        actions.Children.Add(feedback);
         Grid.SetColumn(close, 1);
         actions.Children.Add(close);
         WordsPage = SoftKeyPopupDesign.Sections(480, body, actions);
@@ -556,12 +552,8 @@ class WordListWindow : Window
     void ShowFeedback(string text, bool error)
     {
         feedbackTimer.Stop();
-        feedback.Text = text;
-        feedback.ToolTip = text;
-        feedback.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
-        feedback.Foreground = error ? SoftKeyPopupDesign.ErrorText : MutedText;
-        listPager.SetSuppressed(feedback.Visibility == Visibility.Visible);
-        if (feedback.Visibility == Visibility.Visible) feedbackTimer.Start();
+        SoftKeyScrollDesign.SetFeedbackToast(feedbackToast, feedback, text, error);
+        if (!string.IsNullOrEmpty(text)) feedbackTimer.Start();
     }
 
     static Style WordItemStyle()

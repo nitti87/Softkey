@@ -8,6 +8,8 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
@@ -31,6 +33,116 @@ static class SoftKeyScrollDesign
             Margin = new Thickness(4, 0, 18, bottom ? 1 : 0),
             Background = brush
         };
+    }
+
+    public static Border CreateFeedbackToast(TextBlock label)
+    {
+        label.FontSize = 12;
+        label.FontWeight = FontWeights.Medium;
+        label.TextTrimming = TextTrimming.CharacterEllipsis;
+        label.MaxWidth = 370;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.Margin = new Thickness(0);
+        label.Visibility = Visibility.Collapsed;
+
+        return new Border
+        {
+            Child = label,
+            IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(14, 0, 22, 9),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(12, 5, 12, 5),
+            Visibility = Visibility.Collapsed,
+            Opacity = 0,
+            RenderTransform = new TranslateTransform(0, 6),
+            Effect = new DropShadowEffect
+            {
+                Color = ((SolidColorBrush)SoftKeyPopupDesign.PrimaryText).Color,
+                Opacity = 0.14,
+                BlurRadius = 8,
+                ShadowDepth = 2,
+                Direction = 270
+            },
+            SnapsToDevicePixels = true
+        };
+    }
+
+    public static void SetFeedbackToast(Border toast, TextBlock label, string message, bool error)
+    {
+        var transform = (TranslateTransform)toast.RenderTransform;
+        toast.BeginAnimation(UIElement.OpacityProperty, null);
+        transform.BeginAnimation(TranslateTransform.YProperty, null);
+        bool animate = SystemParameters.ClientAreaAnimation && toast.IsLoaded;
+
+        if (string.IsNullOrEmpty(message))
+        {
+            label.Text = "";
+            label.ToolTip = null;
+            label.Visibility = Visibility.Collapsed;
+            if (toast.Visibility != Visibility.Visible)
+            {
+                toast.Opacity = 0;
+                transform.Y = 6;
+                return;
+            }
+            if (!animate)
+            {
+                toast.Opacity = 0;
+                transform.Y = 6;
+                toast.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var fadeOut = new DoubleAnimation(toast.Opacity, 0, TimeSpan.FromMilliseconds(140))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            fadeOut.Completed += (_, _) =>
+            {
+                if (string.IsNullOrEmpty(label.Text)) toast.Visibility = Visibility.Collapsed;
+            };
+            toast.BeginAnimation(UIElement.OpacityProperty, fadeOut);
+            transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(transform.Y, 6, TimeSpan.FromMilliseconds(140))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+            return;
+        }
+
+        label.Text = message;
+        label.ToolTip = message;
+        label.Visibility = Visibility.Visible;
+        if (error)
+        {
+            toast.Background = SoftKeyPopupDesign.ErrorSurface;
+            toast.BorderBrush = SoftKeyPopupDesign.ErrorBorder;
+            label.Foreground = SoftKeyPopupDesign.ErrorText;
+        }
+        else
+        {
+            toast.Background = SoftKeyPopupDesign.TitleBarSurface;
+            toast.BorderBrush = SoftKeyPopupDesign.CardBorder;
+            label.Foreground = SoftKeyPopupDesign.PrimaryText;
+        }
+
+        toast.Visibility = Visibility.Visible;
+        if (!animate)
+        {
+            toast.Opacity = 1;
+            transform.Y = 0;
+            return;
+        }
+        double startY = toast.Opacity < 0.05 ? 6 : transform.Y;
+        toast.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(toast.Opacity, 1, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+        transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(startY, 0, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
     }
 
     internal static ScrollViewer FindScrollViewer(DependencyObject root)

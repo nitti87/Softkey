@@ -7990,6 +7990,8 @@ static class StartupChecks
                 Check(pickerWin.WindowStyle == WindowStyle.None
                     && !pickerWin.IsActive
                     && dragHeader.IsVisible
+                    && dragHeader.Cursor == Cursors.SizeAll
+                    && closeButton.Cursor == Cursors.Arrow
                     && pickerWin.IsMoveAreaAt(gripScreen)
                     && !pickerWin.IsMoveAreaAt(closeScreen)
                     && closeButton.BorderThickness == new Thickness(0)
@@ -8480,12 +8482,17 @@ static class StartupChecks
             Check(pager.Control.Visibility == Visibility.Visible,
                 "clearing search restores the footer pager");
 
-            Call(wordWin, "ShowFeedback", "Ordet har lagts till.", false);
-            Check(pager.Control.Visibility == Visibility.Collapsed,
-                "transient footer feedback temporarily hides the footer pager");
+            var feedbackToast = Field<Border>(wordWin, "feedbackToast");
+            Call(wordWin, "ShowFeedback", "Ordet har tagits bort.", false);
+            Pump(200);
+            Check(pager.Control.Visibility == Visibility.Visible && feedbackToast.Visibility == Visibility.Visible,
+                "WordListWindow keeps the footer scroll buttons visible while displaying the floating delete toast");
+            if (!string.IsNullOrWhiteSpace(previewDir))
+                Render(wordWin, Path.Combine(previewDir, "vanliga-ord-delete-toast.png"));
             Call(wordWin, "ShowFeedback", null, false);
-            Check(pager.Control.Visibility == Visibility.Visible,
-                "clearing footer feedback restores the footer pager");
+            Pump(200);
+            Check(pager.Control.Visibility == Visibility.Visible && feedbackToast.Visibility == Visibility.Collapsed,
+                "clearing word-list feedback fades out the toast while preserving the footer pager");
         }
         finally { wordWin.Close(); }
 

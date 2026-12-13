@@ -77,7 +77,8 @@ sealed class SavedSuggestionsPage : UserControl
     readonly Button remove = SoftKeyButtonDesign.Destructive("Ta bort");
     readonly StackPanel listView, editorView;
     readonly SoftKeyListPager entriesPager = new();
-    readonly DispatcherTimer listFeedbackTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    readonly Border listFeedbackToast;
+    readonly DispatcherTimer listFeedbackTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
     SavedTextEntry editingEntry;
     SavedTextKind selectedKind;
     Control activeField;
@@ -109,6 +110,7 @@ sealed class SavedSuggestionsPage : UserControl
             "Lösenordet skyddas lokalt med Windows kryptering.",
             new Thickness(0, 10, 0, 0));
         AutomationProperties.SetLiveSetting(listFeedback, AutomationLiveSetting.Polite);
+        listFeedbackToast = SoftKeyScrollDesign.CreateFeedbackToast(listFeedback);
         listFeedbackTimer.Tick += (_, _) => ShowListFeedback();
         Unloaded += (_, _) => listFeedbackTimer.Stop();
         listView = BuildList();
@@ -216,7 +218,6 @@ sealed class SavedSuggestionsPage : UserControl
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         footer.Children.Add(entriesPager.Control);
-        footer.Children.Add(listFeedback);
         Grid.SetColumn(done, 1);
         footer.Children.Add(done);
 
@@ -562,6 +563,7 @@ sealed class SavedSuggestionsPage : UserControl
         body.Children.Add(topFade);
         body.Children.Add(bottomFade);
         body.Children.Add(empty);
+        body.Children.Add(listFeedbackToast);
         return body;
     }
 
@@ -996,13 +998,12 @@ sealed class SavedSuggestionsPage : UserControl
     void ShowListFeedback(string message = null, bool error = false)
     {
         listFeedbackTimer.Stop();
-        ShowFeedback(listFeedback, message, error);
-        SyncPagerSuppression();
+        SoftKeyScrollDesign.SetFeedbackToast(listFeedbackToast, listFeedback, message, error);
         if (!string.IsNullOrEmpty(message) && !error) listFeedbackTimer.Start();
     }
 
     void SyncPagerSuppression()
-        => entriesPager.SetSuppressed(!suggestionsEnabled || listFeedback.Visibility == Visibility.Visible);
+        => entriesPager.SetSuppressed(!suggestionsEnabled);
 
     static void ShowFeedback(TextBlock feedback, string message = null, bool error = false)
     {
