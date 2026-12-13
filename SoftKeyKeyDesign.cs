@@ -53,11 +53,11 @@ static class SoftKeyKeyDesign
     public static readonly Brush KeySheenLightTopBorder = FrozenBrush(0xD9, 0xFF, 0xFF, 0xFF);
     public static readonly Brush KeySheenDarkTopBorder = FrozenBrush(0x38, 0xFF, 0xFF, 0xFF);
 
-    public static readonly Brush CornerLegendStandard = FrozenBrush(0x6B, 0x66, 0x5D);
-    public static readonly Brush CornerLegendHighContrast = FrozenBrush(0x46, 0x42, 0x3A);
-    public static readonly Brush CornerLegendAltGrStandard = FrozenBrush(0x2B, 0x57, 0x7C);
-    public static readonly Brush CornerLegendAltGrHighContrast = FrozenBrush(0x1E, 0x43, 0x63);
-    public static readonly Brush CornerLegendMonoStandard = FrozenBrush(0x76, 0x71, 0x68);
+    public static readonly Brush CornerLegendStandard = FrozenBrush(0x4E, 0x4A, 0x42);
+    public static readonly Brush CornerLegendHighContrast = FrozenBrush(0x2F, 0x2C, 0x27);
+    public static readonly Brush CornerLegendAltGrStandard = FrozenBrush(0x21, 0x4A, 0x6D);
+    public static readonly Brush CornerLegendAltGrHighContrast = FrozenBrush(0x15, 0x36, 0x52);
+    public static readonly Brush CornerLegendMonoStandard = FrozenBrush(0x5A, 0x55, 0x4C);
     public static readonly Thickness IsoPrimaryLegendMargin = new(5.5, 0, 2.0, 1.0);
     public static readonly Thickness ShiftOnlyPrimaryLegendMargin = new(1.0, 0, 1.0, 1.0);
     public static readonly TranslateTransform AltGrOnlyPrimaryShift = FrozenShift(-1.5, -1.0);

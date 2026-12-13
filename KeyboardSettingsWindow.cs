@@ -228,7 +228,7 @@ sealed class KeyboardSettingsWindow : Window
             Brush brBrush = opt.SlateAltGr
                 ? (opt.HighContrast ? SoftKeyKeyDesign.CornerLegendAltGrHighContrast : SoftKeyKeyDesign.CornerLegendAltGrStandard)
                 : (opt.HighContrast ? SoftKeyKeyDesign.CornerLegendHighContrast : SoftKeyKeyDesign.CornerLegendMonoStandard);
-            double cornerFont = opt.HighContrast ? 9.0 : 8.2;
+            double cornerFont = opt.HighContrast ? 10.5 : 9.5;
             FontWeight cornerWeight = opt.HighContrast ? FontWeights.SemiBold : FontWeights.Normal;
             double mainFont = opt.HighContrast ? 12.0 : 12.5;
             var mainGlyph = new TextBlock
@@ -244,7 +244,7 @@ sealed class KeyboardSettingsWindow : Window
             {
                 Text = "\"", FontSize = cornerFont, FontWeight = cornerWeight, Foreground = tlBrush,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(3.5, 0.5, 0, 0)
+                Margin = new Thickness(3.0, 0.0, 0, 0)
             };
             TextOptions.SetTextFormattingMode(shiftCorner, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(shiftCorner, TextRenderingMode.Grayscale);
@@ -252,7 +252,7 @@ sealed class KeyboardSettingsWindow : Window
             {
                 Text = "@", FontSize = cornerFont, FontWeight = cornerWeight, Foreground = brBrush,
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 3.0, 1.5)
+                Margin = new Thickness(0, 0, 3.0, 1.0)
             };
             TextOptions.SetTextFormattingMode(altGrCorner, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(altGrCorner, TextRenderingMode.Grayscale);
@@ -761,7 +761,7 @@ sealed class KeyboardSettingsWindow : Window
         Brush brBrush = settings.SlateAltGrColor
             ? (settings.HighContrast ? SoftKeyKeyDesign.CornerLegendAltGrHighContrast : SoftKeyKeyDesign.CornerLegendAltGrStandard)
             : (settings.HighContrast ? SoftKeyKeyDesign.CornerLegendHighContrast : SoftKeyKeyDesign.CornerLegendMonoStandard);
-        double cornerFont = settings.HighContrast ? 9.0 : 8.2;
+        double cornerFont = settings.HighContrast ? 11.0 : 10.0;
         FontWeight cornerWeight = settings.HighContrast ? FontWeights.SemiBold : FontWeights.Normal;
         double mainFont = settings.HighContrast ? 12.0 : 12.5;
 
@@ -848,7 +848,7 @@ sealed class KeyboardSettingsWindow : Window
                         {
                             Text = tl, FontSize = cornerFont, FontWeight = cornerWeight, Foreground = tlBrush,
                             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                            Margin = new Thickness(3.5, 0.5, 0, 0)
+                            Margin = new Thickness(3.5, 0.0, 0, 0)
                         };
                         TextOptions.SetTextFormattingMode(tlTb, TextFormattingMode.Display);
                         TextOptions.SetTextRenderingMode(tlTb, TextRenderingMode.Grayscale);
@@ -887,7 +887,7 @@ sealed class KeyboardSettingsWindow : Window
                         {
                             Text = br, FontSize = cornerFont, FontWeight = cornerWeight, Foreground = brBrush,
                             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                            Margin = new Thickness(0, 0, 3.0, 1.5)
+                            Margin = new Thickness(0, 0, 3.0, 1.0)
                         };
                         TextOptions.SetTextFormattingMode(brTb, TextFormattingMode.Display);
                         TextOptions.SetTextRenderingMode(brTb, TextRenderingMode.Grayscale);

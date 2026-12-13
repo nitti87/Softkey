@@ -8,7 +8,7 @@ static class DragKeySymbols
 {
     public const double NormalCanvasSize = 22, CompactCanvasSize = 20;
     public const double Width = NormalCanvasSize, Height = NormalCanvasSize;
-    static readonly Color ClickAccent = Color.FromRgb(0xEA, 0xB2, 0x26);
+    static readonly Color ClickAccent = Color.FromRgb(0xE8, 0xA8, 0x17);
     static readonly Color DragAccent = Color.FromRgb(0xC9, 0x3E, 0x31);
     static readonly DrawingImage[] Active = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, false)).ToArray();
     static readonly DrawingImage[] Paused = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, true)).ToArray();
@@ -88,6 +88,7 @@ static class DragKeySymbols
         var autoRingTrack = Paint(Color.FromArgb(0x45, 0x2B, 0x57, 0x7C));
         var cardSurface = Paint(Color.FromRgb(0xFD, 0xFC, 0xFA));
         var palmTint = Paint(Color.FromRgb(0xEF, 0xEC, 0xE5));
+        var hiddenHeaderTint = Paint(Color.FromRgb(0xE2, 0xDE, 0xD5));
         var clickBrush = Paint(ClickAccent);
         var dragBrush = Paint(DragAccent);
         Pen Line(Brush color, double width) => new(color, width)
@@ -280,11 +281,11 @@ static class DragKeySymbols
                         drawing.PushClip(CutoutAround(slashGeo, compact ? 1.15 : 1.25, canvasSize));
                         drawing.DrawGeometry(cardSurface, null, frameGeo);
                         drawing.PushClip(frameGeo);
-                        drawing.DrawRectangle(palmTint, null, new Rect(frameRect.Left, frameRect.Top, frameRect.Width, headerH));
+                        drawing.DrawRectangle(hiddenHeaderTint, null, new Rect(frameRect.Left, frameRect.Top, frameRect.Width, headerH));
                         drawing.Pop();
-                        var dashed = new Pen(innerInk, compact ? 1.05 : 1.15)
+                        var dashed = new Pen(innerInk, compact ? 1.0 : 1.1)
                         {
-                            DashStyle = new DashStyle(new[] { 1.8, 1.5 }, 0),
+                            DashStyle = new DashStyle(new[] { 2.0, 1.8 }, 0),
                             StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
                         };
                         Path(string.Create(CultureInfo.InvariantCulture,
@@ -292,7 +293,7 @@ static class DragKeySymbols
                             stroke: dashed);
                         SnapRect(drawing, null, outline, frameRect, radius);
                         drawing.Pop();
-                        drawing.DrawGeometry(null, Line(dragBrush, compact ? 1.85 : 2.0), slashGeo);
+                        drawing.DrawGeometry(null, Line(dragBrush, compact ? 1.65 : 1.85), slashGeo);
                     }
                     break;
                 }
@@ -320,13 +321,14 @@ static class DragKeySymbols
                             : "M 11,6.4 V 11.4 M 8.5,9.2 L 11,11.7 L 13.5,9.2");
                     Path(arrow, stroke: Line(ink, compact ? 1.35 : 1.5));
 
-                    double barW = compact ? 12.2 : 13.6, barH = compact ? 3.3 : 3.8;
-                    double barY = compact ? (toTop ? 4.4 : 12.3) : (toTop ? 4.6 : 13.6);
+                    double barW = compact ? 12.2 : 13.6, barH = compact ? 3.6 : 3.8;
+                    double barY = compact ? (toTop ? 4.3 : 12.1) : (toTop ? 4.6 : 13.6);
                     var barRect = new Rect(c - barW / 2, barY, barW, barH);
                     SnapRect(drawing, accent, Line(ink, compact ? 1.0 : 1.1), barRect, compact ? 1.1 : 1.25);
                     if (compact)
                     {
-                        SnapRect(drawing, cardSurface, null, new Rect(c - 3.3, barY + 1.05, 6.6, 1.2), 0.6);
+                        double stripY = Math.Round(barY + 1.3);
+                        SnapRect(drawing, cardSurface, null, new Rect(c - 2.8, stripY, 5.6, 1.0), 0.5);
                     }
                     else
                     {

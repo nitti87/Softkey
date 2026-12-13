@@ -726,13 +726,16 @@ partial class KeyboardWindow : Window
             : layoutMode is 1 or 2 ? (highContrastCorners ? 1.00 : 1.06)
             : SoftKeyKeyDesign.LegendTextScale;
         button.FontSize = baseSize * textScale * percent / Settings.DefaultKeyFontSizePercent;
-        double cornerRatio = highContrastCorners ? 0.58 : 0.52;
+        double cornerRatio = highContrastCorners ? 0.76 : 0.70;
         double rawCorner = baseSize * cornerRatio * percent / Settings.DefaultKeyFontSizePercent;
         double heightCap = double.IsFinite(maxKeyHeight)
-            ? Math.Max(7.5, maxKeyHeight * (highContrastCorners ? 0.29 : 0.26))
+            ? Math.Max(10.0, maxKeyHeight * (highContrastCorners ? 0.35 : 0.32))
             : double.PositiveInfinity;
         double cornerSize = Math.Clamp(Math.Min(rawCorner, heightCap),
-            highContrastCorners ? 9.0 : 8.0, highContrastCorners ? 11.5 : 10.5);
+            highContrastCorners ? 11.0 : 10.0, highContrastCorners ? 12.0 : 11.0);
+        double pixelsPerDip = VisualTreeHelper.GetDpi(button).PixelsPerDip;
+        if (pixelsPerDip > 0)
+            cornerSize = Math.Round(cornerSize * pixelsPerDip, MidpointRounding.AwayFromZero) / pixelsPerDip;
         button.SetValue(SoftKeyKeyDesign.CornerLegendFontSizeProperty, cornerSize);
         if (button.Content is Viewbox icon)
         {
@@ -1290,7 +1293,7 @@ partial class KeyboardWindow : Window
             topLeftLegend.SetValue(TextBlock.FontWeightProperty, new TemplateBindingExtension(SoftKeyKeyDesign.CornerLegendFontWeightProperty));
             topLeftLegend.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Left);
             topLeftLegend.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);
-            topLeftLegend.SetValue(MarginProperty, new Thickness(3.5, 0.5, 0, 0));
+            topLeftLegend.SetValue(MarginProperty, new Thickness(3.5, 0.0, 0, 0));
             topLeftLegend.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display);
             topLeftLegend.SetValue(TextOptions.TextRenderingModeProperty, TextRenderingMode.Grayscale);
             legendsOverlay.AppendChild(topLeftLegend);
@@ -1301,7 +1304,7 @@ partial class KeyboardWindow : Window
             bottomRightLegend.SetValue(TextBlock.FontWeightProperty, new TemplateBindingExtension(SoftKeyKeyDesign.CornerLegendFontWeightProperty));
             bottomRightLegend.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Right);
             bottomRightLegend.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
-            bottomRightLegend.SetValue(MarginProperty, new Thickness(0, 0, 3.0, 1.5));
+            bottomRightLegend.SetValue(MarginProperty, new Thickness(0, 0, 3.0, 1.0));
             bottomRightLegend.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display);
             bottomRightLegend.SetValue(TextOptions.TextRenderingModeProperty, TextRenderingMode.Grayscale);
             legendsOverlay.AppendChild(bottomRightLegend);
