@@ -242,8 +242,9 @@ sealed class DragKeyWindow : Window
     }
 
     static readonly Brush BlueFace = Brush(0xC5, 0xDD, 0xF0), BlueEdge = Brush(0x24, 0x59, 0x82);
-    static readonly Brush ClickFace = Brush(0xFF, 0xDF, 0x91), ClickEdge = Brush(0x92, 0x60, 0x08);
-    static readonly Brush DragFace = Brush(0xF4, 0xCB, 0xD0), DragEdge = Brush(0x85, 0x2F, 0x40);
+    static readonly Brush ClickFace = Brush(0xD6, 0xE3, 0xEF), ClickEdge = Brush(0x38, 0x54, 0x72);
+    static readonly Brush DragFace = Brush(0xF3, 0xDF, 0xD2), DragEdge = Brush(0x96, 0x50, 0x30);
+    static readonly Brush HeldDragFace = Brush(0xEB, 0xCC, 0xB3), PausedDot = Brush(0x94, 0x8F, 0x86);
     static readonly Brush PausedFace = Brush(0xE4, 0xE1, 0xDA), PausedEdge = Brush(0xCC, 0xC8, 0xBE),
         PausedText = Brush(0x8C, 0x88, 0x80);
 
@@ -252,10 +253,10 @@ sealed class DragKeyWindow : Window
     {
         System.Windows.Automation.AutomationProperties.SetItemStatus(autoClick, enabled ? "På" : "Av");
         autoClick.ChangeSymbol(enabled ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused);
-        autoClick.Foreground = enabled && !autoClickOnly ? Brushes.White : SoftKeyKeyDesign.SlateAccentText;
+        autoClick.Foreground = SoftKeyKeyDesign.SlateAccentText;
         autoClick.Background = enabled ? autoClick.RestingFace : SoftKeyKeyDesign.LetterFace;
         autoClick.BorderBrush = enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateOutline : BlueEdge) : PausedEdge;
-        if (!autoClickOnly) autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, enabled ? SoftKeyKeyDesign.AccentFace : null);
+        autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, enabled ? SoftKeyKeyDesign.SlateAccent : null);
         bool rightArmed = selected == MouseAction.Right;
         bool doubleArmed = selected == MouseAction.Double;
         bool dragArmed = MouseActionState.IsDragAction(selected);
@@ -303,10 +304,9 @@ sealed class DragKeyWindow : Window
                 _ => null
             };
         hiddenKeyboardStatus.Text = StatusText ?? "";
-        hiddenKeyboardStatus.Visibility = keyboardHidden && StatusText != null ? Visibility.Visible : Visibility.Collapsed;
-        stateDot.Fill = !enabled ? Brush(0x94, 0x8F, 0x86)
-            : dragging ? Brush(0x9C, 0x5D, 0x2D)
-            : selected != MouseAction.Left ? Brush(0xA1, 0x7C, 0x32) : SoftKeyKeyDesign.StatusReadyDot;
+        hiddenKeyboardStatus.Visibility = StatusText != null ? Visibility.Visible : Visibility.Collapsed;
+        stateDot.Fill = !enabled ? PausedDot : dragging || dragArmed ? DragEdge
+            : selected != MouseAction.Left ? ClickEdge : SoftKeyKeyDesign.SlateAccent;
         System.Windows.Automation.AutomationProperties.SetName(autoClick, enabled ? "AutoClick på" : "AutoClick av");
         System.Windows.Automation.AutomationProperties.SetName(rightClick, rightArmed && rightClick.IsEnabled ? "Högerklick valt – välj mål" : "Högerklick");
     }
@@ -478,7 +478,7 @@ sealed class DragKeyWindow : Window
         SetAction(button, label, selected, enabled && (dragging ? held : actionsAvailable));
         button.ToolTip = label;
         if (!held) return;
-        button.Background = Brush(0xE9, 0xAD, 0xB8);
+        button.Background = HeldDragFace;
         System.Windows.Automation.AutomationProperties.SetName(button, $"{label} pågår – släpp");
         System.Windows.Automation.AutomationProperties.SetItemStatus(button, "Drag pågår");
     }

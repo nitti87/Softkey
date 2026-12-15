@@ -70,7 +70,7 @@ sealed class DragKeyDockPreview : Border
         CornerRadius = DragKeyButton.FaceCornerRadius,
         Background = DragKeyButton.FaceFor(symbol, signIn),
         BorderBrush = SoftKeyKeyDesign.Outline,
-        BorderThickness = new Thickness(1), Child = DragKeyButton.CreateSymbol(symbol, signIn: signIn, preview: true)
+        BorderThickness = new Thickness(1), Child = DragKeyButton.CreateSymbol(symbol, signIn: signIn)
     };
 
     public void SetDragOptions(bool right, bool middle)

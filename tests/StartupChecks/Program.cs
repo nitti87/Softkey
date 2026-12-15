@@ -4606,6 +4606,7 @@ static class StartupChecks
                 "old middle-only settings are kept and left drag is restored as a permanent button");
             Check(DragKeyIconsFit(toolbar), "normal DragKey artwork has equal visual size, centered with clearance");
             CheckKeyboardIconSeparation();
+            CheckPauseBars();
             var dialog = Open();
             SoftKeyCheckBox Choice(string name) => Descendants<SoftKeyCheckBox>(dialog).Single(box =>
                 System.Windows.Automation.AutomationProperties.GetName(box) == name);
@@ -4740,15 +4741,16 @@ static class StartupChecks
                 && toolbar.TargetAt(auto.PointToScreen(pointInCellInset)) == DwellTarget.AutoClick
                 && !toolbar.IsMoveAreaAt(auto.PointToScreen(pointInCellInset)) && auto.InputHitTest(pointInCellInset) != null,
                 "the space beside the AutoClick face is part of its button for dwell and mouse input");
-            Check(auto.Background == SoftKeyKeyDesign.SlateAccent && auto.Foreground == Brushes.White
-                && ((DragKeyIconImage)((Viewbox)auto.Content).Child).Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: true, onAccent: true)
-                && auto.Template.FindName("ActiveMark", auto) is Border { Background: not null, Height: 2 }
-                && power.Background == SoftKeyKeyDesign.FunctionFace
+            Check(auto.Background == SoftKeyKeyDesign.LetterFace && auto.Foreground == SoftKeyKeyDesign.SlateAccentText
+                && ((DragKeyIconImage)((Viewbox)auto.Content).Child).Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: true)
+                && auto.Template.FindName("ActiveMark", auto) is Border { Height: 2 } activeMark
+                && activeMark.Background == SoftKeyKeyDesign.SlateAccent
+                && power.Background == SoftKeyKeyDesign.LetterFace
                 && leftIcon.Background == SoftKeyKeyDesign.LetterFace
                 && liveGrid.Children.OfType<DragKeyButton>().Where(button => button.IsVisible).All(button =>
                     button.Template.FindName("Frame", button) is Border face && face.CornerRadius == DragKeyButton.FaceCornerRadius
                     && button.Template.FindName("PointerHighlight", button) is Border highlight && highlight.CornerRadius == DragKeyButton.FaceCornerRadius),
-                "the compact toolbar uses the white AutoClick symbol on slate, with rounded faces and slim active marks");
+                "the compact toolbar uses dark AutoClick artwork on warm white, with rounded faces and a slate active mark");
             var preview = Field<DragKeyDockPreview>(keyboard, "dragKeyDockPreview");
             preview.SetPlacement(DragKeyPlacement.Right);
             var previewGrid = Field<System.Windows.Controls.Primitives.UniformGrid>(preview, "symbols");
@@ -4762,12 +4764,21 @@ static class StartupChecks
             Brush Mark(DragKeyButton button) => ((Border)button.Template.FindName("ActiveMark", button)).Background;
             toolbar.Refresh(true, MouseAction.Right, false, true);
             Check(Mark(clickButton) == clickButton.BorderBrush && Mark(leftIcon) == null
-                && ((SolidColorBrush)clickButton.Background).Color == Color.FromRgb(255, 223, 145),
-                "an armed right click has an amber face and a separate visible mark");
+                && ((SolidColorBrush)clickButton.Background).Color == Color.FromRgb(0xD6, 0xE3, 0xEF),
+                "an armed right click has a light slate face and a separate visible mark");
+            var doubleButton = Field<DragKeyButton>(toolbar, "doubleClick");
+            var clickFace = clickButton.Background;
+            toolbar.Refresh(true, MouseAction.Double, false, true);
+            Check(doubleButton.Background == clickFace && Mark(doubleButton) == doubleButton.BorderBrush
+                && Mark(clickButton) == null, "double click shares the slate palette and moves the active mark");
             toolbar.Refresh(true, MouseAction.Drag, false, true);
-            Check(Mark(leftIcon) == leftIcon.BorderBrush && Mark(clickButton) == null
-                && ((SolidColorBrush)leftIcon.Background).Color == Color.FromRgb(244, 203, 208),
-                "the drag mark replaces the click mark and uses the burgundy color family");
+            Check(Mark(leftIcon) == leftIcon.BorderBrush && Mark(doubleButton) == null
+                && ((SolidColorBrush)leftIcon.Background).Color == Color.FromRgb(0xF3, 0xDF, 0xD2),
+                "the drag mark replaces the click mark and uses the copper color family");
+            toolbar.Refresh(true, MouseAction.Drag, true, true);
+            Check(Mark(leftIcon) == leftIcon.BorderBrush && leftIcon.IsEnabled && !clickButton.IsEnabled
+                && ((SolidColorBrush)leftIcon.Background).Color == Color.FromRgb(0xEB, 0xCC, 0xB3),
+                "a held drag keeps its mark and has a stronger copper face");
             toolbar.Refresh(false, MouseAction.Drag, false, true);
             Check(Mark(auto) == null && Mark(leftIcon) == null, "pause clears armed marks");
             Call(keyboard, "RefreshDragKey");
@@ -4943,6 +4954,45 @@ static class StartupChecks
         Check(highlight.Opacity == 0 && frame.BorderBrush == restingBorder, "leaving the DragKey button restores its normal appearance");
     }
 
+    static void CheckPauseBars()
+    {
+        foreach (double size in new[] { 18d, 20, 22, 26 * DragKeySize.SignInScale(true), 26 })
+        foreach (int dpi in new[] { 96, 120, 144, 168, 192 })
+        foreach (double offset in new[] { 0d, 0.25, 0.5, 0.75 })
+        {
+            double span = size * dpi / 96;
+            var pixels = new Rect(offset, offset, span, span);
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.PushTransform(new TranslateTransform(offset, offset));
+                dc.PushTransform(new ScaleTransform(span / 22, span / 22));
+                DragKeySymbols.DrawPause(dc, new Rect(0, 0, 22, 22), pixels, span < DragKeyIconImage.CompactPixelLimit);
+                dc.Pop();
+                dc.Pop();
+            }
+            int side = (int)Math.Ceiling(pixels.Right);
+            var bitmap = new RenderTargetBitmap(side, side, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            // Read the middle scanline inside the ring, ignoring its outer stroke.
+            int x = (int)Math.Round(offset + span / 4), y = (int)(offset + span / 2);
+            int count = (int)Math.Round(offset + span * 0.75) - x;
+            var row = new byte[count * 4];
+            bitmap.CopyPixels(new Int32Rect(x, y, count, 1), row, row.Length, 0);
+            var widths = new List<int>();
+            int run = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (row[4 * i + 3] > 128 && row[4 * i + 2] < 145) run++;
+                else if (run > 0) { widths.Add(run); run = 0; }
+            }
+            if (run > 0) widths.Add(run);
+            if (widths.Count != 2 || widths[0] != widths[1] || widths[0] < 2)
+                throw new Exception($"Pause bars at {dpi} DPI, size={size}, offset={offset}: {string.Join(",", widths)}");
+        }
+        Check(true, "pause bars have identical pixel widths on desktop, docked and sign-in controls at 100–200%");
+    }
+
     static void CheckKeyboardIconSeparation()
     {
         foreach (bool compact in new[] { false, true })
@@ -5002,7 +5052,7 @@ static class StartupChecks
             var icon = (DragKeyIconImage)((Viewbox)button.Content).Child;
             var drawing = (DrawingGroup)icon.Artwork.Drawing;
             var artworkGroup = (DrawingGroup)drawing.Children[1];
-            if (icon.Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: icon.UsesCompactArtwork, onAccent: true)
+            if (icon.Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: icon.UsesCompactArtwork)
                 || icon.Artwork == DragKeySymbols.Image(DragKeySymbol.WindowHeaderHidden, compact: icon.UsesCompactArtwork))
             {
                 if (!artworkGroup.Children.OfType<DrawingGroup>().Any(child => child.ClipGeometry != null))

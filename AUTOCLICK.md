@@ -1,8 +1,10 @@
 # Autoklick och SofType-känsla
 
-## Fokus och DragKey, 13 december 2026
+## Fokus och DragKey, 15 december 2026
 
-När skrivfönstret eller det aktiva fältet ändras under ett viloklick på en tangent startar väntetiden om. Orange markering visar valt högerklick eller dubbelklick. Vinrött visar dragläge och blått visar aktivt Autoklick. Den korta linjen under symbolen visar också att knappen är vald. Vid dockning visas en streckad ram och statusraden namnger kanten. När DragKey släpps sparas positionen i bakgrunden.
+När skrivfönstret eller det aktiva fältet ändras under ett viloklick på en tangent startar väntetiden om. Högerklick och dubbelklick markeras med skifferblått. Dragknapparna markeras med kopparfärg som blir mörkare när musknappen hålls ned. Den korta linjen under symbolen visar vilken knapp som är vald.
+
+Aktivt Autoklick visas med en pil i en öppen cirkel. När Autoklick pausas visas två lika breda streck i en cirkel och övriga knappar blir grå. Fristående DragKey visar valt läge i titelraden. Vid dockning visas en streckad ram och statusraden namnger kanten. När DragKey släpps sparas positionen i bakgrunden.
 
 Utvecklartestet `dotnet tests/StartupChecks/bin/Release/net10.0-windows/StartupChecks.dll --dock-duration 60` växlar mellan fyra kanter och fristående läge i en tillfällig profil. Det kontrollerar returpositionen och skriver ut minne samt antal Windows-, GDI- och USER-handtag. Tiden anges i sekunder upp till 86400. Kör på ett separat testskrivbord. Använd resultaten för att granska trender över tid.
 

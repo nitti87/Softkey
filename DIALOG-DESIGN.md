@@ -19,7 +19,8 @@ Välj varmvit och ljus sten för stora ytor och grafit för text och ikoner. Anv
 - Använd `PracticeSurface` för testytan i Autoklick, HeadMouse-övningar och förhandsvisningar av tangentbord och DragKey. Redigerbara värden i Autoklick har blå text. Markera det valda fältet med blå bakgrund och kant. Behåll måtten vid val och fel så att pekaren ligger kvar över samma klickyta.
 - Reglagens vita markör ligger till vänster på grå botten när funktionen är av och till höger på skifferblå botten när den är på. Behåll markörens storlek i båda lägena.
 - I rullgardinsmenyer är minsta radhöjd 39 och minsta teckenstorlek 13 i WPF:s enheter. Håll menyraden ovanför tangentbordet separat så att en öppnad meny aldrig flyttar tangentbordet.
-- DragKeys aktiva Autoklick-knapp på skrivbordet har en vit symbol på skifferblå bakgrund. Använd den mörka symbolen på ljusa ytor i dialoger och vid inloggning. Behåll gulorange för klick och vinrött för dragning. Rita avdelaren i befintligt mellanrum.
+- Använd samma mörka DragKey-symboler på ljusa knappar i panelen, förhandsvisningarna och inloggningsvyn. Klick markeras med skifferblått och drag med koppar. Behåll den korta linjen under valda knappar på skrivbordet och den lilla punkten för aktivt Autoklick vid inloggning. Rita avdelaren i befintligt mellanrum.
+- Tangentbordsikonen har fyra fristående tangenter överst, tre på andra raden och ett centrerat mellanslag. Använd den gemensamma ritningen även på ABC och Visa vid inloggning. Beräkna pausstreckens bredd en gång i fysiska pixlar så att de förblir lika breda vid dockning och ändrad skärmskalning.
 
 ## Bygg dialogen uppifrån och ned
 

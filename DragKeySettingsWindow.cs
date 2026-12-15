@@ -718,7 +718,7 @@ sealed class DragKeySettingsWindow : Window
 
         Button CreatePreviewButton(PreviewButtonInfo info, Thickness margin)
         {
-            var icon = DragKeyButton.CreateSymbol(info.Symbol, preview: true);
+            var icon = DragKeyButton.CreateSymbol(info.Symbol);
             DragKeyButton.SetIconSize(icon, small);
             var key = new Button
             {
