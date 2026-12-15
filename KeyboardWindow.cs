@@ -429,8 +429,12 @@ partial class KeyboardWindow : Window
                 btn[key].Content = string.IsNullOrEmpty(value) ? key.Label : value;
             }
             int previousMode = (int)btn[key].GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty);
+            string previousTopLeft = (string)btn[key].GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
+            string previousBottomRight = (string)btn[key].GetValue(SoftKeyKeyDesign.BottomRightLegendProperty);
             ApplyCornerLegends(btn[key], keyboardLayout, key, value, ordinaryValue, shift, altGr, secondary, tlBrush, brBrush);
-            if ((int)btn[key].GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) != previousMode)
+            if ((int)btn[key].GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) != previousMode
+                || CornerSizeTriggerChanged(previousTopLeft, (string)btn[key].GetValue(SoftKeyKeyDesign.TopLeftLegendProperty))
+                || CornerSizeTriggerChanged(previousBottomRight, (string)btn[key].GetValue(SoftKeyKeyDesign.BottomRightLegendProperty)))
                 cornerPresenceChanged = true;
             UpdateKeyVisual(key);
         }
@@ -439,22 +443,56 @@ partial class KeyboardWindow : Window
         if (layoutChanged && IsPrintableDwellControl(dwellTracker.ActiveControl)) dwellTracker.Reset();
     }
 
+    static bool CornerSizeTriggerChanged(string before, string after) =>
+        !string.Equals(before, after, StringComparison.Ordinal)
+        && (SoftKeyKeyDesign.HasBoostedCornerSize(before) || SoftKeyKeyDesign.HasBoostedCornerSize(after));
+
     static void ApplyCornerLegends(Button button, IntPtr keyboardLayout, KeyDef key, string activeValue,
         string ordinaryValue, bool shift, bool altGr, SecondaryKeyLegendsSettings secondary, Brush tlBrush, Brush brBrush)
     {
-        string topLeft = null, bottomRight = null;
+        int layoutMode = ResolveCornerLegendLayout(
+            shift, altGr, secondary, activeValue, ordinaryValue,
+            (s, ag) => Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, s, ag, false),
+            out string topLeft, out string bottomRight);
+        button.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, topLeft);
+        button.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, bottomRight);
+        button.SetValue(SoftKeyKeyDesign.TopLeftLegendBrushProperty, tlBrush);
+        button.SetValue(SoftKeyKeyDesign.BottomRightLegendBrushProperty, brBrush);
+        button.SetValue(SoftKeyKeyDesign.CornerLegendFontWeightProperty,
+            secondary.HighContrast ? FontWeights.SemiBold : FontWeights.Normal);
+        int offsetLevel = (topLeft != null || bottomRight != null) ? (secondary.HighContrast ? 2 : 1) : 0;
+        button.SetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty, offsetLevel);
+        button.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, layoutMode);
+    }
+
+    internal static int ResolveCornerLegendLayout(bool shift, bool altGr, SecondaryKeyLegendsSettings secondary,
+        string activeValue, string ordinaryValue, Func<bool, bool, string> translate, out string topLeft, out string bottomRight)
+    {
+        topLeft = null;
+        bottomRight = null;
+        bool keepIsoAnchor = false;
         if (secondary.Enabled)
         {
             if (altGr)
             {
                 if (!string.IsNullOrEmpty(activeValue) && !string.Equals(activeValue, ordinaryValue, StringComparison.Ordinal)
                     && !string.IsNullOrEmpty(ordinaryValue))
+                {
                     topLeft = ordinaryValue;
+                    if (secondary.ShowAltGr)
+                    {
+                        string baseValue = translate(false, false);
+                        string shiftValue = translate(true, false);
+                        keepIsoAnchor = !string.IsNullOrEmpty(shiftValue)
+                            && !string.Equals(shiftValue, baseValue, StringComparison.Ordinal)
+                            && !IsSimpleLetterCasePair(baseValue, shiftValue);
+                    }
+                }
             }
             else
             {
-                string baseValue = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, false, false, false);
-                string shiftValue = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, true, false, false);
+                string baseValue = translate(false, false);
+                string shiftValue = translate(true, false);
                 if (shift)
                 {
                     if (!string.IsNullOrEmpty(baseValue) && !string.Equals(baseValue, activeValue, StringComparison.Ordinal)
@@ -469,7 +507,7 @@ partial class KeyboardWindow : Window
                 }
                 if (secondary.ShowAltGr)
                 {
-                    string altGrValue = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, false, true, false);
+                    string altGrValue = translate(false, true);
                     if (!string.IsNullOrEmpty(altGrValue)
                         && !string.Equals(altGrValue, baseValue, StringComparison.Ordinal)
                         && !string.Equals(altGrValue, shiftValue, StringComparison.Ordinal))
@@ -477,19 +515,10 @@ partial class KeyboardWindow : Window
                 }
             }
         }
-        button.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, topLeft);
-        button.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, bottomRight);
-        button.SetValue(SoftKeyKeyDesign.TopLeftLegendBrushProperty, tlBrush);
-        button.SetValue(SoftKeyKeyDesign.BottomRightLegendBrushProperty, brBrush);
-        button.SetValue(SoftKeyKeyDesign.CornerLegendFontWeightProperty,
-            secondary.HighContrast ? FontWeights.SemiBold : FontWeights.Normal);
-        int offsetLevel = (topLeft != null || bottomRight != null) ? (secondary.HighContrast ? 2 : 1) : 0;
-        int layoutMode = topLeft != null && bottomRight != null ? (secondary.HighContrast ? 5 : 4)
+        return topLeft != null && (bottomRight != null || keepIsoAnchor) ? (secondary.HighContrast ? 5 : 4)
             : topLeft != null ? (secondary.HighContrast ? 2 : 1)
             : bottomRight != null ? 3
             : 0;
-        button.SetValue(SoftKeyKeyDesign.CornerLegendOffsetLevelProperty, offsetLevel);
-        button.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, layoutMode);
     }
 
     static bool IsSimpleLetterCasePair(string lower, string upper) =>
@@ -744,9 +773,14 @@ partial class KeyboardWindow : Window
         double cornerSize = Math.Clamp(Math.Min(rawCorner, heightCap),
             highContrastCorners ? 11.0 : 10.0, highContrastCorners ? 12.0 : 11.0);
         double pixelsPerDip = VisualTreeHelper.GetDpi(button).PixelsPerDip;
-        if (pixelsPerDip > 0)
-            cornerSize = Math.Round(cornerSize * pixelsPerDip, MidpointRounding.AwayFromZero) / pixelsPerDip;
-        button.SetValue(SoftKeyKeyDesign.CornerLegendFontSizeProperty, cornerSize);
+        double snappedCorner = SoftKeyKeyDesign.SnapCornerPixels(cornerSize, pixelsPerDip);
+        button.SetValue(SoftKeyKeyDesign.CornerLegendFontSizeProperty, snappedCorner);
+        string topLeft = (string)button.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
+        string bottomRight = (string)button.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty);
+        button.SetValue(SoftKeyKeyDesign.TopLeftLegendFontSizeProperty,
+            SoftKeyKeyDesign.ResolveCornerLegendFontSize(topLeft, cornerSize, percent, highContrastCorners, maxKeyHeight, pixelsPerDip));
+        button.SetValue(SoftKeyKeyDesign.BottomRightLegendFontSizeProperty,
+            SoftKeyKeyDesign.ResolveCornerLegendFontSize(bottomRight, cornerSize, percent, highContrastCorners, maxKeyHeight, pixelsPerDip));
         if (button.Content is Viewbox icon)
         {
             if (button.Tag is KeyDef { Label: "BkSp" })
@@ -1299,7 +1333,7 @@ partial class KeyboardWindow : Window
             var topLeftLegend = new FrameworkElementFactory(typeof(TextBlock), "TopLeftLegend");
             topLeftLegend.SetValue(TextBlock.TextProperty, new TemplateBindingExtension(SoftKeyKeyDesign.TopLeftLegendProperty));
             topLeftLegend.SetValue(TextBlock.ForegroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.TopLeftLegendBrushProperty));
-            topLeftLegend.SetValue(TextBlock.FontSizeProperty, new TemplateBindingExtension(SoftKeyKeyDesign.CornerLegendFontSizeProperty));
+            topLeftLegend.SetValue(TextBlock.FontSizeProperty, new TemplateBindingExtension(SoftKeyKeyDesign.TopLeftLegendFontSizeProperty));
             topLeftLegend.SetValue(TextBlock.FontWeightProperty, new TemplateBindingExtension(SoftKeyKeyDesign.CornerLegendFontWeightProperty));
             topLeftLegend.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Left);
             topLeftLegend.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);
@@ -1310,7 +1344,7 @@ partial class KeyboardWindow : Window
             var bottomRightLegend = new FrameworkElementFactory(typeof(TextBlock), "BottomRightLegend");
             bottomRightLegend.SetValue(TextBlock.TextProperty, new TemplateBindingExtension(SoftKeyKeyDesign.BottomRightLegendProperty));
             bottomRightLegend.SetValue(TextBlock.ForegroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.BottomRightLegendBrushProperty));
-            bottomRightLegend.SetValue(TextBlock.FontSizeProperty, new TemplateBindingExtension(SoftKeyKeyDesign.CornerLegendFontSizeProperty));
+            bottomRightLegend.SetValue(TextBlock.FontSizeProperty, new TemplateBindingExtension(SoftKeyKeyDesign.BottomRightLegendFontSizeProperty));
             bottomRightLegend.SetValue(TextBlock.FontWeightProperty, new TemplateBindingExtension(SoftKeyKeyDesign.CornerLegendFontWeightProperty));
             bottomRightLegend.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Right);
             bottomRightLegend.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
@@ -1367,8 +1401,6 @@ partial class KeyboardWindow : Window
                     var target = top ? "TopLeftLegend" : "BottomRightLegend";
                     var readable = new Trigger { Property = top ? SoftKeyKeyDesign.TopLeftLegendProperty
                         : SoftKeyKeyDesign.BottomRightLegendProperty, Value = symbol };
-                    readable.Setters.Add(new Setter(TextBlock.FontSizeProperty,
-                        symbol == "@" ? SoftKeyKeyDesign.AtCornerSize : SoftKeyKeyDesign.TildeCornerSize, target));
                     readable.Setters.Add(new Setter(TextBlock.FontWeightProperty,
                         symbol == "@" ? FontWeights.SemiBold : FontWeights.Bold, target));
                     if (symbol == "~")

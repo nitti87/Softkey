@@ -17,13 +17,10 @@ class StartupSettingsWindow : Window
     readonly EdgeLaunchSettingsPage edgeSettings = new();
     readonly SoftKeyCheckBox login = SoftKeySettingsDesign.CheckOption("Visa SoftKey före inloggning",
         "Använd tangentbordet på lås- och inloggningsskärmen, även för PIN-kod och lösenord.",
-        SoftKeySettingsDesign.Icon(SoftKeySettingsDesign.LockGlyph));
-    readonly RadioButton alphabeticStart = SoftKeySettingsDesign.RadioOption("SignInStartView", "Alfabetisk vy",
-        "Bokstäver och symboler", SoftKeySettingsDesign.Icon(
-            "M 3,5 H 17 Q 18.5,5 18.5,6.5 V 13.5 Q 18.5,15 17,15 H 3 Q 1.5,15 1.5,13.5 V 6.5 Q 1.5,5 3,5 Z M 5,8.5 H 6 M 9.5,8.5 H 10.5 M 14,8.5 H 15 M 6.5,11.8 H 13.5"));
-    readonly RadioButton pinStart = SoftKeySettingsDesign.RadioOption("SignInStartView", "PIN-kodsvy",
-        "Stora siffertangenter", SoftKeySettingsDesign.Icon(
-            "M 4.5,2 H 15.5 Q 17,2 17,3.5 V 16.5 Q 17,18 15.5,18 H 4.5 Q 3,18 3,16.5 V 3.5 Q 3,2 4.5,2 Z M 6.5,6 H 7 M 10,6 H 10.5 M 13.5,6 H 14 M 6.5,10 H 7 M 10,10 H 10.5 M 13.5,10 H 14 M 6.5,14 H 7 M 10,14 H 10.5 M 13.5,14 H 14"));
+        SoftKeySettingsDesign.Icon(SoftKeySettingsDesign.LockGlyph), inline: true);
+    readonly RadioButton alphabeticStart = StartViewChoice(SignInStartView.Alphabetic);
+    readonly RadioButton pinStart = StartViewChoice(SignInStartView.Pin);
+
     readonly SoftKeyCheckBox automatic = SoftKeySettingsDesign.CheckOption("Starta SoftKey när du loggar in",
         "Öppna skrivbordstangentbordet automatiskt när du loggar in i Windows.",
         SoftKeySettingsDesign.Icon("M 13,6 A 3,3 0 1 1 7,6 A 3,3 0 1 1 13,6 Z M 3.5,17 C 3.5,10.8 16.5,10.8 16.5,17"));
@@ -85,14 +82,34 @@ class StartupSettingsWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Child = activeCountText
         };
-        var overviewCard = BuildOverviewCard(activeCountBadge);
-        var heading = SoftKeySettingsDesign.Heading("När SoftKey ska visas");
+        var heading = SoftKeySettingsDesign.Heading("Automatisk start");
+        heading.Margin = new Thickness(2, 0, 0, 0);
+        heading.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(activeCountBadge, Dock.Right);
+        var overview = new DockPanel
+        {
+            Margin = new Thickness(1, 0, 0, 8),
+            Children = { activeCountBadge, heading }
+        };
         var recoveryHeading = SoftKeySettingsDesign.Heading("Reservstart med mus");
+        recoveryHeading.Margin = new Thickness(2, 14, 0, 8);
         login.MinHeight = automatic.MinHeight = afterUnlock.MinHeight = cornerLaunch.MinHeight = 72;
-        login.Margin = automatic.Margin = new Thickness(0, 0, 0, 9);
-        afterUnlock.Margin = new Thickness(0, 0, 0, 14);
-
+        login.Margin = afterUnlock.Margin = cornerLaunch.Margin = new Thickness(0);
+        automatic.Margin = new Thickness(0, 9, 0, 9);
         startViewOptions = BuildStartViewOptions();
+        var loginGroup = new Grid
+        {
+            Children =
+            {
+                new Border
+                {
+                    Background = SoftKeyPopupDesign.CardSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
+                    BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(SoftKeyPopupDesign.CardCornerRadius)
+                },
+                new StackPanel { Children = { login, startViewOptions } }
+            }
+        };
+
         infoStrip = BuildInfoStrip();
         feedbackCard = new Border
         {
@@ -108,7 +125,7 @@ class StartupSettingsWindow : Window
 
         var options = new StackPanel
         {
-            Children = { overviewCard, heading, login, startViewOptions, automatic, afterUnlock, recoveryHeading, cornerLaunch, infoStrip }
+            Children = { overview, loginGroup, automatic, afterUnlock, recoveryHeading, cornerLaunch, infoStrip }
         };
         tabs.SelectedIndex = 0;
         tabs.Margin = new Thickness(0, 0, 0, 12);
@@ -179,74 +196,61 @@ class StartupSettingsWindow : Window
         };
         var heading = SoftKeySettingsDesign.Heading("Startvy vid inloggning");
         AutomationProperties.SetLabeledBy(choices, heading);
-        var card = SoftKeySettingsDesign.Card(new StackPanel { Children = { heading, choices } });
-        card.Background = SoftKeyPopupDesign.DialogFooter;
-        card.Margin = new Thickness(12, 0, 0, 9);
-        return card;
+        return new Border
+        {
+            BorderBrush = SoftKeyPopupDesign.CardBorder, BorderThickness = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(13, 0, 13, 12), Padding = new Thickness(0, 9, 0, 0),
+            Child = new StackPanel { Children = { heading, choices } }
+        };
     }
 
-    static Border BuildOverviewCard(Border countBadge)
+    static RadioButton StartViewChoice(SignInStartView view)
     {
-        var iconCanvas = new Canvas { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        iconCanvas.Children.Add(new Path
+        bool pin = view == SignInStartView.Pin;
+        string label = pin ? "PIN-kodsvy" : "Alfabetisk vy";
+        var miniature = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        string[] rows = pin ? ["123", "456", "789"] : ["qwertyuiopå", "asdfghjklöä", "⇧zxcvbnm", " "];
+        foreach (string row in rows)
         {
-            Data = Geometry.Parse("M 10,5 H 4.5 Q 2.5,5 2.5,7 V 13.5 Q 2.5,15.5 4.5,15.5 H 12.5 Q 14.5,15.5 14.5,13.5 V 10.5 M 8.5,15.5 V 18 M 5.8,18 H 11.2 M 14.5,2 V 5.5 M 12.43,3.2 A 3.1,3.1 0 1 0 16.57,3.2"),
-            Stroke = SoftKeyPopupDesign.Accent,
-            StrokeThickness = 1.6,
-            StrokeLineJoin = PenLineJoin.Round,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round
-        });
-        var iconTile = new Border
+            var keys = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            foreach (char key in row)
+            {
+                keys.Children.Add(new Border
+                {
+                    Width = pin ? 23 : key == ' ' ? 84 : 14, Height = pin ? 19 : key == ' ' ? 9 : 16,
+                    Margin = new Thickness(0.7, 0.7, 0.7, 1), CornerRadius = new CornerRadius(3),
+                    BorderBrush = SoftKeyKeyDesign.Outline, BorderThickness = new Thickness(1, 1, 1, 2),
+                    Background = key == '⇧' ? SoftKeyKeyDesign.FunctionFace : SoftKeyKeyDesign.LetterFace,
+                    Child = new TextBlock
+                    {
+                        Text = key.ToString(), FontSize = pin ? 11 : 9.5, FontWeight = FontWeights.SemiBold,
+                        Foreground = SoftKeyKeyDesign.PrimaryText, HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                });
+            }
+            miniature.Children.Add(keys);
+        }
+        var content = new StackPanel
         {
-            Width = 42, Height = 42, CornerRadius = new CornerRadius(9),
-            Background = SoftKeyPopupDesign.ActionSurface,
-            Margin = new Thickness(0, 0, 13, 0),
-            VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
-            Child = iconCanvas
-        };
-        DockPanel.SetDock(iconTile, Dock.Left);
-
-        var titleRow = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        titleRow.Children.Add(new TextBlock
-        {
-            Text = "Automatisk start i Windows",
-            FontSize = 14,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = SoftKeyPopupDesign.PrimaryText,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
-        });
-        titleRow.Children.Add(countBadge);
-
-        var text = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                titleRow,
+                new Viewbox { Height = 62, StretchDirection = StretchDirection.DownOnly, Child = miniature },
                 new TextBlock
                 {
-                    Text = "Välj när och hur SoftKey ska öppnas automatiskt. Valen kan kombineras.",
-                    FontSize = 12,
-                    Foreground = SoftKeyPopupDesign.SecondaryText,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 3, 0, 0)
+                    Text = label, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+                    FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 5, 0, 0)
                 }
             }
         };
-        return new Border
-        {
-            Background = SoftKeyPopupDesign.CardSurface,
-            BorderBrush = SoftKeyPopupDesign.CardBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(SoftKeyPopupDesign.CardCornerRadius),
-            Padding = new Thickness(13, 12, 14, 12),
-            Margin = new Thickness(0, 0, 0, 14),
-            Child = new DockPanel { Children = { iconTile, text } }
-        };
+        var choice = SoftKeyCheckBox.RadioRow("SignInStartView", content, preview: true);
+        choice.Padding = new Thickness(8, 24, 8, 8);
+        AutomationProperties.SetName(choice, label);
+        AutomationProperties.SetHelpText(choice, pin ? "Stora siffertangenter" : "Bokstäver och symboler");
+        return choice;
     }
+
 
     static Border BuildInfoStrip()
     {
@@ -312,12 +316,7 @@ class StartupSettingsWindow : Window
             + (automatic.IsChecked == true ? 1 : 0)
             + (afterUnlock.IsChecked == true ? 1 : 0)
             + (edgeAvailable ? 1 : 0);
-        activeCountText.Text = activeCount switch
-        {
-            0 => "Ingen aktiv",
-            1 => "1 av 4 aktiv",
-            _ => $"{activeCount} av 4 aktiva"
-        };
+        activeCountText.Text = activeCount == 0 ? "Ingen aktiv" : $"{activeCount} av 4 aktiva";
         activeCountBadge.Background = activeCount > 0 ? SoftKeyPopupDesign.DialogFooter : SoftKeyPopupDesign.DialogSurface;
         activeCountText.Foreground = activeCount > 0 ? SoftKeyPopupDesign.PrimaryText : SoftKeyPopupDesign.SecondaryText;
         RefreshApplyButton();

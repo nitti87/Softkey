@@ -43,9 +43,10 @@ static class SoftKeySettingsDesign
         Margin = new Thickness(2, 0, 0, 8)
     };
 
-    public static SoftKeyCheckBox CheckOption(string label, string detail, UIElement icon)
+    public static SoftKeyCheckBox CheckOption(string label, string detail, UIElement icon, bool inline = false)
     {
-        var option = SoftKeyCheckBox.SettingsRow(OptionContent(label, detail, icon));
+        var content = OptionContent(label, detail, icon);
+        var option = inline ? SoftKeyCheckBox.InlineSwitch(content) : SoftKeyCheckBox.SettingsRow(content);
         FormatOption(option, label, detail);
         return option;
     }

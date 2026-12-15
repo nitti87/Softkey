@@ -14,11 +14,12 @@ using System.Windows.Threading;
 
 class WordListWindow : Window
 {
-    const double PreferredBodyHeight = 418;
+    const double PreferredBodyHeight = 448;
+    const double WordRowHeight = 41;
     const string SearchIconOutline = "M 11.2,11.2 L 15,15 M 12.2,7.1 A 5.1,5.1 0 1 1 2,7.1 A 5.1,5.1 0 1 1 12.2,7.1";
     const string ClearIconOutline = "M 4.5,4.5 L 13.5,13.5 M 13.5,4.5 L 4.5,13.5";
     const string PencilIconOutline = "M 11.8,3.2 L 14.8,6.2 L 6.2,14.8 H 3.2 V 11.8 Z M 10.2,4.8 L 13.2,7.8";
-    const string TrashIconOutline = "M 3.5,5.5 H 14.5 M 6.8,5.5 V 3.8 Q 6.8,2.8 7.8,2.8 H 10.2 Q 11.2,2.8 11.2,3.8 V 5.5 M 4.8,5.5 L 5.5,14.5 Q 5.6,15.5 6.6,15.5 H 11.4 Q 12.4,15.5 12.5,14.5 L 13.2,5.5";
+    const string TrashIconOutline = "M 3.5,5.5 H 14.5 M 6.8,5.5 V 3.8 Q 6.8,2.8 7.8,2.8 H 10.2 Q 11.2,2.8 11.2,3.8 V 5.5 M 4.8,5.5 L 5.5,14.5 Q 5.6,15.5 6.6,15.5 H 11.4 Q 12.4,15.5 12.5,14.5 L 13.2,5.5 M 7.7,8 V 13 M 10.3,8 V 13";
     const string CheckIconOutline = "M 3.5,9.2 L 7.5,13.2 L 14.5,5.2";
 
     static readonly Brush MutedText = SoftKeyPopupDesign.SecondaryText;
@@ -42,7 +43,7 @@ class WordListWindow : Window
     readonly Border feedbackToast;
     readonly SoftKeyListPager listPager = new();
     readonly DispatcherTimer feedbackTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
-    readonly Button add = SoftKeyButtonDesign.Action("Lägg till", true);
+    readonly Button add = SoftKeyButtonDesign.Action("+  Lägg till", true);
     WordListItem editingItem;
     WordListItem[] allWords = Array.Empty<WordListItem>();
     bool editingInputActive, searchInputActive, searchOpen;
@@ -128,6 +129,7 @@ class WordListWindow : Window
         };
         inputRow.Children.Add(inputBorder);
         add.Width = 92;
+        AutomationProperties.SetName(add, "Lägg till");
         add.Height = 34;
         add.FontWeight = FontWeights.SemiBold;
         add.Margin = new Thickness(8, 0, 0, 0);
@@ -237,7 +239,7 @@ class WordListWindow : Window
         var bottomFade = SoftKeyScrollDesign.CreateEdgeFade(bottom: true);
         Grid.SetRow(bottomFade, 1);
         listContent.Children.Add(bottomFade);
-        listPager.Attach(wordList, topFade, bottomFade, fallbackStride: 36.0);
+        listPager.Attach(wordList, topFade, bottomFade, fallbackStride: WordRowHeight + 1);
         emptyMessage.Text = "Din ordlista är tom.\nLägg till ditt första ord i fältet ovan.";
         emptyMessage.TextAlignment = TextAlignment.Center;
         emptyMessage.Foreground = MutedText;
@@ -566,11 +568,9 @@ class WordListWindow : Window
         surface.AppendChild(content);
         row.AppendChild(surface);
         var indicator = new FrameworkElementFactory(typeof(Border), "SelectionIndicator");
-        indicator.SetValue(WidthProperty, 3.0);
-        indicator.SetValue(HeightProperty, 16.0);
+        indicator.SetValue(WidthProperty, 4.0);
         indicator.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Left);
-        indicator.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-        indicator.SetValue(MarginProperty, new Thickness(3, 0, 0, 0));
+        indicator.SetValue(MarginProperty, new Thickness(0, 1, 0, 1));
         indicator.SetValue(Border.CornerRadiusProperty, new CornerRadius(2));
         indicator.SetValue(Border.BackgroundProperty, SoftKeyPopupDesign.Accent);
         indicator.SetValue(VisibilityProperty, Visibility.Collapsed);
@@ -590,6 +590,8 @@ class WordListWindow : Window
         template.Triggers.Add(showIndicator);
 
         var style = new Style(typeof(ListBoxItem));
+        // Revealing the actions must not move the next dwell target.
+        style.Setters.Add(new Setter(MinHeightProperty, WordRowHeight));
         style.Setters.Add(new Setter(TemplateProperty, template));
         style.Setters.Add(new Setter(BackgroundProperty, Brushes.Transparent));
         style.Setters.Add(new Setter(MarginProperty, new Thickness(5, 1, 5, 0)));
@@ -617,10 +619,10 @@ class WordListWindow : Window
         actions.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
         actions.SetValue(DockPanel.DockProperty, Dock.Right);
         actions.SetValue(VisibilityProperty, Visibility.Collapsed);
-        var edit = RowIconAction(PencilIconOutline, MutedText, "Redigera ordet", "Redigera {0}", BeginEditing);
+        var edit = RowIconAction(PencilIconOutline, SoftKeyPopupDesign.PrimaryText, "Redigera ordet", "Redigera {0}", BeginEditing);
         edit.Name = "EditAction";
         actions.AppendChild(edit);
-        actions.AppendChild(RowIconAction(TrashIconOutline, MutedText, "Ta bort ordet", "Ta bort {0}", RemoveSelectedWord));
+        actions.AppendChild(RowIconAction(TrashIconOutline, SoftKeyPopupDesign.ErrorText, "Ta bort ordet", "Ta bort {0}", RemoveSelectedWord));
         row.AppendChild(actions);
 
         var content = new FrameworkElementFactory(typeof(Grid));
@@ -700,6 +702,7 @@ class WordListWindow : Window
             Value = true
         };
         showSelectedActions.Setters.Add(new Setter(VisibilityProperty, Visibility.Visible, "NormalActions"));
+        showSelectedActions.Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.SemiBold, "WordLabel"));
         template.Triggers.Add(showSelectedActions);
 
         var editing = new DataTrigger { Binding = new Binding(nameof(WordListItem.IsEditing)), Value = true };
@@ -714,14 +717,14 @@ class WordListWindow : Window
         Action action, bool primary = false)
     {
         var button = new FrameworkElementFactory(typeof(Button));
-        button.SetValue(WidthProperty, 28.0);
-        button.SetValue(HeightProperty, 28.0);
+        button.SetValue(WidthProperty, 36.0);
+        button.SetValue(HeightProperty, 32.0);
         button.SetValue(MarginProperty, new Thickness(3, 0, 3, 0));
         button.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
         button.SetValue(FocusableProperty, false);
         button.SetValue(ToolTipProperty, tooltip);
         button.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(WordListItem.Word)) { StringFormat = accessibleName });
-        button.SetValue(StyleProperty, RowActionStyle(primary));
+        button.SetValue(StyleProperty, RowActionStyle(primary, outline == TrashIconOutline));
 
         var glyph = new FrameworkElementFactory(typeof(Path));
         glyph.SetValue(Path.DataProperty, Geometry.Parse(outline));
@@ -748,7 +751,7 @@ class WordListWindow : Window
         return button;
     }
 
-    static Style RowActionStyle(bool primary)
+    static Style RowActionStyle(bool primary, bool removal = false)
     {
         var template = new ControlTemplate(typeof(Button));
         var surface = new FrameworkElementFactory(typeof(Border));
@@ -772,11 +775,13 @@ class WordListWindow : Window
         template.VisualTree = surface;
         var style = new Style(typeof(Button));
         style.Setters.Add(new Setter(TemplateProperty, template));
-        style.Setters.Add(new Setter(BackgroundProperty, primary ? SoftKeyKeyDesign.EnterFace : Brushes.Transparent));
-        style.Setters.Add(new Setter(BorderBrushProperty, primary ? SoftKeyKeyDesign.EnterBorder : Brushes.Transparent));
-        style.Setters.Add(new Setter(BorderThicknessProperty, new Thickness(primary ? 1 : 0)));
+        style.Setters.Add(new Setter(BackgroundProperty, primary ? SoftKeyKeyDesign.EnterFace : SoftKeyPopupDesign.CardSurface));
+        style.Setters.Add(new Setter(BorderBrushProperty, primary ? SoftKeyKeyDesign.EnterBorder :
+            removal ? SoftKeyPopupDesign.ErrorBorder : SoftKeyKeyDesign.Outline));
+        style.Setters.Add(new Setter(BorderThicknessProperty, new Thickness(1, 1, 1, 2)));
         var hovered = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hovered.Setters.Add(new Setter(BackgroundProperty, primary ? SoftKeyKeyDesign.EnterHover : SoftKeyPopupDesign.CardHoverSurface));
+        hovered.Setters.Add(new Setter(BackgroundProperty, primary ? SoftKeyKeyDesign.EnterHover :
+            removal ? SoftKeyPopupDesign.ErrorSurface : SoftKeyPopupDesign.CardHoverSurface));
         style.Triggers.Add(hovered);
         var pressed = new Trigger { Property = Button.IsPressedProperty, Value = true };
         pressed.Setters.Add(new Setter(BackgroundProperty, primary ? SoftKeyKeyDesign.EnterPressed : SoftKeyPopupDesign.ActionPressed));

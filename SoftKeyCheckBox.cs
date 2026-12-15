@@ -16,6 +16,7 @@ class SoftKeyCheckBox : CheckBox
     static readonly ControlTemplate SettingsRowTemplate = CreateTemplate(menu: false, settingsRow: true);
     static readonly ControlTemplate InlineSwitchTemplate = CreateTemplate(menu: false, settingsRow: true, inlineSwitch: true);
     static readonly ControlTemplate RadioRowTemplate = CreateTemplate(menu: false, settingsRow: true, radio: true);
+    static readonly ControlTemplate PreviewTemplate = CreateTemplate(menu: false, settingsRow: true, radio: true, preview: true);
 
     static Brush Rgb(byte r, byte g, byte b)
     {
@@ -72,9 +73,9 @@ class SoftKeyCheckBox : CheckBox
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
 
-    public static RadioButton RadioRow(string groupName, UIElement content) => new()
+    public static RadioButton RadioRow(string groupName, UIElement content, bool preview = false) => new()
     {
-        GroupName = groupName, Content = content, Template = RadioRowTemplate, Foreground = SoftKeyPopupDesign.PrimaryText,
+        GroupName = groupName, Content = content, Template = preview ? PreviewTemplate : RadioRowTemplate, Foreground = SoftKeyPopupDesign.PrimaryText,
         Padding = new Thickness(10, 7, 10, 7), MinHeight = 46, FontSize = 13,
         HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center
     };
@@ -196,7 +197,7 @@ class SoftKeyCheckBox : CheckBox
         return template;
     }
 
-    static ControlTemplate CreateTemplate(bool menu, bool settingsRow = false, bool radio = false, bool inlineSwitch = false)
+    static ControlTemplate CreateTemplate(bool menu, bool settingsRow = false, bool radio = false, bool inlineSwitch = false, bool preview = false)
     {
         var template = new ControlTemplate(radio ? typeof(RadioButton) : typeof(SoftKeyCheckBox));
         Binding TemplateBinding(string property) => new(property)
@@ -215,9 +216,9 @@ class SoftKeyCheckBox : CheckBox
         root.SetValue(Border.CornerRadiusProperty, new CornerRadius(inlineSwitch ? 8 : SoftKeyPopupDesign.CardCornerRadius));
         root.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         root.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
-        root.SetBinding(Border.PaddingProperty, TemplateBinding("Padding"));
+        if (!preview) root.SetBinding(Border.PaddingProperty, TemplateBinding("Padding"));
 
-        var row = new FrameworkElementFactory(typeof(DockPanel));
+        var row = new FrameworkElementFactory(preview ? typeof(Grid) : typeof(DockPanel));
         bool toggleSwitch = settingsRow && !radio;
 
         var box = new FrameworkElementFactory(typeof(Border));
@@ -234,10 +235,19 @@ class SoftKeyCheckBox : CheckBox
         box.SetValue(Border.BorderBrushProperty, settingsRow ? ToggleOffBorder : SoftKeyPopupDesign.ControlOutline);
         box.SetValue(Border.BackgroundProperty, toggleSwitch ? ToggleOffTrack : SoftKeyPopupDesign.CardSurface);
 
-        var mark = new FrameworkElementFactory(toggleSwitch || radio ? typeof(Ellipse) : typeof(Path));
+        if (preview)
+        {
+            box.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right);
+            box.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Top);
+            box.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 6, 6, 0));
+            box.SetValue(FrameworkElement.WidthProperty, 16d);
+            box.SetValue(FrameworkElement.HeightProperty, 16d);
+        }
+        bool dot = radio && !preview;
+        var mark = new FrameworkElementFactory(toggleSwitch || dot ? typeof(Ellipse) : typeof(Path));
         mark.Name = "Mark";
-        mark.SetValue(FrameworkElement.WidthProperty, toggleSwitch ? 16.0 : radio ? 8.0 : 13.0);
-        mark.SetValue(FrameworkElement.HeightProperty, toggleSwitch ? 16.0 : radio ? 8.0 : 10.0);
+        mark.SetValue(FrameworkElement.WidthProperty, toggleSwitch ? 16.0 : preview ? 10.0 : dot ? 8.0 : 13.0);
+        mark.SetValue(FrameworkElement.HeightProperty, toggleSwitch ? 16.0 : preview ? 8.0 : dot ? 8.0 : 10.0);
         mark.SetValue(FrameworkElement.HorizontalAlignmentProperty, toggleSwitch ? HorizontalAlignment.Left : HorizontalAlignment.Center);
         mark.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         if (toggleSwitch)
@@ -245,7 +255,7 @@ class SoftKeyCheckBox : CheckBox
             mark.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 0, 0, 0));
             mark.SetValue(Shape.FillProperty, SoftKeyPopupDesign.OnAccentText);
         }
-        else if (radio)
+        else if (dot)
         {
             mark.SetValue(Shape.FillProperty, SoftKeyPopupDesign.OnAccentText);
             mark.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
@@ -265,6 +275,7 @@ class SoftKeyCheckBox : CheckBox
         row.AppendChild(box);
 
         var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        if (preview) content.SetBinding(FrameworkElement.MarginProperty, TemplateBinding("Padding"));
         content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
         content.SetBinding(ContentPresenter.ContentProperty, TemplateBinding("Content"));
         row.AppendChild(content);

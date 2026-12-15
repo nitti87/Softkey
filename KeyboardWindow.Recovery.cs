@@ -136,7 +136,7 @@ partial class KeyboardWindow
 
         string headline = windowsStart switch
         {
-            WindowsStart.Interrupted => "Oväntad omstart registrerad",
+            WindowsStart.Interrupted => "Oväntad omstart",
             WindowsStart.UnfinishedSession => "Avbruten körning upptäcktes",
             _ when profileAlert => "Profilen behöver kontrolleras",
             _ when pointSaveFailed => "Kunde inte spara återställningspunkt",
@@ -163,7 +163,7 @@ partial class KeyboardWindow
             && !string.Equals(signInState, "Av", StringComparison.OrdinalIgnoreCase);
 
         string notice = recoveryPending
-            ? "Nya återställningspunkter pausas tills du har granskat kontrollen så att gamla kopior inte skrivs över."
+            ? "Nya återställningspunkter är pausade för att skydda tidigare kopior."
             : pointSaveFailed ? "Kunde inte spara den senaste återställningspunkten lokalt."
             : incompleteStartupCopy ? "Startvalen kunde inte tas med i den senaste punkten."
             : privilegeWarning ? snapshot.AutoclickAndPrivilege.Detail : null;
@@ -173,10 +173,10 @@ partial class KeyboardWindow
             headline,
             subtitle,
             badge,
-            cfg.AutoClick ? "Autoklick: På" : "Autoklick: Pausat",
+            cfg.AutoClick ? "På" : "Pausat",
             cfg.AutoClick,
             privilegeWarning,
-            $"Inloggning: {signInState}",
+            signInState,
             signInOk,
             signInWarning,
             recoveryPending,

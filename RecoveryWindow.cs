@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -70,10 +71,15 @@ sealed class RecoveryWindow : Window
         FontWeight = FontWeights.SemiBold,
         Foreground = SoftKeyPopupDesign.PrimaryText
     };
-    readonly StackPanel entriesPanel = new() { Margin = new Thickness(9) };
+    readonly StackPanel entriesPanel = new();
+    readonly Border timelineLine = new()
+    {
+        Width = 2, Background = NeutralBorder, HorizontalAlignment = HorizontalAlignment.Left,
+        Margin = new Thickness(28, 26, 0, 26), IsHitTestVisible = false, Visibility = Visibility.Collapsed
+    };
     readonly Border inlineAlert = new()
     {
-        Margin = new Thickness(10, 8, 10, 0),
+        Margin = new Thickness(0, 0, 0, 8),
         Padding = new Thickness(10, 6, 10, 6),
         CornerRadius = new CornerRadius(8),
         Background = SoftKeyPopupDesign.ErrorSurface,
@@ -88,8 +94,9 @@ sealed class RecoveryWindow : Window
         Foreground = SoftKeyPopupDesign.ErrorText,
         TextWrapping = TextWrapping.Wrap
     };
-    Border pointsStatusChip;
-    TextBlock pointsStatusChipText;
+    readonly Border autoclickChip = StatusChip();
+    readonly Border signInChip = StatusChip();
+
     Border heroCard;
     Border heroTile;
     System.Windows.Shapes.Path heroGlyph;
@@ -97,7 +104,6 @@ sealed class RecoveryWindow : Window
     TextBlock heroSubtitle;
     Border heroBadge;
     TextBlock heroBadgeText;
-    Border heroNoticeBanner;
     TextBlock heroNoticeText;
 
     internal bool Reviewed { get; private set; }
@@ -175,7 +181,18 @@ sealed class RecoveryWindow : Window
             up.Opacity = canUp ? 1.0 : 0.42;
             down.IsEnabled = canDown;
             down.Opacity = canDown ? 1.0 : 0.42;
-            scrollHint.Text = canDown ? "Scrolla för reserv" : "Nederst";
+            int first = 0, last = 0;
+            for (int i = 0; i < entriesPanel.Children.Count; i++)
+            {
+                if (entriesPanel.Children[i] is not Button point) continue;
+                double center = point.TranslatePoint(new Point(0, point.ActualHeight / 2), scroll).Y;
+                if (center < 0 || center > scroll.ViewportHeight) continue;
+                if (first == 0) first = i + 1;
+                last = i + 1;
+            }
+            scrollHint.Text = first == 0 ? (canDown ? "Bläddra ned" : "Nederst")
+                : first == last ? $"Visar {first} av {entriesPanel.Children.Count}"
+                : $"Visar {first}–{last} av {entriesPanel.Children.Count}";
         }
 
         smoothScroll.ScrollUpdated += UpdateNavigation;
@@ -195,7 +212,7 @@ sealed class RecoveryWindow : Window
         SoftKeyPopupDesign.ConfigureWindow(this, available =>
         {
             sections.Width = Math.Clamp(available.Width - 20, 300, SoftKeySettingsDesign.Width);
-            scroll.MaxHeight = Math.Max(160, Math.Min(480, available.Height - 150));
+            scroll.MaxHeight = Math.Max(160, Math.Min(630, available.Height - 150));
         });
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
 
@@ -250,15 +267,21 @@ sealed class RecoveryWindow : Window
                 pointsCountText.Text = $"{index.Points.Length} av {RecoveryPoints.Limit}";
 
                 entriesPanel.Children.Clear();
+                timelineLine.Visibility = index.Points.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
                 if (index.Points.Length == 0)
                     entriesPanel.Children.Add(BuildEmptyState());
                 else
                 {
+                    var displayedTimes = new HashSet<string>();
                     for (int i = 0; i < index.Points.Length; i++)
                     {
                         var point = index.Points[i];
-                        var card = BuildPointCard(point, i, () => _ = SelectAsync(point));
-                        if (i == index.Points.Length - 1) card.Margin = new Thickness(0);
+                        var localTime = point.CreatedUtc.ToLocalTime();
+                        string label = FormatRelativeTime(localTime);
+                        if (!displayedTimes.Add(label)) label += $" · nr {i + 1}";
+                        var card = BuildPointCard(localTime, label, i, () => _ = SelectAsync(point));
+                        if (i < index.Points.Length - 1)
+                            card.Margin = new Thickness(0, 0, 0, 8);
                         entriesPanel.Children.Add(card);
                     }
                 }
@@ -350,48 +373,23 @@ sealed class RecoveryWindow : Window
         topRow.Children.Add(heroTile);
         topRow.Children.Add(textColumn);
 
-        var autoclickChip = StatusChip(status.AutoclickChip, status.AutoclickWarning ? ChipTone.Warn
-            : status.AutoclickActive ? ChipTone.Ok : ChipTone.Neutral);
-        var signInChip = StatusChip(status.SignInChip, status.SignInWarning ? ChipTone.Warn
-            : status.SignInOk ? ChipTone.Ok : ChipTone.Neutral);
-        pointsStatusChip = StatusChip("Verifierar punkter…", ChipTone.Neutral, out pointsStatusChipText);
-
-        var chips = new WrapPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(0, 9, 0, 0),
-            Children = { autoclickChip, signInChip, pointsStatusChip }
-        };
-
         heroNoticeText = new TextBlock
         {
-            Text = status.Notice ?? "",
-            FontSize = 11.5,
-            Foreground = SoftKeyPopupDesign.ErrorText,
-            TextWrapping = TextWrapping.Wrap
+            FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = SoftKeyPopupDesign.SecondaryText,
+            Margin = new Thickness(0, 3, 0, 0)
         };
-        heroNoticeBanner = new Border
-        {
-            Background = SoftKeyPopupDesign.ErrorSurface,
-            BorderBrush = SoftKeyPopupDesign.ErrorBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 6.5, 10, 6.5),
-            Margin = new Thickness(0, 9, 0, 0),
-            Visibility = string.IsNullOrWhiteSpace(status.Notice) ? Visibility.Collapsed : Visibility.Visible,
-            Child = heroNoticeText
-        };
-
+        textColumn.Children.Add(heroNoticeText);
+        UpdateStatusRows(status);
         var stack = new StackPanel
         {
             Children =
             {
                 topRow,
-                new Border { Height = 1, Background = SoftDivider, Margin = new Thickness(0, 9, 0, 0), IsHitTestVisible = false },
-                chips,
-                heroNoticeBanner
+                StatusRow("Autoklick", autoclickChip),
+                StatusRow("Inloggning", signInChip)
             }
         };
+
 
         return new Border
         {
@@ -419,31 +417,40 @@ sealed class RecoveryWindow : Window
         heroBadge.BorderBrush = warn ? SoftKeyPopupDesign.ErrorBorder : OkBorder;
         heroBadgeText.Foreground = warn ? SoftKeyPopupDesign.ErrorText : OkFg;
 
-        if (!string.IsNullOrWhiteSpace(status.Notice))
-        {
-            heroNoticeText.Text = status.Notice;
-            heroNoticeBanner.Visibility = Visibility.Visible;
-        }
-        else heroNoticeBanner.Visibility = Visibility.Collapsed;
-
-        ChipTone pointsTone;
-        if (status.RotationPaused)
-        {
-            pointsStatusChipText.Text = "Nya punkter: Pausade";
-            pointsTone = ChipTone.Warn;
-        }
-        else if (index.Unreadable > 0)
-        {
-            pointsStatusChipText.Text = index.Unreadable == 1 ? "1 oläsbar dold" : $"{index.Unreadable} oläsbara dolda";
-            pointsTone = ChipTone.Warn;
-        }
-        else
-        {
-            pointsStatusChipText.Text = $"Kopior: {index.Points.Length} av {RecoveryPoints.Limit}";
-            pointsTone = ChipTone.Neutral;
-        }
-        ApplyChipTone(pointsStatusChip, pointsStatusChipText, pointsTone);
+        UpdateStatusRows(status);
     }
+
+    void UpdateStatusRows(RecoveryStatusReport status)
+    {
+        heroSubtitle.Visibility = status.RotationPaused && !string.IsNullOrWhiteSpace(status.Notice)
+            ? Visibility.Collapsed : Visibility.Visible;
+        heroNoticeText.Text = status.Notice;
+        heroNoticeText.Visibility = string.IsNullOrWhiteSpace(status.Notice) ? Visibility.Collapsed : Visibility.Visible;
+        UpdateChip(autoclickChip, status.AutoclickChip, status.AutoclickWarning ? ChipTone.Warn
+            : status.AutoclickActive ? ChipTone.Ok : ChipTone.Neutral);
+        UpdateChip(signInChip, status.SignInChip, status.SignInWarning ? ChipTone.Warn
+            : status.SignInOk ? ChipTone.Ok : ChipTone.Neutral);
+    }
+
+    static Border StatusRow(string label, Border chip)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.Children.Add(new TextBlock
+        {
+            Text = label, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
+        });
+        Grid.SetColumn(chip, 1);
+        grid.Children.Add(chip);
+        return new Border
+        {
+            BorderBrush = SoftDivider, BorderThickness = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(0, 7, 0, 0), Padding = new Thickness(2, 6, 2, 0), Child = grid
+        };
+    }
+
 
     Border BuildPointsCard()
     {
@@ -470,7 +477,7 @@ sealed class RecoveryWindow : Window
         var headingGroup = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         headingGroup.Children.Add(new TextBlock
         {
-            Text = "Lokala återställningspunkter",
+            Text = "Återställningspunkter",
             FontSize = 13.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = SoftKeyPopupDesign.PrimaryText,
@@ -478,16 +485,10 @@ sealed class RecoveryWindow : Window
         });
         headingGroup.Children.Add(pointsCountBadge);
 
-        var headerRow = new DockPanel { Margin = new Thickness(13, 8, 12, 8) };
-        headerRow.Children.Add(lockBadge);
-        headerRow.Children.Add(headingGroup);
+        var header = new DockPanel { Margin = new Thickness(2, 2, 2, 9) };
+        header.Children.Add(lockBadge);
+        header.Children.Add(headingGroup);
 
-        var header = new Border
-        {
-            BorderBrush = SoftDivider,
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Child = headerRow
-        };
 
         var lockIcon = Glyph(LockGlyph, 13, SoftKeyPopupDesign.Accent, 1.5);
         lockIcon.Margin = new Thickness(0, 1, 8, 0);
@@ -506,23 +507,21 @@ sealed class RecoveryWindow : Window
         {
             Background = InsetSurface,
             BorderBrush = SoftDivider,
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            CornerRadius = new CornerRadius(0, 0, 9, 9),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 7, 12, 7),
             Child = new DockPanel { Children = { lockIcon, privacyText } }
         };
 
-        var cardStack = new StackPanel { Children = { header, inlineAlert, entriesPanel, footerStrip } };
+        // The connecting line sits beneath the opaque cards and is visible only in the gaps.
+        var timeline = new Grid { Children = { timelineLine, entriesPanel } };
         return new Border
         {
-            Background = SoftKeyPopupDesign.CardSurface,
-            BorderBrush = SoftKeyPopupDesign.CardBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(SoftKeyPopupDesign.CardCornerRadius),
-            Margin = new Thickness(0, 0, 10, 10),
-            Child = cardStack
+            Margin = new Thickness(0, 0, 10, 4),
+            Child = new StackPanel { Children = { header, inlineAlert, timeline, footerStrip } }
         };
     }
+
 
     void ShowLoadingState()
     {
@@ -621,9 +620,8 @@ sealed class RecoveryWindow : Window
         };
     }
 
-    static Button BuildPointCard(RecoveryPoints.Point point, int index, Action onClick)
+    static Button BuildPointCard(DateTime localTime, string label, int index, Action onClick)
     {
-        var localTime = point.CreatedUtc.ToLocalTime();
         bool newest = index == 0;
 
         var tile = new Border
@@ -669,14 +667,14 @@ sealed class RecoveryWindow : Window
         };
         DockPanel.SetDock(trailing, Dock.Right);
 
-        var primaryRow = new StackPanel
+        var primaryRow = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center
         };
         var relLabel = new TextBlock
         {
-            Text = FormatRelativeTime(localTime),
+            Text = label,
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             Foreground = SoftKeyPopupDesign.PrimaryText,
@@ -706,7 +704,7 @@ sealed class RecoveryWindow : Window
 
         var detailLabel = new TextBlock
         {
-            Text = $"{localTime:yyyy-MM-dd  HH:mm:ss}  ·  Inställningar, Startup & ordlista",
+            Text = "Inställningar och ordlista",
             FontSize = 11.5,
             Foreground = SoftKeyPopupDesign.SecondaryText,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -729,10 +727,10 @@ sealed class RecoveryWindow : Window
         {
             Style = PointCardStyle,
             Content = row,
-            Focusable = false,
-            Margin = new Thickness(0, 0, 0, 5)
+            Focusable = false
         };
         AutomationProperties.SetName(button, $"{index + 1}. {localTime:yyyy-MM-dd HH:mm:ss}, Granska");
+        button.ToolTip = $"{localTime:yyyy-MM-dd HH:mm:ss}";
 
         void UpdateCue(bool active)
         {
@@ -765,30 +763,38 @@ sealed class RecoveryWindow : Window
 
     static Border BuildFallbackCard(out Button tryButton, out Button settingsButton)
     {
-        var rightLabel = new TextBlock
+        var chevron = Glyph(ChevronGlyph, 11, NeutralFg, 1.6);
+        chevron.RenderTransformOrigin = new Point(0.5, 0.5);
+        DockPanel.SetDock(chevron, Dock.Right);
+        var icon = new Border
         {
-            Text = "Hjälpmedel",
-            FontSize = 11,
-            Foreground = NeutralFg,
-            VerticalAlignment = VerticalAlignment.Center
+            Width = 34, Height = 34, CornerRadius = new CornerRadius(8),
+            Margin = new Thickness(0, 0, 11, 0), Background = SoftKeyPopupDesign.ActionSurface,
+            Child = Glyph("M 3,14 V 4 H 17 V 14 Z M 1,17 H 19", 17, SoftKeyPopupDesign.Accent, 1.6)
         };
-        DockPanel.SetDock(rightLabel, Dock.Right);
-
-        var header = new DockPanel
+        DockPanel.SetDock(icon, Dock.Left);
+        const string label = "Reservalternativ för Windows";
+        var header = new Button
         {
-            Children =
+            Style = PointCardStyle, Focusable = false,
+            Content = new DockPanel
             {
-                rightLabel,
-                new TextBlock
+                IsHitTestVisible = false,
+                Children =
                 {
-                    Text = "Reserv vid Windows-inloggning",
-                    FontSize = 13,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = SoftKeyPopupDesign.PrimaryText,
-                    VerticalAlignment = VerticalAlignment.Center
+                    icon, chevron,
+                    new TextBlock
+                    {
+                        Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold,
+                        Foreground = SoftKeyPopupDesign.PrimaryText, TextWrapping = TextWrapping.Wrap,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
                 }
             }
         };
+        AutomationProperties.SetName(header, label);
+        AutomationProperties.SetItemStatus(header, "Hopfälld");
+
 
         var description = new TextBlock
         {
@@ -806,18 +812,31 @@ sealed class RecoveryWindow : Window
         settingsButton.Margin = new Thickness(4, 0, 0, 0);
 
         var buttons = new UniformGrid { Columns = 2, Children = { tryButton, settingsButton } };
-
-        return new Border
+        buttons.SizeChanged += (_, e) =>
         {
-            Background = SoftKeyPopupDesign.CardSurface,
-            BorderBrush = SoftKeyPopupDesign.CardBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(SoftKeyPopupDesign.CardCornerRadius),
-            Padding = new Thickness(13, 10, 13, 11),
-            Margin = new Thickness(0, 0, 10, 0),
-            Child = new StackPanel { Children = { header, description, buttons } }
+            if (e.WidthChanged) buttons.Columns = e.NewSize.Width < 360 ? 1 : 2;
         };
+        var details = new StackPanel
+        {
+            Margin = new Thickness(10, 3, 10, 6), Visibility = Visibility.Collapsed,
+            Children = { description, buttons }
+        };
+        var fallback = new Border
+        {
+            Margin = new Thickness(0, 0, 10, 0),
+            Child = new StackPanel { Children = { header, details } }
+        };
+        header.Click += (_, _) =>
+        {
+            bool expand = details.Visibility != Visibility.Visible;
+            details.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+            chevron.RenderTransform = expand ? new RotateTransform(90) : Transform.Identity;
+            AutomationProperties.SetItemStatus(header, expand ? "Utfälld" : "Hopfälld");
+            if (expand) fallback.BringIntoView();
+        };
+        return fallback;
     }
+
 
     static Button IconActionButton(string label, string iconGeometry)
     {
@@ -987,30 +1006,18 @@ sealed class RecoveryWindow : Window
 
     enum ChipTone { Ok, Neutral, Warn }
 
-    static Border StatusChip(string text, ChipTone tone) => StatusChip(text, tone, out _);
-
-    static Border StatusChip(string text, ChipTone tone, out TextBlock textBlock)
+    static Border StatusChip() => new()
     {
-        textBlock = new TextBlock
-        {
-            Text = text,
-            FontSize = 11,
-            FontWeight = FontWeights.SemiBold
-        };
-        var chip = new Border
-        {
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(8, 2, 8, 2),
-            Margin = new Thickness(0, 0, 6, 4),
-            Child = textBlock
-        };
-        ApplyChipTone(chip, textBlock, tone);
-        return chip;
-    }
+        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+        Padding = new Thickness(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left,
+        Child = new TextBlock { FontSize = 11.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap }
+    };
 
-    static void ApplyChipTone(Border chip, TextBlock textBlock, ChipTone tone)
+    static void UpdateChip(Border chip, string text, ChipTone tone)
     {
+        var textBlock = (TextBlock)chip.Child;
+        textBlock.Text = text;
+
         (chip.Background, chip.BorderBrush, textBlock.Foreground) = tone switch
         {
             ChipTone.Ok => (OkBg, OkBorder, OkFg),
@@ -1022,9 +1029,9 @@ sealed class RecoveryWindow : Window
     static string FormatRelativeTime(DateTime localTime)
     {
         var today = DateTime.Now.Date;
-        if (localTime.Date == today) return $"Idag · {localTime:HH:mm}";
-        if (localTime.Date == today.AddDays(-1)) return $"Igår · {localTime:HH:mm}";
-        return $"{localTime.ToString("d MMM", SwedishCulture)} · {localTime:HH:mm}";
+        string day = localTime.Date == today ? "Idag" : localTime.Date == today.AddDays(-1) ? "Igår" :
+            localTime.ToString(localTime.Year == today.Year ? "d MMM" : "yyyy-MM-dd", SwedishCulture);
+        return $"{day} · {localTime:HH:mm:ss}";
     }
 
     static System.Windows.Shapes.Path Glyph(string outline, double size, Brush stroke, double thickness)

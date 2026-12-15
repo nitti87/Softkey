@@ -4,12 +4,12 @@
 
 Dialogerna följer temat **Varm Sten & Skiffer**. `SoftKeyPopupDesign` hämtar de varma ytorna och skifferaccenterna från tangentbordets palett i `SoftKeyKeyDesign`. Använd de delade färgerna även i egna fält, ikoner, listor och reglage. Laddningsindikatorer använder `SoftKeyPopupDesign.ProgressTemplate` för både bestämt och obestämt förlopp.
 
-## Visuella referenser för kommande dialoger
+## Startup, ordlista, säkerhetskopiering och återställning
 
-Utgå från de två valda färgskisserna från 14 december 2026 när de här vyerna vidareutvecklas. De visar önskad formgivning. Dagens funktioner, tillgängliga klickytor och skydd för sparade uppgifter gäller även där skisserna är förenklade.
+Skisserna från 15 december 2026 visar hur kontrollerna grupperas. Använd SoftKeys egna färger, typsnitt och knappar. Hämta antal och status från programmet och behåll skyddet för sparade uppgifter.
 
-- **Warm Scandinavian Startup and Ordlista Dialogs.png** visar miniatyrerna för startvy och ordlistans markerade rad med separata knappar för redigering och borttagning.
-- **Warm stone backup and restore dialogs.png** visar grupperade säkerhetskopieringsval, lösenordsdelen, tidslinjen och varningen efter en oväntad omstart.
+- **Swedish SoftKey Startup and Word List.png** visar de två startvyerna och ordlistans markerade rad. Hela kortet väljer startvy. Miniatyrens tangenter har inga egna klickytor. Stapla korten på smala skärmar. Visa redigering och borttagning på den markerade raden och vid hovring utan att flytta raderna under pekaren.
+- **Paired Swedish backup and restore windows.png** visar innehållsvalen, lösenordsfälten och tidslinjen. Visa att lösenorden matchar först när båda fälten är ifyllda och lika. Efter en oväntad omstart ska orsaken till pausen och status för Autoklick och inloggning gå att läsa direkt. Ett klick på en tid öppnar granskning före bekräftelse. Windows reservverktyg visas när användaren fäller ut raden.
 
 Välj varmvit och ljus sten för stora ytor och grafit för text och ikoner. Använd dämpad skifferblå sparsamt för aktiva val och huvudknappar. Behåll terrakotta för varningar och borttagning. Undvik stora blå bakgrundsfält.
 

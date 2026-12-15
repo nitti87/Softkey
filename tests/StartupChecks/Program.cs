@@ -1141,15 +1141,29 @@ static class StartupChecks
                 .Where(b => (AutomationProperties.GetName(b) ?? "").Contains("Granska", StringComparison.Ordinal))
                 .ToArray();
             WaitUntil(() => Choices().Length == 5);
-            Check(Choices().All(b => b.ActualHeight >= 48)
-                && Descendants<Button>(dialog).Any(b => Equals(b.Content, "Prova skärmtangentbordet"))
-                && Descendants<Button>(dialog).Any(b => Equals(b.Content, "Öppna Hjälpmedelscenter")),
-                "the recovery panel offers five large preview cards and both Windows fallback actions");
+            Check(Choices().Select(b => Descendants<TextBlock>(b).First(t => t.Text.Contains('·')).Text).Distinct().Count() == 5,
+                "recovery points created in quick succession have distinct time labels");
+            var fallback = Descendants<Button>(dialog).Single(b => AutomationProperties.GetName(b) == "Reservalternativ för Windows");
+            Check(fallback.IsVisible && fallback.ActualHeight >= 48 && AutomationProperties.GetItemStatus(fallback) == "Hopfälld"
+                && Descendants<TextBlock>(dialog).Any(t => t.IsVisible && t.Text.Contains("är pausade"))
+                && Descendants<TextBlock>(dialog).Any(t => t.IsVisible && t.Text == "Ej kontrollerad"),
+                "recovery explains paused rotation, shows sign-in status and keeps fallback actions grouped");
             if (output != null)
             {
                 Directory.CreateDirectory(output);
                 Render(dialog, Path.Combine(output, "recovery-points.png"));
             }
+            fallback.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(Choices().All(b => b.ActualHeight >= 48)
+                && Descendants<Button>(dialog).Any(b => b.IsVisible && Equals(b.Content, "Prova skärmtangentbordet"))
+                && Descendants<Button>(dialog).Any(b => b.IsVisible && Equals(b.Content, "Öppna Hjälpmedelscenter")),
+                "the recovery panel offers five large preview cards and both Windows fallback actions");
+            if (output != null) Render(dialog, Path.Combine(output, "recovery-fallback.png"));
+            fallback.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            Check(!Descendants<Button>(dialog).Any(b => b.IsVisible && Equals(b.Content, "Öppna Hjälpmedelscenter")),
+                "the Windows alternatives collapse without opening a recovery point");
             Choices()[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitUntil(() => Field<ProfileBackupWindow>(kb, "profileBackupWindow") != null);
             var review = Field<ProfileBackupWindow>(kb, "profileBackupWindow");
@@ -1947,6 +1961,11 @@ static class StartupChecks
                 && alphabetic.ActualHeight >= 68 && pin.ActualHeight >= 68
                 && AutomationProperties.GetName(pin) == "PIN-kodsvy",
                 "enabling sign-in reveals two large, named options with alphabetic selected by default");
+            Check(Descendants<Viewbox>(alphabetic).Single() is { ActualHeight: >= 50, IsHitTestVisible: false }
+                && Descendants<TextBlock>(pin).Count(label => int.TryParse(label.Text, out _)) == 9
+                && alphabetic.Template.FindName("Mark", alphabetic) is System.Windows.Shapes.Path { IsVisible: true }
+                && pin.Template.FindName("Mark", pin) is System.Windows.Shapes.Path { IsVisible: false },
+                "start-view miniatures are part of the radio target with a check on the selected layout only");
             pin.IsChecked = true;
             Check(alphabetic.IsChecked == false && apply.IsEnabled, "the two view choices are mutually exclusive");
             var sideBySide = pin.TranslatePoint(default, alphabetic);
@@ -2035,7 +2054,7 @@ static class StartupChecks
         var cornerLaunch = Field<SoftKeyCheckBox>(window, "cornerLaunch");
         var startupApply = Field<Button>(window, "apply");
         Check(login.IsChecked == true && automatic.IsChecked == false && afterUnlock.IsChecked == false && cornerLaunch.IsChecked == false
-            && Field<TextBlock>(window, "activeCountText").Text == "1 av 4 aktiv",
+            && Field<TextBlock>(window, "activeCountText").Text == "1 av 4 aktiva",
             "checkboxes initially display the actual Windows state supplied by the service");
         var startOptions = new[] { login, automatic, afterUnlock, cornerLaunch };
         Check(startOptions.All(option => option.ActualHeight >= 70
@@ -6453,18 +6472,22 @@ static class StartupChecks
 
             var hover = (DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",
                 BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+            StackPanel RowActions(ListBoxItem row)
+            {
+                var presenter = (ContentPresenter)row.Template.FindName("RowContent", row);
+                return (StackPanel)list.ItemTemplate.FindName("NormalActions", presenter);
+            }
             Button HoverAction(string word, string name)
             {
                 var item = Word(word);
                 list.ScrollIntoView(item);
                 editor.UpdateLayout();
                 var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(item);
-                var presenter = (ContentPresenter)row.Template.FindName("RowContent", row);
                 row.SetValue(hover, true);
                 try
                 {
                     editor.UpdateLayout();
-                    var actions = (StackPanel)list.ItemTemplate.FindName("NormalActions", presenter);
+                    var actions = RowActions(row);
                     Check(actions.IsVisible, "hover reveals actions on the unselected word " + word);
                     return actions.Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == name);
                 }
@@ -6472,6 +6495,13 @@ static class StartupChecks
             }
 
             list.SelectedItem = Word("arbete");
+            editor.UpdateLayout();
+            var selectedRow = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem);
+            var selectedActions = RowActions(selectedRow).Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
+            Check(selectedActions.Length == 2 && selectedActions.All(button => button.ActualWidth >= 34 && button.ActualHeight >= 32)
+                && Descendants<System.Windows.Shapes.Path>(selectedActions[1]).Any(p => p.Stroke == SoftKeyPopupDesign.ErrorText),
+                "selected words have separate edit and delete targets and a terracotta trash icon");
+            if (output != null) { Pump(180); Render(editor, Path.Combine(output, "word-list-selected.png")); }
             HoverAction("frihet", "Redigera frihet").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(Word("frihet").IsEditing && !Word("arbete").IsEditing,
                 "edit targets the row containing the clicked icon even with a different row selected");
@@ -6575,14 +6605,15 @@ static class StartupChecks
             var goodCopy = File.ReadAllBytes(fourPartPath);
             keyboard.BackupReadEdgeLaunchOverride = () => throw new IOException();
             Check(!FinishExport(backup.ExportToPath(fourPartPath, ProfileBackupParts.StartupAndEdge, "kopia-2026"))
-                && Field<TextBlock>(backup, "status").Text.Contains("Startup")
+                && Field<TextBlock>(backup, "errorText").Text.Contains("Startup")
                 && File.ReadAllBytes(fourPartPath).SequenceEqual(goodCopy),
                 "unreadable start settings leave the previous backup intact");
             keyboard.BackupReadEdgeLaunchOverride = () => mockEdge;
             var goodEntries = seededSecrets.Read();
             storage.Save("saved-text.json", new[] { new SavedTextEntry(Guid.NewGuid(), "Test", SavedTextKind.Phone, [1]) });
             Check(!FinishExport(backup.ExportToPath(fourPartPath, ProfileBackupParts.SavedTexts, "test-ord-123"))
-                && Field<TextBlock>(backup, "status").Text.Contains("Telefonnummer")
+                && Field<TextBlock>(backup, "errorText").Text.Contains("Telefonnummer")
+                && Field<TextBlock>(backup, "errorText").IsVisible && !Field<TextBlock>(backup, "status").IsVisible
                 && File.ReadAllBytes(fourPartPath).SequenceEqual(goodCopy),
                 "an unreadable phone entry aborts the export before replacing a good backup");
             storage.Save("saved-text.json", goodEntries);
@@ -6601,8 +6632,8 @@ static class StartupChecks
             var matchChipLabel = ChipLabel("exportMatchChip");
             backup.SetExportPasswords("kort", "");
             Check(((SolidColorBrush)lengthChipLabel.Foreground).Color != Color.FromRgb(0x27, 0x5A, 0x3F)
-                && matchChipLabel.Text == "Lösenorden matchar",
-                "short passwords keep the minimum-length chip in its idle state");
+                && matchChipLabel.Text == "Bekräftelse saknas",
+                "short passwords keep the length chip idle and empty confirmation is not reported as matching");
             backup.SetExportPasswords("kopia-2026", "fel-2026");
             Check(((SolidColorBrush)lengthChipLabel.Foreground).Color == Color.FromRgb(0x27, 0x5A, 0x3F)
                 && matchChipLabel.Text == "Lösenorden matchar inte"
@@ -6787,6 +6818,7 @@ static class StartupChecks
                 && requests[0].AutoclickTiming?.DwellMs == 960 && requests[1].SmallDragKeyIcons == false
                 && requests[2].KeyboardLayout.HasValue && resultCard.IsVisible && retry.IsVisible
                 && Statuses().SequenceEqual(new[] { "Ej bekräftad", "Bekräftad", "Ej bekräftad" })
+                && Field<TextBlock>(backup, "status").IsVisible
                 && Field<TextBlock>(backup, "status").Text.StartsWith("Skrivbordet är återställt")
                 && storage.Load("settings.json", new Settings()).DwellMs == 960
                 && storage.Load("words.json", new Dictionary<string, int>()).ContainsKey("provord"),
@@ -8607,16 +8639,16 @@ static class StartupChecks
     static void CheckSwedishSymbolLegends()
     {
         // Exercise Swedish legends independently of the test computer's input language.
-        foreach (var (label, shift, altGr) in new[] { ("2", "\"", "@"), ("¨", "^", "~") })
+        foreach (var (label, shift, altGr) in new[] { ("2", "\"", "@"), ("¨", "^", "~"), ("5", "%", "€"), ("3", "#", "£") })
         {
             var key = KeyboardWindow.CreatePreviewKey(KeyboardLayout.Rows.SelectMany(row => row).Single(k => k.Label == label));
             key.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, shift);
             key.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, altGr);
             key.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, 4);
-            void Layout(double width)
+            void Layout(double width, int percent = 100, double maxHeight = 36)
             {
-                var size = new Size(width, 32);
-                KeyboardWindow.SetKeyLegendSize(key, KeyboardLayout.LegendFontSize(36, width + 4), 100, maxKeyHeight: 36);
+                var size = new Size(width, Math.Min(32, maxHeight));
+                KeyboardWindow.SetKeyLegendSize(key, KeyboardLayout.LegendFontSize(maxHeight, width + 4), percent, maxKeyHeight: maxHeight);
                 key.Measure(size);
                 key.Arrange(new Rect(size));
                 key.UpdateLayout();
@@ -8626,8 +8658,23 @@ static class StartupChecks
             var main = (FrameworkElement)key.Template.FindName("KeyLegend", key);
             Rect Bounds(FrameworkElement element) => element.TransformToAncestor(key).TransformBounds(new Rect(element.RenderSize));
             double wideTop = Bounds(corner).Top;
-            Check(corner.Text == altGr && corner.FontSize >= 13 && corner.FontWeight.ToOpenTypeWeight() >= 600
+            bool boosted = SoftKeyKeyDesign.HasBoostedCornerSize(altGr);
+            Check(corner.Text == altGr && (!boosted || (corner.FontSize >= 13 && corner.FontWeight.ToOpenTypeWeight() >= 600))
                 && Bounds(corner).Left > Bounds(main).Right, $"{altGr} is legible beside the regular key label");
+            if (boosted)
+            {
+                Layout(40, percent: 75);
+                double smallCorner = corner.FontSize;
+                Layout(40, percent: 100);
+                double defaultCorner = corner.FontSize;
+                Layout(40, percent: 125);
+                double largeCorner = corner.FontSize;
+                Layout(40, percent: 100, maxHeight: 24);
+                double shortCorner = corner.FontSize;
+                Check(smallCorner < defaultCorner && defaultCorner <= largeCorner && shortCorner < defaultCorner,
+                    $"{altGr} scales with the font percentage and compact key height ({smallCorner} < {defaultCorner} <= {largeCorner}, short {shortCorner})");
+                Layout(40);
+            }
             Layout(22);
             Check(Bounds(corner).Top < wideTop && new Rect(key.RenderSize).Contains(Bounds(corner))
                 && Equals(key.Content, label), $"{altGr} moves up inside a narrow key without replacing its label");
@@ -8640,6 +8687,82 @@ static class StartupChecks
                 && (altGr != "~" || key.FontFamily == SoftKeyKeyDesign.TildeFont),
                 $"AltGr shows {altGr} as the primary symbol and clears its corner");
         }
+
+        foreach (double dpi in new[] { 1.0, 1.25, 1.5 })
+        {
+            double atSize = SoftKeyKeyDesign.ResolveCornerLegendFontSize("@", 11.0, 100, false, 36, dpi);
+            double tildeSize = SoftKeyKeyDesign.ResolveCornerLegendFontSize("~", 11.0, 100, false, 36, dpi);
+            Check(atSize >= 13 && tildeSize >= 14
+                && Math.Abs(atSize * dpi - Math.Round(atSize * dpi)) < 1e-6
+                && Math.Abs(tildeSize * dpi - Math.Round(tildeSize * dpi)) < 1e-6,
+                $"boosted @ and ~ corner font sizes snap cleanly to integer physical pixels at {dpi * 100:0}% DPI");
+        }
+
+        // Corner-aware safeInset preserves space for Shift and AltGr corners while keeping the full click area.
+        var cornerKey = KeyboardWindow.CreatePreviewKey(KeyboardLayout.Rows.SelectMany(row => row).Single(k => k.Label == "2"));
+        cornerKey.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, "\"");
+        cornerKey.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, "@");
+        cornerKey.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, 4);
+        var plainKey = KeyboardWindow.CreatePreviewKey(KeyboardLayout.Rows.SelectMany(row => row).Single(k => k.Label == "a"));
+        foreach (var k in new[] { cornerKey, plainKey })
+        {
+            k.Width = k.Height = 34;
+            k.SetValue(KeyboardKeySurface.InsetProperty, new Size(4, 4));
+            KeyboardWindow.SetKeyLegendSize(k, 13.0, 100, maxKeyHeight: 36);
+        }
+        var insetHost = new Window
+        {
+            WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { cornerKey, plainKey } }
+        };
+        try
+        {
+            ShowOffscreen(insetHost);
+            insetHost.UpdateLayout();
+            var cornerFace = (Border)cornerKey.Template.FindName("KeyFace", cornerKey);
+            var plainFace = (Border)plainKey.Template.FindName("KeyFace", plainKey);
+            Check(cornerFace.ActualWidth > plainFace.ActualWidth && cornerKey.InputHitTest(new Point(0.25, 0.25)) != null,
+                $"visual inset preserves extra face room for corner legends without shrinking the key hit target (corner {cornerFace.ActualWidth:0.##}, plain {plainFace.ActualWidth:0.##})");
+        }
+        finally { insetHost.Close(); }
+
+        // Primary letters larger than 13 px also snap to whole physical pixels during rendering without mutating FontSize.
+        var pixelLetter = KeyboardWindow.CreatePreviewKey(KeyboardLayout.Rows.SelectMany(row => row).Single(k => k.Label == "a"));
+        pixelLetter.FontSize = 17.37;
+        pixelLetter.Measure(new Size(44, 36));
+        pixelLetter.Arrange(new Rect(0, 0, 44, 36));
+        pixelLetter.UpdateLayout();
+        double letterDpi = VisualTreeHelper.GetDpi(pixelLetter).PixelsPerDip;
+        double renderedPixels = TextElement.GetFontSize(FindKeyContent(pixelLetter)) * letterDpi;
+        Check(Math.Abs(renderedPixels - Math.Round(renderedPixels)) < 1e-6 && Math.Abs(pixelLetter.FontSize - 17.37) < 1e-6,
+            "primary legends above 13 px snap to whole physical pixels while keeping Button.FontSize intact");
+
+        // 3-symbol ISO keys keep their Left-Bottom anchor when AltGr shows the third character.
+        string TranslateNumberTwo(bool shift, bool altGr) => (shift, altGr) switch
+        {
+            (false, false) => "2",
+            (true, false) => "\"",
+            (false, true) => "@",
+            _ => ""
+        };
+        string TranslateLetterE(bool shift, bool altGr) => (shift, altGr) switch
+        {
+            (false, false) => "e",
+            (true, false) => "E",
+            (false, true) => "€",
+            _ => ""
+        };
+        var withAltGr = new SecondaryKeyLegendsSettings(true, true, true, false);
+        var withoutAltGr = new SecondaryKeyLegendsSettings(true, false, true, false);
+        int twoNormal = KeyboardWindow.ResolveCornerLegendLayout(false, false, withAltGr, "2", null, TranslateNumberTwo, out _, out _);
+        int twoShift = KeyboardWindow.ResolveCornerLegendLayout(true, false, withAltGr, "\"", null, TranslateNumberTwo, out _, out _);
+        int twoAltGr = KeyboardWindow.ResolveCornerLegendLayout(false, true, withAltGr, "@", "2", TranslateNumberTwo, out string tlAltGr, out string brAltGr);
+        int twoAltGrDisabled = KeyboardWindow.ResolveCornerLegendLayout(false, true, withoutAltGr, "@", "2", TranslateNumberTwo, out _, out _);
+        int letterEAltGr = KeyboardWindow.ResolveCornerLegendLayout(false, true, withAltGr, "€", "e", TranslateLetterE, out string eTl, out _);
+        Check(twoNormal == 4 && twoShift == 4 && twoAltGr == 4 && tlAltGr == "2" && brAltGr == null
+            && twoAltGrDisabled == 1 && letterEAltGr == 1 && eTl == "e",
+            "3-symbol keys preserve their ISO corner anchor during AltGr while 2-symbol keys stay centered");
     }
 
     static void SecondaryKeyLegendsChecks()

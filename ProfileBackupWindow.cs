@@ -275,9 +275,9 @@ sealed class ProfileBackupWindow : Window
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(errorText, AutomationLiveSetting.Polite);
 
-        exportPasswordField = CreatePasswordField("Lösenord för kopian", $"Minst {EncryptedSavedTextsPayload.MinPasswordLength} tecken",
+        exportPasswordField = CreatePasswordField("Lösenord för kopian", "Lösenord",
             KeyGlyph, withRevealToggle: true, OnExportPasswordChanged);
-        exportConfirmField = CreatePasswordField("Bekräfta lösenord", "Upprepa samma lösenord",
+        exportConfirmField = CreatePasswordField("Bekräfta lösenord", "Bekräfta lösenord",
             SecretsGlyph, withRevealToggle: false, OnExportPasswordChanged);
         restorePasswordField = CreatePasswordField("Kopians lösenord", "Ange kopians lösenord",
             KeyGlyph, withRevealToggle: true, null);
@@ -302,8 +302,8 @@ sealed class ProfileBackupWindow : Window
             RefreshPasswordFieldVisuals();
             FocusPasswordInput();
         };
-        exportLengthChip = CreateStatusChip("Minst 8 tecken");
-        exportMatchChip = CreateStatusChip("Lösenorden matchar");
+        exportLengthChip = CreateStatusChip($"Minst {EncryptedSavedTextsPayload.MinPasswordLength} tecken");
+        exportMatchChip = CreateStatusChip("Bekräftelse saknas");
 
         // Flik 1: Spara kopia
         var exportPage = BuildExportPage(out exportSecretsCard, out exportPasswordPanel);
@@ -837,7 +837,7 @@ sealed class ProfileBackupWindow : Window
         header.Children.Add(pill);
         header.Children.Add(new TextBlock
         {
-            Text = "Välj vad som ska säkerhetskopieras",
+            Text = "Innehåll",
             FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
         });
 
@@ -1070,10 +1070,10 @@ sealed class ProfileBackupWindow : Window
 
     Border BuildExportPasswordPanel()
     {
-        var chips = new StackPanel
+        var chips = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            Margin = new Thickness(0, 0, 0, 7),
+            Margin = new Thickness(0, 8, 0, 5),
             Children =
             {
                 exportLengthChip.Card,
@@ -1083,13 +1083,15 @@ sealed class ProfileBackupWindow : Window
         };
 
         var content = new StackPanel();
-        content.Children.Add(BuildLabeledPasswordRow("Lösenord för kopian", exportPasswordField, marginBottom: 10));
-        content.Children.Add(BuildLabeledPasswordRow("Bekräfta lösenord", exportConfirmField, marginBottom: 10));
+        content.Children.Add(SoftKeySettingsDesign.Heading("Skydda kopian"));
+        exportPasswordField.Shell.Margin = new Thickness(0, 0, 0, 8);
+        content.Children.Add(exportPasswordField.Shell);
+        content.Children.Add(exportConfirmField.Shell);
         content.Children.Add(chips);
         content.Children.Add(new TextBlock
         {
-            Text = "Spara lösenordet. Utan det kan kopian inte återställas.",
-            FontSize = 11,
+            Text = "Spara lösenordet. Du behöver det för att återställa kopian.",
+            FontSize = 11.5,
             Foreground = MutedTextBrush,
             TextWrapping = TextWrapping.Wrap
         });
@@ -1155,7 +1157,7 @@ sealed class ProfileBackupWindow : Window
         string secretCountLabel = summary.SavedTextCount == 1 ? "1 sparad post" : $"{summary.SavedTextCount} sparade poster";
         secretRow.Detail.Text = summary.SavedTextCount > 0
             ? $"{secretCountLabel}."
-            : "Skyddas med ett valfritt lösenord om du väljer att ta med dem.";
+            : "Ta med sparade uppgifter i kopian.";
         secretRow.BadgeText.Text = "Valfritt";
         secretRow.Badge.Visibility = Visibility.Visible;
     }
@@ -1269,7 +1271,7 @@ sealed class ProfileBackupWindow : Window
 
         if (second.Length == 0)
         {
-            ApplyChipState(exportMatchChip, IdleChipBg, IdleChipBorder, IdleChipText, SmallDotGlyph, "Lösenorden matchar");
+            ApplyChipState(exportMatchChip, IdleChipBg, IdleChipBorder, IdleChipText, SmallDotGlyph, "Bekräftelse saknas");
         }
         else if (SecurePasswordsEqual(first, second))
         {
@@ -1422,6 +1424,7 @@ sealed class ProfileBackupWindow : Window
     {
         errorText.Text = "";
         errorCard.Visibility = Visibility.Collapsed;
+        status.Visibility = Visibility.Visible;
     }
 
     void ShowSuccess(string message)
@@ -1434,11 +1437,11 @@ sealed class ProfileBackupWindow : Window
 
     void ShowFailure(string message)
     {
+        status.Visibility = Visibility.Collapsed;
+        status.Text = "";
         errorText.Text = message;
         errorCard.Visibility = Visibility.Visible;
-        status.Foreground = SoftKeyPopupDesign.ErrorText;
-        status.FontWeight = FontWeights.Medium;
-        status.Text = message;
+        errorCard.BringIntoView();
     }
 
     static CategoryRow CreateCategoryRow(ProfileBackupParts part, string title, string glyphOutline, bool defaultChecked, bool frameless = false)

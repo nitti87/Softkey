@@ -76,12 +76,40 @@ static class SoftKeyKeyDesign
         "BottomRightLegendBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(CornerLegendAltGrStandard));
     public static readonly DependencyProperty CornerLegendFontSizeProperty = DependencyProperty.RegisterAttached(
         "CornerLegendFontSize", typeof(double), typeof(SoftKeyKeyDesign), new PropertyMetadata(8.5));
+    public static readonly DependencyProperty TopLeftLegendFontSizeProperty = DependencyProperty.RegisterAttached(
+        "TopLeftLegendFontSize", typeof(double), typeof(SoftKeyKeyDesign), new PropertyMetadata(8.5));
+    public static readonly DependencyProperty BottomRightLegendFontSizeProperty = DependencyProperty.RegisterAttached(
+        "BottomRightLegendFontSize", typeof(double), typeof(SoftKeyKeyDesign), new PropertyMetadata(8.5));
     public static readonly DependencyProperty CornerLegendFontWeightProperty = DependencyProperty.RegisterAttached(
         "CornerLegendFontWeight", typeof(FontWeight), typeof(SoftKeyKeyDesign), new PropertyMetadata(FontWeights.Normal));
     public static readonly DependencyProperty CornerLegendOffsetLevelProperty = DependencyProperty.RegisterAttached(
         "CornerLegendOffsetLevel", typeof(int), typeof(SoftKeyKeyDesign), new PropertyMetadata(0));
     public static readonly DependencyProperty CornerLegendLayoutModeProperty = DependencyProperty.RegisterAttached(
         "CornerLegendLayoutMode", typeof(int), typeof(SoftKeyKeyDesign), new PropertyMetadata(0));
+
+    public static bool HasBoostedCornerSize(string legend) => legend is "@" or "~";
+
+    public static double SnapCornerPixels(double size, double pixelsPerDip, bool roundUp = false)
+    {
+        if (pixelsPerDip <= 0) return size;
+        double px = size * pixelsPerDip;
+        return (roundUp ? Math.Ceiling(px - 1e-6) : Math.Round(px, MidpointRounding.AwayFromZero)) / pixelsPerDip;
+    }
+
+    public static double ResolveCornerLegendFontSize(string legend, double baseCornerSize, int percent,
+        bool highContrast, double maxKeyHeight, double pixelsPerDip)
+    {
+        if (!HasBoostedCornerSize(legend)) return SnapCornerPixels(baseCornerSize, pixelsPerDip);
+        double scale = percent / (double)Settings.DefaultKeyFontSizePercent;
+        double boost = (legend == "@" ? AtCornerSize - 11.0 : TildeCornerSize - 11.0) * scale;
+        double symbolHeightCap = double.IsFinite(maxKeyHeight)
+            ? Math.Max(10.5, maxKeyHeight * (highContrast ? 0.44 : 0.41))
+            : double.PositiveInfinity;
+        double minSize = legend == "@" ? 11.0 : 11.5;
+        double maxSize = (legend == "@" ? AtCornerSize : TildeCornerSize) + (highContrast ? 1.5 : 1.0);
+        double resolved = Math.Clamp(Math.Min(baseCornerSize + boost, symbolHeightCap), minSize, maxSize);
+        return SnapCornerPixels(resolved, pixelsPerDip, roundUp: true);
+    }
 
     static TranslateTransform FrozenShift(double x, double y)
     {
@@ -153,11 +181,11 @@ sealed class KeyboardKeyLegend : Viewbox
             }
 
             double requested = RequestedFontSize;
-            NaturalTextSize = MeasureText(requested);
             double requestedPixels = requested * pixelsPerDip;
-            double adjusted = requestedPixels is >= 1 and <= 13
+            double adjusted = requestedPixels >= 1
                 ? Math.Round(requestedPixels, MidpointRounding.AwayFromZero) / pixelsPerDip : requested;
-            var metrics = adjusted == requested ? NaturalTextSize : MeasureText(adjusted);
+            NaturalTextSize = MeasureText(adjusted);
+            var metrics = NaturalTextSize;
             // Fit narrower labels in actual font pixels so WPF can hint the glyphs at that size.
             while ((metrics.Width > availableSize.Width || metrics.Height > availableSize.Height) && adjusted * pixelsPerDip > 1)
             {
@@ -201,7 +229,10 @@ sealed class KeyboardKeySurface : Panel
     {
         double insetX = 0, insetY = 0;
         var requested = (Size)GetValue(InsetProperty);
-        if ((requested.Width > 0 || requested.Height > 0) && InternalChildren[1] is Border face
+        Grid legendsOverlay = InternalChildren.Count > 3 ? InternalChildren[3] as Grid : null;
+        TextBlock topLeft = legendsOverlay is { Children: [TextBlock tl, ..] } ? tl : null;
+        TextBlock altGr = legendsOverlay is { Children: [_, TextBlock br] } ? br : null;
+        if ((requested.Width > 0 || requested.Height > 0) && InternalChildren.Count > 1 && InternalChildren[1] is Border face
             && face.Child is KeyboardKeyLegend { Child: ContentPresenter { Content: string { Length: > 0 } } } legend)
         {
             // Preserve the legend's full-size fit and a pixel of clearance when shrinking the face.
@@ -210,6 +241,16 @@ sealed class KeyboardKeySurface : Panel
                 + shadow.Left + shadow.Right;
             double height = legend.NaturalTextSize.Height + border.Top + border.Bottom + padding.Top + padding.Bottom
                 + shadow.Top + shadow.Bottom;
+            if (topLeft is { Visibility: Visibility.Visible, Text.Length: > 0 })
+                height += topLeft.DesiredSize.Height * 0.55;
+            if (altGr is { Visibility: Visibility.Visible, Text.Length: > 0 } && legendsOverlay != null)
+            {
+                double altWidth = altGr.DesiredSize.Width + legendsOverlay.Margin.Right;
+                if (legend.HorizontalAlignment == HorizontalAlignment.Left)
+                    width += altWidth;
+                else
+                    width = Math.Max(width, legend.NaturalTextSize.Width + altWidth + border.Left + border.Right + shadow.Left + shadow.Right);
+            }
             double room = Math.Min(finalSize.Width - width, finalSize.Height - height);
             var dpi = VisualTreeHelper.GetDpi(this);
             double scale = Math.Min(dpi.DpiScaleX, dpi.DpiScaleY);
@@ -223,10 +264,10 @@ sealed class KeyboardKeySurface : Panel
             var bounds = faceBounds;
             // A wide AltGr glyph can run into the main label on narrow keys. Lift it only
             // when their measured widths no longer fit side by side. Keep the hit area intact.
-            if (part is Grid { Children: [TextBlock, TextBlock { Text: "@" or "~" } altGr] } overlay
-                && InternalChildren[1] is Border { Child: KeyboardKeyLegend primary }
+            if (part is Grid { Children: [TextBlock, TextBlock { Visibility: Visibility.Visible, Text.Length: > 0 } altGrLegend] } overlay
+                && InternalChildren.Count > 1 && InternalChildren[1] is Border { Child: KeyboardKeyLegend primary }
                 && primary.HorizontalAlignment == HorizontalAlignment.Left
-                && primary.DesiredSize.Width + altGr.DesiredSize.Width + overlay.Margin.Right > bounds.Width)
+                && primary.DesiredSize.Width + altGrLegend.DesiredSize.Width + overlay.Margin.Right > bounds.Width)
                 bounds.Height = Math.Min(bounds.Height, overlay.DesiredSize.Height);
             part.Arrange(bounds);
         }
