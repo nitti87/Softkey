@@ -70,6 +70,36 @@ static class DragKeySymbols
         drawing.Pop();
     }
 
+    // The sign-in controls have less room than DragKey. Keep a full gap between
+    // the keys there instead of shrinking the desktop artwork to fractional pixels.
+    internal static DrawingImage KeyboardImage(double size, Brush ink)
+    {
+        bool small = size < CompactCanvasSize;
+        bool compact = size == CompactCanvasSize;
+        double pitch = small ? 3 : compact ? 4.5 : 4.75;
+        double width = small ? 2 : compact ? 3.25 : 3.5;
+        double height = small ? 2 : compact ? 2.8 : 3;
+        double rowStep = small ? 3 : 4;
+        double spaceWidth = size - (small ? 5 : 8);
+        double spaceHeight = small ? 2 : 2.35;
+        double c = size / 2;
+        var artwork = new DrawingGroup();
+        using (var drawing = artwork.Open())
+        {
+            for (int row = 0; row < 2; row++)
+            {
+                int count = 4 - row;
+                double left = c - ((count - 1) * pitch + width) / 2;
+                double top = c - (1 - row) * rowStep - height / 2;
+                for (int col = 0; col < count; col++)
+                    SnapRect(drawing, ink, null, new Rect(left + col * pitch, top, width, height), small ? 0.4 : 0.68);
+            }
+            SnapRect(drawing, ink, null, new Rect(c - spaceWidth / 2, c + rowStep - spaceHeight / 2,
+                spaceWidth, spaceHeight), small ? 0.5 : 0.8);
+        }
+        return FreezeImage(artwork, size);
+    }
+
     static DrawingImage Draw(DragKeySymbol symbol, bool paused, bool compact = false, bool onAccent = false)
     {
         double canvasSize = compact ? CompactCanvasSize : NormalCanvasSize;
@@ -85,6 +115,9 @@ static class DragKeySymbols
                 (byte)(0.52 * luma + 0.48 * 208),
                 (byte)(0.52 * luma + 0.48 * 200)));
         }
+
+        if (symbol == DragKeySymbol.Keyboard)
+            return KeyboardImage(canvasSize, Paint(Color.FromRgb(0x27, 0x32, 0x3B)));
 
         var ink = Paint(Color.FromRgb(0x23, 0x36, 0x47));
         var innerInk = Paint(Color.FromRgb(0x2B, 0x42, 0x54));
@@ -223,7 +256,6 @@ static class DragKeySymbols
                     break;
                 }
 
-                case DragKeySymbol.Keyboard:
                 case DragKeySymbol.WindowHeader:
                 case DragKeySymbol.WindowHeaderHidden:
                 {
@@ -231,18 +263,6 @@ static class DragKeySymbols
                     var frameRect = new Rect(2.75, c - 6.25, canvasSize - 5.5, 12.5);
                     var framePen = Line(ink, 1.5);
                     const double radius = 2;
-                    if (symbol == DragKeySymbol.Keyboard)
-                    {
-                        SnapRect(drawing, cardSurface, framePen, frameRect, radius);
-                        // Keep at least one DIP between keys even when undocking changes the pixel origin.
-                        ReadOnlySpan<int> columns = compact ? [5, 9, 13] : [5, 8, 12, 15];
-                        for (int row = 0; row < 2; row++)
-                            foreach (int x in columns)
-                                SnapRect(drawing, innerInk, null, new Rect(x, c - 4 + row * 3, 2, 2), 0.45);
-                        SnapRect(drawing, accent, null, new Rect(c - 4, c + 2, 8, 2), 0.65);
-                        break;
-                    }
-
                     if (symbol == DragKeySymbol.WindowHeader)
                     {
                         SnapRect(drawing, cardSurface, framePen, frameRect, radius);
@@ -328,6 +348,11 @@ static class DragKeySymbols
             }
         }
 
+        return FreezeImage(artwork, canvasSize);
+    }
+
+    static DrawingImage FreezeImage(DrawingGroup artwork, double canvasSize)
+    {
         var canvas = new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, canvasSize, canvasSize)));
         var result = new DrawingImage(new DrawingGroup { Children = { canvas, artwork } });
         result.Freeze();

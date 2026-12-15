@@ -382,6 +382,10 @@ static class StartupChecks
                 && !Field<Grid>(keyboard, "dragKeyLayout").IsVisible
                 && AutomationProperties.GetName(pinButton) == "Vanligt tangentbord",
                 "the PIN button activates the PIN keypad view");
+            var abcIcon = Field<Image>(keyboard, "signInPinKeyboardGlyph");
+            Check(abcIcon.IsVisible && abcIcon.ActualWidth == 14 && !abcIcon.IsHitTestVisible,
+                "the PIN view shows the keyboard glyph inside the ABC target");
+            CheckKeyboardIconPixels((DrawingImage)abcIcon.Source, 14);
             Check(pinW < beforeW - 150 && LeavesMiddleClear(large),
                 $"the PIN window contracts outside the reserved area ({beforeW} -> {pinW}x{pinH} at {pinRect.Left},{pinRect.Top})");
             Check(Math.Abs(pinPanel.ActualWidth - (pinW / dpi.DpiScaleX - pinPanel.Margin.Left - pinPanel.Margin.Right)) <= 1,
@@ -420,6 +424,7 @@ static class StartupChecks
             Click("signInPinButton");
             Native.GetWindowRect(handle, out var afterPin);
             Check(!Field<bool>(keyboard, "signInPinMode") && !pinPanel.IsVisible
+                && !abcIcon.IsVisible
                 && Field<Grid>(keyboard, "dragKeyLayout").IsVisible
                 && Math.Abs(afterPin.Left - beforePin.Left) <= 2 && Math.Abs(afterPin.Top - beforePin.Top) <= 2
                 && Math.Abs(afterPin.Right - beforePin.Right) <= 2 && Math.Abs(afterPin.Bottom - beforePin.Bottom) <= 2,
@@ -506,6 +511,10 @@ static class StartupChecks
                 && show.Content is StackPanel showContent && showContent.Children.OfType<TextBlock>().Single().Text == "Visa"
                 && AutomationProperties.GetName(show) == "Visa tangentbordet" && !show.Focusable,
                 "a smaller screen starts with separate, movable reopen and Autoclick controls");
+            var showIcon = Descendants<Image>(show).Single();
+            Check(showIcon.IsVisible && showIcon.ActualWidth == 16 && !showIcon.IsHitTestVisible,
+                "the parked sign-in view shows the keyboard glyph inside the reopen target");
+            CheckKeyboardIconPixels((DrawingImage)showIcon.Source, 16);
             void CheckParkedAutoclick(bool active)
             {
                 var icon = active ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused;
@@ -4937,23 +4946,32 @@ static class StartupChecks
     static void CheckKeyboardIconSeparation()
     {
         foreach (bool compact in new[] { false, true })
+        foreach (bool paused in new[] { false, true })
+        {
+            var icon = DragKeySymbols.Image(DragKeySymbol.Keyboard, paused, compact);
+            CheckKeyboardIconPixels(icon, icon.Width);
+            if (compact) CheckKeyboardIconPixels(icon, icon.Width * WindowResizeGeometry.MinPanelScale);
+        }
+        Check(true, "frameless DragKey keyboard keys stay separate at 100–200% in normal, compact and docked sizes");
+    }
+
+    static void CheckKeyboardIconPixels(DrawingImage icon, double size)
+    {
         foreach (int dpi in new[] { 96, 120, 144, 168, 192 })
         {
-            var icon = DragKeySymbols.Image(DragKeySymbol.Keyboard, compact: compact);
-            int keys = compact ? 3 : 4;
             // Docking shifts the icon origin. Cover each pixel phase at quarter-step scales.
             for (int offset = 0; offset < 4; offset++)
             {
                 var visual = new DrawingVisual();
                 using (var dc = visual.RenderOpen())
-                    dc.DrawImage(icon, new Rect(offset, offset, icon.Width, icon.Height));
-                int side = (int)Math.Ceiling((icon.Width + offset) * dpi / 96);
+                    dc.DrawImage(icon, new Rect(offset, offset, size, size));
+                int side = (int)Math.Ceiling((size + offset) * dpi / 96);
                 var bitmap = new RenderTargetBitmap(side, side, dpi, dpi, PixelFormats.Pbgra32);
                 bitmap.Render(visual);
                 var pixels = new byte[side * side * 4];
                 bitmap.CopyPixels(pixels, side * 4, 0);
 
-                // Count separate dark strokes across each scanline, including both sides of the frame.
+                // Alpha works for the dark keys on DragKey and the white sign-in keys.
                 var bands = new List<int>();
                 for (int y = 0; y < side; y++)
                 {
@@ -4962,17 +4980,16 @@ static class StartupChecks
                     for (int x = 0; x < side; x++)
                     {
                         int i = (side * y + x) * 4;
-                        bool ink = pixels[i + 3] > 128 && pixels[i + 2] < 155;
+                        bool ink = pixels[i + 3] > 128;
                         if (ink && !previous) runs++;
                         previous = ink;
                     }
                     if (bands.Count == 0 || bands[^1] != runs) bands.Add(runs);
                 }
-                if (!bands.Where(n => n >= 2).SequenceEqual(new[] { 2, keys + 2, 2, keys + 2, 2, 3, 2 }))
-                    throw new Exception($"DragKey keyboard details merged at {dpi} DPI, compact={compact}, offset={offset}: {string.Join(",", bands)}");
+                if (!bands.SequenceEqual(new[] { 0, 4, 0, 3, 0, 1, 0 }))
+                    throw new Exception($"Keyboard glyph at {dpi} DPI, size={size}, offset={offset}: {string.Join(",", bands)}");
             }
         }
-        Check(true, "DragKey keyboard rows, keys and spacebar stay separate at 100–200% in both sizes");
     }
 
     static bool DragKeyIconsFit(DragKeyWindow toolbar)

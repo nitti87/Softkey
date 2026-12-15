@@ -37,7 +37,8 @@ partial class KeyboardWindow
     Border signInMoveGrip, signInMoveGripBar, signInHeaderBand, signInRightCapsule, signInLettersSegment, signInSymbolsSegment, signInPinPanel, signInParkedGrip;
     TextBlock signInLettersText, signInSymbolsText, signInPinToggleText, signInPinEnterText;
     FrameworkElement signInPinKeypadGlyph;
-    Path signInPinKeyboardGlyph, signInMoveEdgeGlyph;
+    Image signInPinKeyboardGlyph;
+    Path signInMoveEdgeGlyph;
     Grid signInHeader, signInRoot, signInNavigation;
     Border signInParkedBar;
     Grid[] signInKeyRows;
@@ -188,7 +189,7 @@ partial class KeyboardWindow
         }
         signInPinKeypadGlyph = dots;
 
-        signInPinKeyboardGlyph = SignInGlyph(KeyboardOutlineGlyph, SoftKeyKeyDesign.SlateAccentText, 14);
+        signInPinKeyboardGlyph = SignInKeyboardGlyph(SoftKeyKeyDesign.SlateAccentText, 14);
         signInPinKeyboardGlyph.Margin = new Thickness(0, 0, 5, 0);
         signInPinKeyboardGlyph.Visibility = Visibility.Collapsed;
 
@@ -387,7 +388,7 @@ partial class KeyboardWindow
         };
         AutomationProperties.SetName(signInShow, "Visa tangentbordet");
         var showContent = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false };
-        showContent.Children.Add(SignInGlyph(KeyboardOutlineGlyph, signInShow.Foreground));
+        showContent.Children.Add(SignInKeyboardGlyph(signInShow.Foreground, 16));
         showContent.Children.Add(new TextBlock
         {
             Text = "Visa", FontWeight = FontWeights.SemiBold, FontSize = 12.5,
@@ -597,6 +598,12 @@ partial class KeyboardWindow
         button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty,
             isPressed ? isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccent : null);
     }
+
+    static Image SignInKeyboardGlyph(Brush ink, double size) => new()
+    {
+        Source = DragKeySymbols.KeyboardImage(size, ink), Width = size, Height = size,
+        SnapsToDevicePixels = true, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+    };
 
     static Path SignInGlyph(Geometry geometry, Brush stroke, double size = 16) => new()
     {
