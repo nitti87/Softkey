@@ -432,8 +432,61 @@ partial class KeyboardWindow
         return outer;
     }
 
+    static ControlTemplate CreatePinKeyTemplate()
+    {
+        var template = KeyButtonTemplate(raised: true);
+        var shadow = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            BlurRadius = 2.3, ShadowDepth = 1.15, Direction = 270,
+            Color = Color.FromRgb(0x27, 0x2E, 0x33), Opacity = 0.22
+        };
+        shadow.Freeze();
+        var sheen = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0x28, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.4),
+                new GradientStop(Color.FromArgb(0, 0x42, 0x3A, 0x30), 0.55),
+                new GradientStop(Color.FromArgb(0x10, 0x42, 0x3A, 0x30), 1)
+            }
+        };
+        sheen.Freeze();
+
+        // Keep the existing blue edge on Enter and during pointer feedback.
+        var rim = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0), EndPoint = new Point(1, 0),
+            GradientStops =
+            {
+                new GradientStop(Color.FromRgb(0xB6, 0xB6, 0xB1), 0),
+                new GradientStop(Color.FromRgb(0xD6, 0xD5, 0xD0), 0.5),
+                new GradientStop(Color.FromRgb(0xB6, 0xB6, 0xB1), 1)
+            }
+        };
+        rim.Freeze();
+        var neutral = new Trigger { Property = SoftKeyKeyDesign.EdgeBrushProperty, Value = KeyShadow };
+        neutral.Setters.Add(new Setter(Border.BackgroundProperty, rim, "KeyEdge"));
+        neutral.Setters.Add(new Setter(Border.BorderBrushProperty, KeyBorder, "KeyEdge"));
+        neutral.Setters.Add(new Setter(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1), "KeyEdge"));
+        template.Triggers.Add(neutral);
+
+        // The PIN indicator covers both pointer presses and click feedback.
+        // Release the extra depth on press, keeping the legend's fitting area constant.
+        var raised = new Trigger { Property = SoftKeyKeyDesign.IndicatorBrushProperty, Value = null };
+        raised.Setters.Add(new Setter(EffectProperty, shadow, "KeyEdge"));
+        raised.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 0, 3), "KeyFace"));
+        raised.Setters.Add(new Setter(MarginProperty, new Thickness(0, -1, 0, -1), "KeyLegend"));
+        raised.Setters.Add(new Setter(MarginProperty, new Thickness(1, 1, 1, 4), "KeySheen"));
+        raised.Setters.Add(new Setter(Border.BackgroundProperty, sheen, "KeySheen"));
+        template.Triggers.Add(raised);
+        return template;
+    }
+
     Border BuildSignInPinPanel()
     {
+        var pinTemplate = CreatePinKeyTemplate();
         var pad = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Rows = 4 };
         var digitButtons = new Button[10];
         int digitIndex = 0;
@@ -454,7 +507,7 @@ partial class KeyboardWindow
                 Margin = new Thickness(4),
                 Padding = new Thickness(0),
                 Focusable = false,
-                Template = KeyTemplate
+                Template = pinTemplate
             };
             TextOptions.SetTextFormattingMode(b, TextFormattingMode.Display);
             ConnectPinKey(b, key, label);
@@ -478,7 +531,7 @@ partial class KeyboardWindow
             Margin = new Thickness(4),
             Padding = new Thickness(0),
             Focusable = false,
-            Template = KeyTemplate,
+            Template = pinTemplate,
             ToolTip = "Backsteg"
         };
         ConnectPinKey(backButton, backspaceKey, "Backsteg");
@@ -516,7 +569,7 @@ partial class KeyboardWindow
             Margin = new Thickness(4),
             Padding = new Thickness(0),
             Focusable = false,
-            Template = KeyTemplate,
+            Template = pinTemplate,
             ToolTip = "Enter"
         };
         enterButton.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, SoftKeyKeyDesign.EnterShadow);
