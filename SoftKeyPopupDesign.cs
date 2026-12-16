@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Data;
+using System.Windows.Shapes;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -50,6 +52,31 @@ static class SoftKeyPopupDesign
 
     static readonly Style TextBoxStyle = InputStyle(typeof(TextBox));
     static readonly Style PasswordBoxStyle = InputStyle(typeof(PasswordBox));
+
+    // Scale the stroke and the gap next to the icon together with the menu label.
+    public static FrameworkElementFactory MenuIconSlot(DependencyProperty dataProperty)
+    {
+        var slot = new FrameworkElementFactory(typeof(Viewbox), "IconSlot");
+        slot.SetValue(DockPanel.DockProperty, Dock.Left);
+        slot.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        slot.SetValue(FrameworkElement.HeightProperty, new TemplateBindingExtension(Control.FontSizeProperty));
+
+        var iconPath = new FrameworkElementFactory(typeof(Path), "IconPath");
+        iconPath.SetValue(FrameworkElement.WidthProperty, 16.0);
+        iconPath.SetValue(FrameworkElement.HeightProperty, 16.0);
+        iconPath.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        iconPath.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 10, 0));
+        iconPath.SetValue(Shape.StretchProperty, Stretch.Uniform);
+        iconPath.SetValue(Shape.StrokeProperty, ActionText);
+        iconPath.SetValue(Shape.StrokeThicknessProperty, 1.55);
+        iconPath.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
+        iconPath.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
+        iconPath.SetValue(Shape.StrokeLineJoinProperty, PenLineJoin.Round);
+        iconPath.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        iconPath.SetBinding(Path.DataProperty, new Binding { Path = new PropertyPath(dataProperty), RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent) });
+        slot.AppendChild(iconPath);
+        return slot;
+    }
 
     public static readonly ControlTemplate ProgressTemplate = (ControlTemplate)XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

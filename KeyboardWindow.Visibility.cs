@@ -92,7 +92,7 @@ partial class KeyboardWindow
             if (titleChanged) SetTitleBarVisibility(!hide);
             ApplyDesktopMenuLayout(!hide);
             UpdateLayout();
-            hiddenHeaderHeight = hide ? DesktopTitleBarTotalHeight + (menuAbove ? DesktopMenuRowHeight : 0) : 0;
+            hiddenHeaderHeight = hide ? DesktopTitleBarTotalHeight + (menuAbove ? menuLayer.Height : 0) : 0;
             UpdateKeyboardMinimumSize();
 
             int heightChange = (int)Math.Round((DesktopTitleBarVisibleHeight + DesktopHeaderRowsHeight - previousHeaderHeight) * scale);

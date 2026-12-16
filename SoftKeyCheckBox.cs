@@ -127,21 +127,7 @@ class SoftKeyCheckBox : CheckBox
         contentFrame.SetBinding(Border.PaddingProperty, TemplateBinding("Padding"));
         var row = new FrameworkElementFactory(typeof(DockPanel));
 
-        var iconPath = new FrameworkElementFactory(typeof(Path), "IconPath");
-        iconPath.SetValue(DockPanel.DockProperty, Dock.Left);
-        iconPath.SetValue(FrameworkElement.WidthProperty, 16.0);
-        iconPath.SetValue(FrameworkElement.HeightProperty, 16.0);
-        iconPath.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        iconPath.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 10, 0));
-        iconPath.SetValue(Shape.StretchProperty, Stretch.Uniform);
-        iconPath.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.ActionText);
-        iconPath.SetValue(Shape.StrokeThicknessProperty, 1.55);
-        iconPath.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
-        iconPath.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
-        iconPath.SetValue(Shape.StrokeLineJoinProperty, PenLineJoin.Round);
-        iconPath.SetValue(UIElement.IsHitTestVisibleProperty, false);
-        iconPath.SetBinding(Path.DataProperty, new Binding { Path = new PropertyPath(MenuIconProperty), RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent) });
-        row.AppendChild(iconPath);
+        row.AppendChild(SoftKeyPopupDesign.MenuIconSlot(MenuIconProperty));
 
         var box = new FrameworkElementFactory(typeof(Border), "Box");
         box.SetValue(DockPanel.DockProperty, Dock.Right);
@@ -174,7 +160,7 @@ class SoftKeyCheckBox : CheckBox
         template.VisualTree = container;
 
         var noIcon = new Trigger { Property = MenuIconProperty, Value = null };
-        noIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed, "IconPath"));
+        noIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed, "IconSlot"));
         template.Triggers.Add(noIcon);
 
         var checkedSwitch = new Trigger { Property = IsCheckedProperty, Value = true };

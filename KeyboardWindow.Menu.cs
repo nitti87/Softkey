@@ -99,25 +99,7 @@ partial class KeyboardWindow
         contentFrame.SetBinding(System.Windows.Controls.Border.PaddingProperty, TemplateBinding("Padding"));
         var row = new FrameworkElementFactory(typeof(DockPanel));
 
-        var iconPath = new FrameworkElementFactory(typeof(Path), "IconPath");
-        iconPath.SetValue(DockPanel.DockProperty, Dock.Left);
-        iconPath.SetValue(FrameworkElement.WidthProperty, 16.0);
-        iconPath.SetValue(FrameworkElement.HeightProperty, 16.0);
-        iconPath.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        iconPath.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 10, 0));
-        iconPath.SetValue(Shape.StretchProperty, Stretch.Uniform);
-        iconPath.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.ActionText);
-        iconPath.SetValue(Shape.StrokeThicknessProperty, 1.55);
-        iconPath.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
-        iconPath.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
-        iconPath.SetValue(Shape.StrokeLineJoinProperty, PenLineJoin.Round);
-        iconPath.SetValue(UIElement.IsHitTestVisibleProperty, false);
-        iconPath.SetBinding(Path.DataProperty, new Binding
-        {
-            Path = new PropertyPath(MenuIconDataProperty),
-            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
-        });
-        row.AppendChild(iconPath);
+        row.AppendChild(MenuIconSlot(MenuIconDataProperty));
 
         var content = new FrameworkElementFactory(typeof(ContentPresenter));
         content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
@@ -132,7 +114,7 @@ partial class KeyboardWindow
         template.VisualTree = container;
 
         var noIcon = new Trigger { Property = MenuIconDataProperty, Value = null };
-        noIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed, "IconPath"));
+        noIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed, "IconSlot"));
         template.Triggers.Add(noIcon);
 
         var destructive = new Trigger { Property = MenuDestructiveProperty, Value = true };
@@ -149,8 +131,8 @@ partial class KeyboardWindow
     readonly Button[] menuHeaders = new Button[4];
     readonly List<Control> menuTextControls = new();
     double menuFontSize = 13;
-    double MenuItemFontSize => Math.Max(13, menuFontSize);
     StackPanel menuLayer;
+    TextBlock archiveLabel;
     Border wordMenuAnchor;
     Border menuPanel;
     Border updateIndicator;
@@ -164,17 +146,54 @@ partial class KeyboardWindow
     LowLevelMouseProc outsideClickProc;
     bool inOutsideClickCallback;
 
-    void ScaleMenuText(double keyboardFontSize)
+    void ScaleMenuText(double letterSize, double unitWidth)
     {
-        menuFontSize = Math.Clamp(keyboardFontSize * 0.72, 11, 16);
-        foreach (var header in menuHeaders) header.FontSize = menuFontSize;
-        foreach (var control in menuTextControls) control.FontSize = MenuItemFontSize;
+        // Use the combined space so rounding the menu row cannot resize the keys
+        // back and forth. Header transitions measure both states at the same size.
+        if (!changingKeyboardHeader)
+        {
+            double available = keyboardKeyGrid.ActualHeight + Math.Max(0, desktopHeaderBand.ActualHeight - MinMenuRowHeight);
+            double upperSize = KeyboardLayout.LegendFontSize(available / KeyboardLayout.Rows.Length, unitWidth);
+            menuLayer.Height = Math.Max(MinMenuRowHeight, Math.Ceiling(10 + 1.4 * ScaledLegendSize(upperSize, cfg.KeyFontSizePercent)));
+            if (KeyboardHeaderHidden && cfg.MenuAboveDragKey)
+                hiddenHeaderHeight = DesktopTitleBarTotalHeight + menuLayer.Height;
+        }
+        menuFontSize = letterSize;
+        double inset = Math.Max(6, Math.Round(letterSize * 0.45));
+        var padding = new Thickness(inset, 3, inset, 3);
+        foreach (var header in menuHeaders)
+        {
+            header.FontSize = letterSize;
+            if (header.Content is string) header.Padding = padding;
+        }
+        archiveLabel.Margin = padding;
+        double dot = Math.Max(6, Math.Round(letterSize * 0.32));
+        updateIndicator.Width = updateIndicator.Height = dot;
+        updateIndicator.CornerRadius = new CornerRadius(dot / 2);
+        foreach (var control in menuTextControls) SizeMenuItem(control);
+        SizeMenuBadges();
+    }
+
+    void SizeMenuItem(Control item)
+    {
+        item.FontSize = menuFontSize;
+        double x = Math.Max(MenuRowPadding.Left, Math.Round(menuFontSize * 0.7));
+        double y = Math.Max(MenuRowPadding.Top, Math.Round(menuFontSize * 0.3));
+        item.Padding = new Thickness(x, y, x, y);
+    }
+
+    void SizeMenuBadges()
+    {
+        double badgeSize = menuFontSize * 0.8;
+        if (updateMenuBadge?.Child is TextBlock update) update.FontSize = badgeSize;
+        if (driftMenuBadge?.Child is TextBlock warning) warning.FontSize = badgeSize;
     }
 
     UIElement TopMenu()
     {
         menuLayer = new StackPanel
         {
+            Height = MinMenuRowHeight,
             Orientation = Orientation.Horizontal,
             Background = SoftKeyKeyDesign.WindowSurface,
             UseLayoutRounding = true,
@@ -187,11 +206,12 @@ partial class KeyboardWindow
         {
             updateIndicator = CreateUpdateDot();
             var header = new Grid();
-            header.Children.Add(new TextBlock
+            archiveLabel = new TextBlock
             {
                 Text = "Arkiv", VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(9, 3, 9, 3)
-            });
+            };
+            header.Children.Add(archiveLabel);
             header.Children.Add(updateIndicator);
             menuHeaders[0].Padding = new Thickness(0);
             menuHeaders[0].Content = header;
@@ -380,7 +400,17 @@ partial class KeyboardWindow
         openMenu = index;
         if (menuPopup.IsOpen) menuPopup.IsOpen = false;
         menuTextControls.Clear();
-        menuPanel.Child = BuildMenuPanel(index);
+        var scroll = new ScrollViewer
+        {
+            Content = BuildMenuPanel(index), Focusable = false,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        scroll.Resources[typeof(ScrollBar)] = SoftKeyScrollDesign.ScrollBarStyle;
+        if (Native.GetWindowRect(new WindowInteropHelper(this).Handle, out var bounds)
+            && WindowPositioning.TryWorkArea(bounds, out var area))
+            scroll.MaxHeight = Math.Max(80, (area.Bottom - area.Top) / VisualTreeHelper.GetDpi(this).DpiScaleY - 40);
+        menuPanel.Child = scroll;
         menuPopup.PlacementTarget = index == WordMenuIndex ? wordMenuAnchor : menuLayer;
         // Ändrad PlacementRectangle flyttar även en meny som redan är öppen.
         menuPopup.PlacementRectangle = target;
@@ -454,6 +484,7 @@ partial class KeyboardWindow
             {
                 Children = { driftMenuBadge, new TextBlock { Text = "Driftstatus…", VerticalAlignment = VerticalAlignment.Center } }
             };
+            SizeMenuBadges();
             RefreshUpdateIndicator();
             items.Children.Add(updateMenuAction);
             items.Children.Add(driftMenuAction);
@@ -472,7 +503,8 @@ partial class KeyboardWindow
         }
         else if (index == 2)
         {
-            var alwaysOnTop = SoftKeyCheckBox.Menu("Alltid överst", MenuItemFontSize, PinMenuIcon);
+            var alwaysOnTop = SoftKeyCheckBox.Menu("Alltid överst", menuFontSize, PinMenuIcon);
+            SizeMenuItem(alwaysOnTop);
             alwaysOnTop.IsChecked = cfg.AlwaysOnTop;
             alwaysOnTop.ToolTip = "Håll SoftKey framför vanliga programfönster.";
             menuTextControls.Add(alwaysOnTop);
@@ -485,7 +517,7 @@ partial class KeyboardWindow
             string label = $"Spara ”{word}”";
             var save = MenuAction(label, () => SaveWord(word), SaveWordMenuIcon);
             save.Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis };
-            save.MaxWidth = 336;
+            save.MaxWidth = Math.Max(336, menuFontSize * 18);
             save.ToolTip = label;
             AutomationProperties.SetName(save, label);
             items.Children.Add(save);
@@ -512,10 +544,10 @@ partial class KeyboardWindow
             Content = label, Template = MenuActionTemplate,
             Background = MenuSurface, Foreground = destructive ? ErrorText : PrimaryText,
             BorderThickness = new Thickness(0),
-            Padding = MenuRowPadding, Margin = MenuRowMargin,
-            FontSize = MenuItemFontSize, FontWeight = FontWeights.Medium,
+            Margin = MenuRowMargin, FontWeight = FontWeights.Medium,
             MinHeight = MenuRowHeight, Focusable = false
         };
+        SizeMenuItem(button);
         if (iconData != null) button.SetValue(MenuIconDataProperty, iconData);
         if (destructive) button.SetValue(MenuDestructiveProperty, true);
         menuTextControls.Add(button);

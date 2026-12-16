@@ -4043,6 +4043,8 @@ static class StartupChecks
                 && Math.Abs(next.X - right.X - 4) < 1 && Math.Abs(nextRow.Y - rowEdge.Y - 4) < 1,
                 "applying saves the desktop layout without changing sign-in settings or closing the dialog");
             Check(!ActionButton(dialog, "Verkställ").IsEnabled, "a successful save disables Apply until another change");
+            Check(Field<Button[]>(keyboard, "menuHeaders").All(header => header.FontSize == a.FontSize),
+                "Apply immediately matches all menu headers to the 120 percent letter keys");
             Select(dialog, "OK");
             WaitForUi(() => !dialog.IsVisible);
             Check(!dialog.IsVisible, "OK closes the settings dialog after a successful save");
@@ -4142,6 +4144,28 @@ static class StartupChecks
                 "switching back to Beside shows the menu without changing title-bar visibility");
             headerToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
+
+            var appliedLayout = KeyboardLayoutSettings.From(settings);
+            Call(keyboard, "ChangeKeyboardLayout", new KeyboardLayoutSettings(4, 4, Settings.MaxKeyFontSizePercent));
+            double oldWidth = keyboard.Width, oldHeight = keyboard.Height;
+            keyboard.Height = keyboard.MinHeight;
+            int menuChanges = 0;
+            void CountMenuChanges(object sender, SizeChangedEventArgs e) => menuChanges++;
+            menu.SizeChanged += CountMenuChanges;
+            foreach (double width in new[] { 780, 755, 742, 725, keyboard.MinWidth, oldWidth })
+            {
+                menuChanges = 0;
+                keyboard.Width = width;
+                Pump();
+                Check(menuChanges < 10 && (dock.Parent != band || dock.TranslatePoint(default, band).X >= menu.ActualWidth + 11)
+                    && Field<Button[]>(keyboard, "menuHeaders").All(header => header.FontSize == a.FontSize),
+                    $"the 125 percent menu settles without overlapping the top dock at width {width:F0}");
+            }
+            menu.SizeChanged -= CountMenuChanges;
+            keyboard.Height = oldHeight;
+            Call(keyboard, "ChangeKeyboardLayout", appliedLayout);
+            Pump();
+            Check(dock.Parent == band, "the toolbar returns beside the menu when there is room again");
 
             var sharingSettings = JsonSerializer.Deserialize<Settings>("{\"ShareKeyboardLayoutAtSignIn\":true}");
             var remembered = new KeyboardSettingsWindow(sharingSettings, true, (_, _, _) => Task.FromResult(true));
@@ -7871,12 +7895,34 @@ static class StartupChecks
                         Check(alwaysOnTopItem.GetValue(SoftKeyCheckBox.MenuIconProperty) is Geometry,
                             "Visa -> Alltid överst carries its vector icon and toggle switch");
                     }
-                    Check(Descendants<Control>(openPanel).Where(c => c is Button or SoftKeyCheckBox)
-                        .All(c => c.ActualHeight >= 39 && c.FontSize >= 13),
-                        renderedMenuNames[menuIndex] + ": menu actions keep large targets and readable labels");
+                    var letter = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Single(pair => pair.Key.Label == "a").Value;
+                    var rows = Descendants<Control>(openPanel).Where(c => c is Button or SoftKeyCheckBox).ToArray();
+                    bool MatchesLetter(Control row) => row.ActualHeight >= 39 && row.FontSize == letter.FontSize
+                        && row.Template.FindName("IconSlot", row) is Viewbox icon && Math.Abs(icon.ActualHeight - letter.FontSize) <= 1;
+                    Check(rows.Length > 0 && rows.All(MatchesLetter) && headers.All(h => h.FontSize == letter.FontSize),
+                        renderedMenuNames[menuIndex] + ": menu labels and icons follow the letter keys while preserving large targets");
                     // The panel has outer margins. Capture the popup root to include every edge.
                     Render((FrameworkElement)PresentationSource.FromVisual(openPanel).RootVisual,
                         Path.Combine(output, renderedMenuNames[menuIndex]));
+                    if (menuIndex == 1)
+                    {
+                        var layout = KeyboardLayoutSettings.From(Field<Settings>(keyboard, "cfg"));
+                        double original = letter.FontSize;
+                        foreach (int percent in new[] { Settings.MinKeyFontSizePercent, Settings.MaxKeyFontSizePercent })
+                        {
+                            Call(keyboard, "ChangeKeyboardLayout", layout with { FontSizePercent = percent });
+                            Pump();
+                            Check((percent < 100 ? letter.FontSize < original : letter.FontSize > original)
+                                && headers.All(h => h.FontSize == letter.FontSize && h.ActualHeight >= h.FontSize)
+                                && Field<TextBlock>(keyboard, "archiveLabel").FontSize == letter.FontSize
+                                && rows.All(MatchesLetter) && openPopup.IsOpen,
+                                $"at {percent} percent the open submenu and headers resize with the alphabetic keys");
+                            Render((FrameworkElement)PresentationSource.FromVisual(openPanel).RootVisual,
+                                Path.Combine(output, $"menu-tangentbord-{percent}.png"));
+                        }
+                        Call(keyboard, "ChangeKeyboardLayout", layout);
+                        Pump();
+                    }
                     Call(keyboard, "CloseMenu");
                 }
 

@@ -5,7 +5,7 @@ using System.Windows.Interop;
 
 partial class KeyboardWindow
 {
-    const double DesktopMenuRowHeight = 30;
+    const double MinMenuRowHeight = 30;
     Border dragKeyDockHost;
     FrameworkElement keyboardSurface;
     Grid dragKeyLayout, desktopHeaderBand;
@@ -15,6 +15,7 @@ partial class KeyboardWindow
     bool manualDragKeyMove;
     bool changingDragKeyDock;
     bool hasFloatingDragKeyPosition;
+    (Size Body, double ToolbarWidth, int FontPercent, bool HorizontalSuggestions, bool Emoji)? separateTopRow;
 
     bool IsDragKeyDocked => dragKeyDockHost?.Child != null;
     DragKeySize ToolbarSize => secureMode ? DragKeySize.SignInNormal : DragKeySize.FromSetting(cfg.SmallDragKeyIcons, cfg.DragKeyButtonGap, cfg.DragKeyGroupGap);
@@ -67,7 +68,6 @@ partial class KeyboardWindow
 
     void ApplyDesktopMenuLayout(bool titleVisible)
     {
-        desktopHeaderBand.Height = cfg.MenuAboveDragKey ? DesktopMenuRowHeight : double.NaN;
         desktopHeaderBand.Visibility = titleVisible || !cfg.MenuAboveDragKey ? Visibility.Visible : Visibility.Collapsed;
         UpdateDragKeyHostLocations();
     }
@@ -95,8 +95,15 @@ partial class KeyboardWindow
         {
             double left = dragKeyLayout.TranslatePoint(default, desktopHeaderBand).X + topLeft;
             double menuEnd = menuLayer.ActualWidth + 12;
-            double lastLeft = desktopHeaderBand.ActualWidth - DragKeyDocking.TopInset - ToolbarSize.HorizontalWidth * ToolbarDockScale;
-            inHeader = lastLeft >= menuEnd;
+            double toolbarWidth = ToolbarSize.HorizontalWidth * ToolbarDockScale;
+            double lastLeft = desktopHeaderBand.ActualWidth - DragKeyDocking.TopInset - toolbarWidth;
+            // Moving the toolbar below the menu shortens the keys and can shrink
+            // the menu. Don't move it straight back for the same frame and settings.
+            var layout = (desktopBodyRoot.RenderSize, toolbarWidth, cfg.KeyFontSizePercent, IsHorizontalSuggestionPlacement, IsDesktopEmojiKeyActive);
+            if (separateTopRow != layout) separateTopRow = null;
+            if (host == dragKeyDockHost && host.Parent == desktopHeaderBand && lastLeft < menuEnd)
+                separateTopRow = layout;
+            inHeader = separateTopRow == null && lastLeft >= menuEnd;
             if (inHeader) topLeft = Math.Clamp(left, menuEnd, lastLeft);
         }
         var parent = inHeader ? desktopHeaderBand : dragKeyLayout;

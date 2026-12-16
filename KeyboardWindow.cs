@@ -273,7 +273,7 @@ partial class KeyboardWindow : Window
         if (signInCompact)
             return SignInHeaderTotalHeight + SignInCompactSpacing + SignInCompactBottomSpacing + SignInCompactRows * keyRowHeight;
         double headerHeight = secureMode ? SignInHeaderTotalHeight
-            : cfg.MenuAboveDragKey ? DesktopMenuRowHeight : 25;
+            : MinMenuRowHeight;
         double headerGap = secureMode ? SignInHeaderGap : 8;
         double suggestionBarHeight = !secureMode && IsHorizontalSuggestionPlacement ? HorizontalSuggestionBarHeight : 0;
         double bottomHeight = secureMode ? SignInFullBottomSpacing : StatusRowHeight;
@@ -753,8 +753,11 @@ partial class KeyboardWindow : Window
             if (updateConnectionIconBox != null)
                 updateConnectionIconBox.Width = updateConnectionIconBox.Height = Math.Clamp(statusText.FontSize + 1.5, 11, 13.5);
         }
-        ScaleMenuText(fs);
+        if (!secureMode) ScaleMenuText(ScaledLegendSize(keyFontSize, cfg.KeyFontSizePercent), unitW);
     }
+
+    static double ScaledLegendSize(double baseSize, int percent, double textScale = SoftKeyKeyDesign.LegendTextScale)
+        => baseSize * textScale * percent / Settings.DefaultKeyFontSizePercent;
 
     internal static void SetKeyLegendSize(Button button, double baseSize, int percent, bool highContrastCorners = false,
         double maxKeyHeight = double.PositiveInfinity)
@@ -764,7 +767,7 @@ partial class KeyboardWindow : Window
             : layoutMode is 4 or 5 ? (highContrastCorners ? 0.94 : 1.00)
             : layoutMode is 1 or 2 ? (highContrastCorners ? 1.00 : 1.06)
             : SoftKeyKeyDesign.LegendTextScale;
-        button.FontSize = baseSize * textScale * percent / Settings.DefaultKeyFontSizePercent;
+        button.FontSize = ScaledLegendSize(baseSize, percent, textScale);
         double cornerRatio = highContrastCorners ? 0.76 : 0.70;
         double rawCorner = baseSize * cornerRatio * percent / Settings.DefaultKeyFontSizePercent;
         double heightCap = double.IsFinite(maxKeyHeight)
