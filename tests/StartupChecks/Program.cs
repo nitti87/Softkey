@@ -685,10 +685,12 @@ static class StartupChecks
         var storage = new JsonFileStorage(folder);
         try
         {
-            foreach (var (hiddenTitle, menuAbove) in new[] { (false, false), (true, false), (true, true) })
+            foreach (var (hiddenTitle, menuAbove, fontPercent, heightChange) in new[]
+                { (false, false, 100, 160), (true, false, 100, 160), (true, true, 100, 160),
+                  (true, true, 125, 35), (true, true, 75, 160) })
             {
                 storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false,
-                    HasPersonalKeyboardLayout = true, SmallDragKeyIcons = true,
+                    HasPersonalKeyboardLayout = true, KeyFontSizePercent = fontPercent, SmallDragKeyIcons = true,
                     DragKeyPlacement = DragKeyPlacement.Top, HideKeyboardTitleBar = hiddenTitle, MenuAboveDragKey = menuAbove });
                 KeyboardWindow Open()
                 {
@@ -703,7 +705,7 @@ static class StartupChecks
                 try
                 {
                     previous.Width += 180;
-                    previous.Height += 160;
+                    previous.Height += heightChange;
                     Pump();
                     frame = previous.ActualHeight;
                     keys = Field<Grid>(previous, "keyboardKeyGrid").ActualHeight;
@@ -716,7 +718,7 @@ static class StartupChecks
                 {
                     double restoredKeys = Field<Grid>(restored, "keyboardKeyGrid").ActualHeight;
                     Check(Math.Abs(restored.ActualHeight - frame) <= 1,
-                        $"the resized frame survives update restart (compact {hiddenTitle}, menu above {menuAbove}, {frame} to {restored.ActualHeight})");
+                        $"the resized frame survives update restart (compact {hiddenTitle}, menu above {menuAbove}, font {fontPercent}%, {frame} to {restored.ActualHeight})");
                     Check(Math.Abs(restoredKeys - keys) <= 1,
                         $"the key area keeps its height after update restart with a top dock (compact {hiddenTitle}, menu above {menuAbove}, {keys} to {restoredKeys})");
                 }
@@ -2332,6 +2334,7 @@ static class StartupChecks
         SuggestionHeight(output);
         DialogPlacement();
         DwellPause();
+        DesktopHeightAfterRestart();
         KeyboardVisibility(output);
         KeyboardSpacing(output);
         DragKeyPower(output);

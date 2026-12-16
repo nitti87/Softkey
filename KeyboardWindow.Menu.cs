@@ -146,17 +146,34 @@ partial class KeyboardWindow
     LowLevelMouseProc outsideClickProc;
     bool inOutsideClickCallback;
 
+    double MenuHeightForLayout(double unitWidth, double bandHeight)
+    {
+        double available = keyboardKeyGrid.ActualHeight + Math.Max(0, bandHeight - MinMenuRowHeight);
+        double upperSize = KeyboardLayout.LegendFontSize(available / KeyboardLayout.Rows.Length, unitWidth);
+        return Math.Max(MinMenuRowHeight, Math.Ceiling(10 + 1.4 * ScaledLegendSize(upperSize, cfg.KeyFontSizePercent)));
+    }
+
     void ScaleMenuText(double letterSize, double unitWidth)
     {
         // Use the combined space so rounding the menu row cannot resize the keys
         // back and forth. Header transitions measure both states at the same size.
         if (!changingKeyboardHeader)
         {
-            double available = keyboardKeyGrid.ActualHeight + Math.Max(0, desktopHeaderBand.ActualHeight - MinMenuRowHeight);
-            double upperSize = KeyboardLayout.LegendFontSize(available / KeyboardLayout.Rows.Length, unitWidth);
-            menuLayer.Height = Math.Max(MinMenuRowHeight, Math.Ceiling(10 + 1.4 * ScaledLegendSize(upperSize, cfg.KeyFontSizePercent)));
+            double height = MenuHeightForLayout(unitWidth, desktopHeaderBand.ActualHeight);
             if (KeyboardHeaderHidden && cfg.MenuAboveDragKey)
-                hiddenHeaderHeight = DesktopTitleBarTotalHeight + menuLayer.Height;
+            {
+                // A collapsed band measures zero. Include the missing row in its own
+                // height budget until the visible layout would choose the same size.
+                double next;
+                while ((next = MenuHeightForLayout(unitWidth, height)) > height) height = next;
+                if (hiddenHeaderHeight != DesktopTitleBarTotalHeight + height)
+                {
+                    hiddenHeaderHeight = DesktopTitleBarTotalHeight + height;
+                    // Window.SizeChanged can run before the resized keys have been measured.
+                    RememberKeyboardSize();
+                }
+            }
+            menuLayer.Height = height;
         }
         menuFontSize = letterSize;
         double inset = Math.Max(6, Math.Round(letterSize * 0.45));
