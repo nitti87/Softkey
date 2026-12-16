@@ -478,7 +478,7 @@ sealed class ProfileBackupWindow : Window
             if (selected == null) return ProfileBackupParts.None;
             var parts = ProfileBackupParts.None;
             foreach (var (part, row) in restoreRows)
-                if (row.Check.IsEnabled && row.Check.IsChecked == true) parts |= part;
+                if (selected.AvailableParts.HasFlag(part) && row.Check.IsChecked == true) parts |= part;
             return parts;
         }
     }
@@ -596,9 +596,9 @@ sealed class ProfileBackupWindow : Window
     internal void LoadFromPath(string path)
         => LoadSelection(() => ProfileBackup.Read(path), Path.GetFileName(path), path);
 
-    internal void LoadRecoveryPoint(ProfileBackup profile, DateTime localTime)
+    internal void LoadRecoveryPoint(ProfileBackup profile, string timeLabel)
     {
-        LoadSelection(() => profile, $"Återställningspunkt · {localTime:g}", null);
+        LoadSelection(() => profile, $"Återställningspunkt · {timeLabel}", null);
         // A desktop recovery should not change Windows startup unless explicitly requested.
         SetRestoreChecked(ProfileBackupParts.StartupAndEdge, false);
     }
@@ -607,6 +607,8 @@ sealed class ProfileBackupWindow : Window
     {
         restorePasswordField.Clear();
         selected = null;
+        selectedFileText.ToolTip = null;
+        selectedFileText.TextWrapping = path == null ? TextWrapping.Wrap : TextWrapping.NoWrap;
         restoreResult = null;
         RenderSignInResult();
         tabs.SelectedIndex = 1;
@@ -685,15 +687,26 @@ sealed class ProfileBackupWindow : Window
         {
             ShowFailure("Fel lösenord eller skadad säkerhetskopia. Kontrollera lösenordet och filen.");
         }
+        catch (OperationCanceledException)
+        {
+            ShowFailure("Återställningen avbröts. Kontrollera startvalen i Windows innan du försöker igen.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or SecurityException)
+        {
+            ShowFailure("Windows kunde inte bekräfta ändringen. Kontrollera startvalen och försök igen.");
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         {
             ShowFailure(string.IsNullOrWhiteSpace(ex.Message) ? "Återställningen kunde inte slutföras." : ex.Message);
         }
         finally
         {
-            if (cover != null) await cover.FinishAsync();
-            activeCover = null;
-            SetBusy(false);
+            try { await cover.FinishAsync(); }
+            finally
+            {
+                activeCover = null;
+                SetBusy(false);
+            }
         }
 
         if (restoreResult != null)

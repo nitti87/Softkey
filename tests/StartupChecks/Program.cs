@@ -1130,6 +1130,24 @@ static class StartupChecks
             kb = new KeyboardWindow(store);
             kb.EnablePreviewClose();
             ShowOffscreen(kb);
+            RecoveryStatusReport Report() => (RecoveryStatusReport)Call(kb, "BuildRecoveryStatus");
+            void SetSignIn(SoftKeyDriftStatus.Item item) =>
+                typeof(KeyboardWindow).GetField("latestDriftSnapshot", Fields).SetValue(kb,
+                    new SoftKeyDriftStatus.Snapshot(0, null, null, item));
+            Check(Report().Headline != "Allt startade som det ska" && Report().BadgeText != "Normal start",
+                "unknown boot state does not claim that Windows started normally");
+            typeof(KeyboardWindow).GetField("windowsStart", Fields).SetValue(kb, WindowsStart.Normal);
+            SetSignIn(new("Ej verifierad", "Saknar jämförelse"));
+            Check(!Report().SignInOk && !Report().SignInWarning,
+                "unverified sign-in files have a neutral chip");
+            SetSignIn(new("Ur synk", "Filerna skiljer sig", Warning: true));
+            Check(Report() is { HasWarning: true, SignInWarning: true, SignInOk: false, BadgeText: "Kontrollera" }
+                && Report().Notice == "Filerna skiljer sig" && Report().Headline != "Allt startade som det ska",
+                "a sign-in failure is reflected in the overall recovery status");
+            SetSignIn(new("I synk", "Verifierad", Good: true));
+            Check(Report() is { HasWarning: false, SignInOk: true, BadgeText: "Normal start" },
+                "verified sign-in files and a normal boot retain their positive status");
+            SetSignIn(null);
             kb.EnableRecovery(points, () => (WindowsStart.Interrupted, 7654));
             WaitUntil(() => Field<Task>(kb, "pendingRecovery").IsCompleted);
             Check(Field<bool>(kb, "recoveryPending") && Field<TextBlock>(kb, "statusText").Text.Contains("Oväntad")
@@ -1164,9 +1182,13 @@ static class StartupChecks
             Pump();
             Check(!Descendants<Button>(dialog).Any(b => b.IsVisible && Equals(b.Content, "Öppna Hjälpmedelscenter")),
                 "the Windows alternatives collapse without opening a recovery point");
-            Choices()[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var chosen = Choices().Last();
+            var timeLabel = Descendants<TextBlock>(chosen).First(t => t.Text.Contains('·')).Text;
+            chosen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitUntil(() => Field<ProfileBackupWindow>(kb, "profileBackupWindow") != null);
             var review = Field<ProfileBackupWindow>(kb, "profileBackupWindow");
+            Check(Field<TextBlock>(review, "selectedFileText").Text.EndsWith(timeLabel, StringComparison.Ordinal),
+                "recovery preview keeps the chosen time and any same-second sequence number");
             Check(!review.SelectedRestoreParts.HasFlag(ProfileBackupParts.StartupAndEdge)
                 && review.SelectedRestoreParts.HasFlag(ProfileBackupParts.Words) && kb.CurrentSettingsSnapshot().DwellMs == 1150,
                 "selection opens a preview and leaves Windows startup opt-in");
@@ -1187,6 +1209,8 @@ static class StartupChecks
             WaitUntil(() => Field<Task>(kb, "pendingRecovery").IsCompleted);
             Check(!Field<bool>(kb, "recoveryPending") && points.Open(points.Inspect().Points.First()).Words.ContainsKey("senare"),
                 "a reviewed boot resumes automatic backup without repeating the warning");
+            Check(Report() is { HasWarning: false, BadgeText: "Granskad" } && Report().Subtitle.Contains("oväntat"),
+                "reviewed restart keeps its history without a stale warning");
             if (output != null)
             {
                 Call(kb, "OpenRecovery");
@@ -1196,6 +1220,45 @@ static class StartupChecks
                 Render(cleanDialog, Path.Combine(output, "recovery-points-normal.png"));
                 cleanDialog.Close();
             }
+            const string checkpointFile = "profile-restore-status.json";
+            var beforePause = points.Inspect().Points;
+            Field<Settings>(kb, "cfg").DwellMs = 1210;
+            void SavePoint()
+            {
+                var save = (Task)Call(kb, "SaveRecoveryPointAsync");
+                WaitUntil(() => save.IsCompleted);
+                save.GetAwaiter().GetResult();
+            }
+            var pending = new ProfileRestoreCheckpoint(new string('F', 64), ProfileBackupParts.Words,
+                ProfileBackupParts.None, ProfileBackupParts.Words, []);
+            store.Save(checkpointFile, pending, keepBackup: false);
+            SavePoint();
+            Check(Report().RotationPaused && Report().Notice.Contains("Säkerhetskopia")
+                && points.Inspect().Points.SequenceEqual(beforePause),
+                "unfinished restore pauses automatic rotation and explains where to resume");
+            store.Save(checkpointFile, pending with { Completed = pending.Selected, Active = ProfileBackupParts.None },
+                keepBackup: false);
+            using (File.Open(Path.Combine(root.FullName, checkpointFile), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                SavePoint();
+                Check(Field<bool>(kb, "pointSaveFailed") && points.Inspect().Points.SequenceEqual(beforePause),
+                    "a temporarily unreadable checkpoint cannot rotate previously verified points");
+            }
+            SavePoint();
+            Check(!Report().RotationPaused && !Field<bool>(kb, "pointSaveFailed")
+                && points.Open(points.Inspect().Points.First()).Autoclick.DwellMs == 1210,
+                "rotation resumes when the completed checkpoint can be read again");
+
+            kb.EnableDriftStatusChecks(_ => new SoftKeyDriftStatus.Snapshot(0, null, null,
+                new("Ur synk", "Filerna skiljer sig", Warning: true)));
+            Call(kb, "OpenRecovery");
+            var live = Field<RecoveryWindow>(kb, "recoveryWindow");
+            WaitUntil(() => live.Reviewed);
+            var refresh = kb.RefreshDriftStatusAsync();
+            WaitUntil(() => refresh.IsCompleted);
+            Check(Descendants<TextBlock>(live).Any(t => t.IsVisible && t.Text == "Ur synk"),
+                "a late sign-in check updates the open recovery dialog");
+            live.Close();
             kb.Close();
             Check(!Field<DispatcherTimer>(kb, "recoveryTimer").IsEnabled, "closing the keyboard stops the backup schedule");
             Check(points.State.Load<WindowsRestartCheck.Run>("run.json", null) is { Closed: true },
@@ -1278,7 +1341,11 @@ static class StartupChecks
             var fallback = Descendants<Button>(reserve).Single(b => Equals(b.Content, "Windows skärmtangentbord"));
             Check(!hidden.IsVisible && fallback.IsVisible, "failed autostart offers the Windows keyboard independently of the main process");
             var output = Environment.GetEnvironmentVariable("SOFTKEY_RECOVERY_PREVIEW_DIR");
-            if (output != null) Render(reserve, Path.Combine(output, "startup-reserve.png"));
+            if (output != null)
+            {
+                Directory.CreateDirectory(output);
+                Render(reserve, Path.Combine(output, "startup-reserve.png"));
+            }
             reserve.ObserveDwell(null, new Native.POINT { X = 10, Y = 40 }, 0, 800, 25);
             for (int time = 100; time <= 1600; time += 100)
                 reserve.ObserveDwell(fallback, new Native.POINT { X = 100, Y = 40 }, time, 800, 25);
@@ -6107,6 +6174,19 @@ static class StartupChecks
         storage.Save("words.json", ranked.Select((word, i) => (word, score: 8 - i)).ToDictionary(x => x.word, x => x.score));
         var keyboard = new KeyboardWindow(storage);
         keyboard.EnablePreviewClose();
+        // A foreground event can arrive during ShowOffscreen. Keep real desktop focus
+        // out of this synthetic field test, including the first timer tick.
+        var field = new DesktopWordField((IntPtr)1, (IntPtr)2, "text");
+        var inputTarget = (field.Active, field.Focus);
+        bool unavailableRead = false;
+        typeof(KeyboardWindow).GetField("readDesktopTypingTarget", Fields)
+            .SetValue(keyboard, (Func<(IntPtr, IntPtr)>)(() => inputTarget));
+        typeof(KeyboardWindow).GetField("beginDisplayedWordFieldRead", Fields)
+            .SetValue(keyboard, (Func<(IntPtr, IntPtr), Task<(DesktopWordField, string)>>)(_ =>
+            {
+                unavailableRead = true;
+                return null;
+            }));
         try
         {
             keyboard.Width = keyboard.MinWidth;
@@ -6196,15 +6276,12 @@ static class StartupChecks
                 "the gap does not start an Autoclick dwell");
             cfg.AutoClick = false;
 
-            var field = new DesktopWordField((IntPtr)1, (IntPtr)2, "text");
             typeof(KeyboardWindow).GetField("focusedSuggestionField", Fields).SetValue(keyboard, field);
             typeof(KeyboardWindow).GetField("wordField", Fields).SetValue(keyboard, field);
             Call(keyboard, "RefreshWordFeedback");
-            var inputTarget = (field.Active, field.Focus);
-            typeof(KeyboardWindow).GetField("readDesktopTypingTarget", Fields)
-                .SetValue(keyboard, (Func<(IntPtr, IntPtr)>)(() => inputTarget));
+            unavailableRead = false;
             Call(keyboard, "PollDesktopTyping", null, EventArgs.Empty);
-            Check(Field<TextBlock>(keyboard, "statusText").Text == "prov" && Visible().SequenceEqual(compact),
+            Check(unavailableRead && Field<TextBlock>(keyboard, "statusText").Text == "prov" && Visible().SequenceEqual(compact),
                 "an unavailable focus sample leaves the word and suggestions visible");
 
             var status = Field<TextBlock>(keyboard, "statusText");
@@ -6749,6 +6826,13 @@ static class StartupChecks
                 "loading a full backup selects all 5 available parts and expands the unified unlock card in Återställ kopia");
             if (output != null) Render(backup, Path.Combine(output, "profile-backup-restore-expanded.png"));
 
+            var payload = ProfileBackup.Read(fullExportPath).EncryptedSavedTexts;
+            Check(!(payload with { SaltBase64 = "%%%" }).IsValidShape
+                && !(payload with { NonceBase64 = "AQ==" }).IsValidShape
+                && !(payload with { TagBase64 = "!!!!" }).IsValidShape
+                && !(payload with { CiphertextBase64 = "" }).IsValidShape,
+                "invalid encoded fields and wrong lengths are rejected before restoring saved entries");
+
             backup.SetRestorePassword("fel-lösenord");
             int dwellBeforeFailedRestore = Field<Settings>(keyboard, "cfg").DwellMs;
             var wrongPassTask = backup.RestoreSelectedAsync();
@@ -6760,6 +6844,8 @@ static class StartupChecks
 
             backup.SetRestorePassword("kopia-2026");
             var restoreTask = backup.RestoreSelectedAsync();
+            Check(backup.SelectedRestoreParts == ProfileBackupParts.All,
+                "temporarily disabling controls during restore keeps the selected parts visible");
             Pump(25);
             if (mockStartup.Pending != null && !mockStartup.Pending.Task.IsCompleted)
                 mockStartup.Pending.SetResult(mockStartup.Requested);
@@ -6843,6 +6929,19 @@ static class StartupChecks
                 "another backup file clears the previous Windows result and retry action");
 
             var recoveryParts = ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.Words;
+            var previousEdge = mockEdge;
+            string cancelledPath = Path.Combine(profile.FullName, "cancelled" + ProfileBackup.Extension);
+            ProfileBackup.Create(ProfileBackupParts.StartupAndEdge, new Settings(), new StartupChoices(true, false),
+                new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default), null).Write(cancelledPath);
+            backup.LoadFromPath(cancelledPath);
+            mockStartup.Pending = null;
+            var cancelled = backup.RestoreSelectedAsync();
+            for (int i = 0; i < 250 && mockStartup.Pending == null && !cancelled.IsCompleted; i++) Pump(20);
+            Check(mockStartup.Pending != null, "restoring changed Windows start choices requests confirmation");
+            mockStartup.Pending.SetCanceled();
+            Check(!FinishExport(cancelled) && !backup.IsRestoring && backup.ActiveCover == null && mockEdge == previousEdge
+                && Field<Border>(backup, "errorCard").IsVisible && ((UIElement)keyboard.Content).Opacity == 1,
+                "cancelled Windows confirmation preserves edge launch, shows the error and releases the keyboard");
             string interruptedPath = Path.Combine(profile.FullName, "interrupted" + ProfileBackup.Extension);
             ProfileBackup.Create(recoveryParts, new Settings { DwellMs = 975 }, mockStartup.State, mockEdge,
                 new Dictionary<string, int> { ["avbrottsprov"] = 1 }).Write(interruptedPath);
@@ -7488,6 +7587,8 @@ static class StartupChecks
                 ShowOffscreen(keyboard);
                 var current = warningSnapshot;
                 keyboard.EnableDriftStatusChecks(_ => current);
+                Check(Field<Func<Settings, SoftKeyDriftStatus.Snapshot>>(keyboard, "readDriftStatus") != null,
+                    "custom drift checks stay isolated from the installed edge launcher");
                 var refreshTask = keyboard.RefreshDriftStatusAsync();
                 for (int i = 0; i < 100 && !refreshTask.IsCompleted; i++) Pump(15);
                 var indicator = Field<Border>(keyboard, "updateIndicator");
@@ -8052,6 +8153,12 @@ static class StartupChecks
                 new SoftKeyDriftStatus.Item("Aktiv", "Redo", Good: true));
 
             var cleanKeyboard = new KeyboardWindow(storage);
+            var defaultKeyboard = new KeyboardWindow(storage);
+            defaultKeyboard.EnablePreviewClose();
+            defaultKeyboard.EnableDriftStatusChecks(initialSnapshot: cleanSnapshot);
+            Check(Field<Func<Settings, SoftKeyDriftStatus.Snapshot>>(defaultKeyboard, "readDriftStatus") == null,
+                "default drift checks retain the installed edge-launch recovery path");
+            defaultKeyboard.Close();
             Field<DispatcherTimer>(cleanKeyboard, "dwellTimer").Stop();
             cleanKeyboard.EnablePreviewClose();
             try

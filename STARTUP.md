@@ -12,6 +12,14 @@ Vid vanlig start och därefter var femte minut kontrolleras om profilen ändrats
 
 Autoklick, tangentbord, DragKey och ordlista ingår. Startup och Kantstart tas med när de kan läsas. Sparade lösenord, telefonnummer och e-postposter undantas. Använd **Arkiv → Säkerhetskopia** för en separat lösenordsskyddad export inför datorbyte eller som skydd vid diskfel. Förvara den på ett annat lagringsmedium.
 
+### Kontroll och återupptagning, 16 december 2026
+
+Efter granskningen visas **Granskad** om inga andra varningar finns. Orsaken till kontrollen står kvar i dialogen. Om Windows startlogg saknas framgår det i statusen. Inloggningskopian får en grön markering först när kontrollen lyckats. Statusen uppdateras även när dialogen redan är öppen.
+
+Om flera punkter har samma klockslag följer punktens nummer med till förhandsvisningen. Vid en avbruten återställning fortsätter du under **Arkiv → Säkerhetskopia → Återställ kopia** med samma kopia och samma urval. Om du valde en lokal punkt öppnar du den igen under **Arkiv → Återställning**. SoftKey behåller de tidigare punkterna så länge återställningen är ofullständig eller dess statusfil inte går att läsa.
+
+Om både Windows-startval och Kantstart ska ändras väntar SoftKey på att Windows bekräftar startvalen. Avbryter du den bekräftelsen behålls tidigare Kantstart. Delar som redan återställts, exempelvis Autoklick, kan då vara sparade.
+
 ## Profilskydd vid avbrott, 13 december 2026
 
 Om SoftKey vid start inte kan läsa en låst ordlista eller inställningsfil blir den delen skrivskyddad för resten av körningen. En äldre kopia kan användas tillfälligt. Om både huvudfil och reservkopia saknas kan en ny profil skapas som vanligt. Vid skadad JSON kan en läsbar reservkopia fortfarande användas för återställning.
@@ -27,6 +35,8 @@ I **Arkiv → Startup…** aktiveras funktionen på ett enda ställe under **Sta
 Med tangentbordet stängt börjar nedräkningen när pekaren förs in i aktiveringsytan. Håll kvar någonstans i ytan i två sekunder för att starta SoftKey. Nedräkningen avbryts om du lämnar ytan, datorn låses eller skrivbordet blir inaktivt.
 
 Valet gäller den aktuella Windows-användaren och kan slås på eller av i **Startup** utan administratörsgodkännande när övriga startval är oförändrade. Den signerade startkomponenten kör separat från tangentbordet och validerar installationen inför start. Den skickar ingen artificiell musinmatning. Uppdateraren pausar startprocessen vid filbyte.
+
+Den installerade skrivbordsappen kontrollerar Kantstart vid den återkommande driftkontrollen. Om Kantstart är aktiverad och processen har stannat försöker SoftKey starta den igen.
 
 ## Reservstart efter krasch på skrivbordet, 25 november 2026
 

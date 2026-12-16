@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -174,15 +175,16 @@ sealed record EncryptedSavedTextsPayload(int Iterations, int Count, string SaltB
     const int NonceBytes = 12;
     const int TagBytes = 16;
     const int KeyBytes = 32;
+    const int MaxCipherBytes = 4 * 1024 * 1024;
 
     public bool IsValidShape =>
         Version is 0 or CurrentVersion
         && Iterations is >= 100_000 and <= 1_000_000
         && Count is >= 0 and <= 10_000
-        && !string.IsNullOrWhiteSpace(SaltBase64)
-        && !string.IsNullOrWhiteSpace(NonceBase64)
-        && !string.IsNullOrWhiteSpace(TagBase64)
-        && CiphertextBase64 != null;
+        && Base64.IsValid(SaltBase64.AsSpan(), out int salt) && salt == SaltBytes
+        && Base64.IsValid(NonceBase64.AsSpan(), out int nonce) && nonce == NonceBytes
+        && Base64.IsValid(TagBase64.AsSpan(), out int tag) && tag == TagBytes
+        && Base64.IsValid(CiphertextBase64.AsSpan(), out int cipher) && cipher is > 0 and <= MaxCipherBytes;
 
     static byte[] AssociatedData(int version, int iterations, int count) =>
         Encoding.ASCII.GetBytes(FormattableString.Invariant($"SoftKey.SavedTexts.v{version}:{iterations}:{count}"));
@@ -252,12 +254,7 @@ sealed record EncryptedSavedTextsPayload(int Iterations, int Count, string SaltB
         byte[] salt = Convert.FromBase64String(SaltBase64);
         byte[] nonce = Convert.FromBase64String(NonceBase64);
         byte[] tag = Convert.FromBase64String(TagBase64);
-        if (salt.Length != SaltBytes || nonce.Length != NonceBytes || tag.Length != TagBytes)
-            throw new InvalidDataException();
-
         byte[] cipherBytes = Convert.FromBase64String(CiphertextBase64);
-        if (cipherBytes.Length > 4 * 1024 * 1024)
-            throw new InvalidDataException();
 
         byte[] key = deriveKey(salt);
         byte[] plainBytes = new byte[cipherBytes.Length];

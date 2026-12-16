@@ -107,8 +107,9 @@ sealed class RecoveryWindow : Window
     TextBlock heroNoticeText;
 
     internal bool Reviewed { get; private set; }
+    bool unreadablePoints;
 
-    internal RecoveryWindow(RecoveryPoints store, Func<RecoveryStatusReport> readStatus, Action<ProfileBackup, DateTime> preview,
+    internal RecoveryWindow(RecoveryPoints store, Func<RecoveryStatusReport> readStatus, Action<ProfileBackup, string> preview,
         Func<bool> testKeyboard, Func<bool> configureKeyboard)
     {
         Title = "Återställning";
@@ -235,7 +236,7 @@ sealed class RecoveryWindow : Window
         tryButton.Click += (_, _) => Launch(testKeyboard);
         settingsButton.Click += (_, _) => Launch(configureKeyboard);
 
-        async Task SelectAsync(RecoveryPoints.Point point)
+        async Task SelectAsync(RecoveryPoints.Point point, string timeLabel)
         {
             if (!IsVisible || !entriesPanel.IsEnabled) return;
             entriesPanel.IsEnabled = false;
@@ -244,7 +245,7 @@ sealed class RecoveryWindow : Window
                 var verified = await Task.Run(() => store.Open(point));
                 if (!IsVisible) return;
                 Close();
-                preview(verified, point.CreatedUtc.ToLocalTime());
+                preview(verified, timeLabel);
             }
             catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
             {
@@ -262,8 +263,8 @@ sealed class RecoveryWindow : Window
                 var index = await Task.Run(store.Inspect);
                 if (!IsLoaded) return;
 
-                var liveStatus = readStatus();
-                ApplyHeroStatus(liveStatus, index);
+                unreadablePoints = index.Unreadable > 0;
+                RefreshStatus(readStatus());
                 pointsCountText.Text = $"{index.Points.Length} av {RecoveryPoints.Limit}";
 
                 entriesPanel.Children.Clear();
@@ -279,7 +280,7 @@ sealed class RecoveryWindow : Window
                         var localTime = point.CreatedUtc.ToLocalTime();
                         string label = FormatRelativeTime(localTime);
                         if (!displayedTimes.Add(label)) label += $" · nr {i + 1}";
-                        var card = BuildPointCard(localTime, label, i, () => _ = SelectAsync(point));
+                        var card = BuildPointCard(localTime, label, i, () => _ = SelectAsync(point, label));
                         if (i < index.Points.Length - 1)
                             card.Margin = new Thickness(0, 0, 0, 8);
                         entriesPanel.Children.Add(card);
@@ -300,7 +301,13 @@ sealed class RecoveryWindow : Window
             }
             catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
             {
-                if (IsLoaded) Error("Återställningspunkterna kunde inte kontrolleras.");
+                if (!IsLoaded) return;
+                entriesPanel.Children.Clear();
+                timelineLine.Visibility = Visibility.Collapsed;
+                pointsCountText.Text = "Ej kontrollerade";
+                unreadablePoints = true;
+                RefreshStatus(readStatus());
+                Error("Återställningspunkterna kunde inte kontrolleras.");
             }
         }
     }
@@ -403,16 +410,16 @@ sealed class RecoveryWindow : Window
         };
     }
 
-    void ApplyHeroStatus(RecoveryStatusReport status, RecoveryPoints.Index index)
+    internal void RefreshStatus(RecoveryStatusReport status)
     {
-        bool warn = status.HasWarning || index.Unreadable > 0;
+        bool warn = status.HasWarning || unreadablePoints;
         heroCard.BorderBrush = warn ? SoftKeyPopupDesign.ErrorBorder : SoftKeyPopupDesign.CardBorder;
         heroTile.Background = warn ? SoftKeyPopupDesign.ErrorSurface : OkBg;
         heroGlyph.Data = Geometry.Parse(warn ? ShieldWarnGlyph : ShieldOkGlyph);
         heroGlyph.Stroke = warn ? SoftKeyPopupDesign.ErrorText : OkFg;
-        heroTitle.Text = status.Headline;
+        heroTitle.Text = unreadablePoints && !status.HasWarning ? "Problem med återställningspunkterna" : status.Headline;
         heroSubtitle.Text = status.Subtitle;
-        heroBadgeText.Text = status.BadgeText;
+        heroBadgeText.Text = unreadablePoints && !status.HasWarning ? "Kontrollera" : status.BadgeText;
         heroBadge.Background = warn ? SoftKeyPopupDesign.ErrorSurface : OkBg;
         heroBadge.BorderBrush = warn ? SoftKeyPopupDesign.ErrorBorder : OkBorder;
         heroBadgeText.Foreground = warn ? SoftKeyPopupDesign.ErrorText : OkFg;

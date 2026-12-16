@@ -15,10 +15,17 @@ partial class KeyboardWindow
     Task pendingRecovery;
     WindowsStart windowsStart;
     long recoveryBoot;
-    bool recoveryPending, pointSaveFailed, incompleteStartupCopy, recoveryStopped;
+    bool recoveryPending, restorePending, pointSaveFailed, incompleteStartupCopy, recoveryStopped;
     string RecoveryNotice => recoveryPending
         ? (windowsStart == WindowsStart.Interrupted ? "Oväntad omstart" : "Avbruten körning") + " · Arkiv → Återställning"
+        : restorePending ? "Återställning pågår eller är avbruten · Arkiv → Säkerhetskopia"
         : pointSaveFailed ? "Kunde inte spara återställningspunkt · Arkiv → Återställning" : null;
+
+    void RefreshRecoveryStatus()
+    {
+        RefreshStatusText();
+        recoveryWindow?.RefreshStatus(BuildRecoveryStatus());
+    }
 
     // Called only by the desktop entry point after the visible keyboard has reported ready.
     internal void EnableRecovery(RecoveryPoints points, Func<(WindowsStart State, long Boot)> readBoot = null)
@@ -67,7 +74,7 @@ partial class KeyboardWindow
             windowsStart = boot.State;
             recoveryBoot = boot.Boot;
             recoveryPending = boot.pending;
-            RefreshStatusText();
+            RefreshRecoveryStatus();
             if (recoveryPending)
             {
                 // Check the existing points before rotating anything. Never restore without selection.
@@ -80,7 +87,7 @@ partial class KeyboardWindow
         }
         catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
         {
-            if (!recoveryStopped) { pointSaveFailed = true; RefreshStatusText(); }
+            if (!recoveryStopped) { pointSaveFailed = true; RefreshRecoveryStatus(); }
         }
     }
 
@@ -100,9 +107,9 @@ partial class KeyboardWindow
             var dictionary = new Dictionary<string, int>(words);
             var startup = BackupStartupServiceOverride ?? (useInstalledLayout ? new StartupClient(settings) : null);
             var readEdge = BackupReadEdgeLaunchOverride;
-            bool partial = await Task.Run(() =>
+            var result = await Task.Run(() =>
             {
-                if (ReadRestoreCheckpoint() is { IsComplete: false }) return false;
+                if (ReadRestoreCheckpoint(requireReadable: true) is { IsComplete: false }) return (Paused: true, Partial: false);
                 StartupChoices choices = null;
                 EdgeLaunchConfiguration edge = null;
                 if (startup != null)
@@ -116,56 +123,68 @@ partial class KeyboardWindow
                 }
                 var backup = ProfileBackup.Create(ProfileBackupParts.DefaultExport, settings, choices, edge, dictionary);
                 recoveryPoints.Save(backup);
-                return startup != null && backup.Startup == null;
+                return (Paused: false, Partial: startup != null && backup.Startup == null);
             });
             if (recoveryStopped) return;
-            incompleteStartupCopy = partial;
-            pointSaveFailed = false;
+            restorePending = result.Paused;
+            if (!restorePending)
+            {
+                incompleteStartupCopy = result.Partial;
+                pointSaveFailed = false;
+            }
         }
         catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex)) { pointSaveFailed = true; }
-        if (!recoveryStopped) RefreshStatusText();
+        if (!recoveryStopped) RefreshRecoveryStatus();
     }
 
     RecoveryStatusReport BuildRecoveryStatus()
     {
         var snapshot = latestDriftSnapshot;
-        bool restartAlert = windowsStart is WindowsStart.Interrupted or WindowsStart.UnfinishedSession;
+        bool reviewedRestart = !recoveryPending && windowsStart is WindowsStart.Interrupted or WindowsStart.UnfinishedSession;
         bool profileAlert = ProfileWarning != null;
         bool privilegeWarning = snapshot?.AutoclickAndPrivilege?.Warning == true;
-        bool hasWarning = restartAlert || profileAlert || pointSaveFailed || incompleteStartupCopy || privilegeWarning;
+        bool signInWarning = snapshot?.SignIn?.Warning == true;
+        bool hasWarning = recoveryPending || restorePending || profileAlert || pointSaveFailed || incompleteStartupCopy
+            || privilegeWarning || signInWarning;
 
         string headline = windowsStart switch
         {
-            WindowsStart.Interrupted => "Oväntad omstart",
-            WindowsStart.UnfinishedSession => "Avbruten körning upptäcktes",
+            WindowsStart.Interrupted when recoveryPending => "Oväntad omstart",
+            WindowsStart.UnfinishedSession when recoveryPending => "Avbruten körning upptäcktes",
             _ when profileAlert => "Profilen behöver kontrolleras",
+            _ when restorePending => "Återställningen är inte klar",
             _ when pointSaveFailed => "Kunde inte spara återställningspunkt",
             _ when incompleteStartupCopy => "Startval saknas i senaste punkten",
+            _ when signInWarning => "Kontrollera Windows-inloggningen",
+            _ when privilegeWarning => "Kontrollera Autoklick",
+            _ when reviewedRestart => "Starten har granskats",
+            WindowsStart.Unknown => "SoftKey är igång",
             _ => "Allt startade som det ska"
         };
 
         string subtitle = windowsStart switch
         {
+            _ when profileAlert => ProfileWarning,
             WindowsStart.Interrupted => "Windows startade om oväntat före denna session",
             WindowsStart.UnfinishedSession => "SoftKey avslutades inte normalt före omstarten",
-            _ when profileAlert => ProfileWarning,
             WindowsStart.Normal => "Tangentbordet svarar  ·  Profilen är inläst",
             _ => "Tangentbordet svarar  ·  Startloggen kunde inte bekräftas"
         };
 
         string badge = recoveryPending ? "Kontroll krävs"
             : hasWarning ? "Kontrollera"
+            : reviewedRestart ? "Granskad"
             : windowsStart == WindowsStart.Normal ? "Normal start" : "Aktiv";
 
         string signInState = snapshot?.SignIn?.State ?? "Ej kontrollerad";
-        bool signInWarning = snapshot?.SignIn?.Warning == true;
-        bool signInOk = snapshot?.SignIn is { Warning: false }
-            && !string.Equals(signInState, "Av", StringComparison.OrdinalIgnoreCase);
+        bool signInOk = snapshot?.SignIn is { Good: true, Warning: false };
 
         string notice = recoveryPending
             ? "Nya återställningspunkter är pausade för att skydda tidigare kopior."
+            : restorePending ? "Nya återställningspunkter är pausade. Fortsätt under Arkiv → Säkerhetskopia."
             : pointSaveFailed ? "Kunde inte spara den senaste återställningspunkten lokalt."
             : incompleteStartupCopy ? "Startvalen kunde inte tas med i den senaste punkten."
+            : signInWarning ? snapshot.SignIn.Detail
             : privilegeWarning ? snapshot.AutoclickAndPrivilege.Detail : null;
 
         return new RecoveryStatusReport(
@@ -179,7 +198,7 @@ partial class KeyboardWindow
             signInState,
             signInOk,
             signInWarning,
-            recoveryPending,
+            recoveryPending || restorePending,
             notice);
     }
 
@@ -213,10 +232,10 @@ partial class KeyboardWindow
         }
     }
 
-    void ReviewRecovery(ProfileBackup profile, DateTime localTime)
+    void ReviewRecovery(ProfileBackup profile, string timeLabel)
     {
         if (desktopSessionSuspended || recoveryStopped || !IsLoaded) return;
         OpenProfileBackup();
-        profileBackupWindow?.LoadRecoveryPoint(profile, localTime);
+        profileBackupWindow?.LoadRecoveryPoint(profile, timeLabel);
     }
 }

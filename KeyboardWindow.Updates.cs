@@ -83,7 +83,8 @@ partial class KeyboardWindow
         SoftKeyDriftStatus.Snapshot initialSnapshot = null)
     {
         if (secureMode || driftStatusTimer != null) return;
-        readDriftStatus = reader ?? SoftKeyDriftStatus.Read;
+        // A custom reader must not start the installed edge launcher.
+        readDriftStatus = reader;
         driftStatusTimer = new DispatcherTimer(DispatcherPriority.Background);
         driftStatusTimer.Tick += CheckDriftStatusOnTimer;
         Closed += (_, _) =>
@@ -386,12 +387,13 @@ partial class KeyboardWindow
     {
         var settingsCopy = cfg.Clone();
         var reader = readDriftStatus ?? SoftKeyDriftStatus.Read;
-        bool ensureEdgeLaunch = useInstalledLayout && readDriftStatus == null;
+        bool ensureEdgeLaunch = useInstalledLayout && readDriftStatus == null && !desktopSessionSuspended;
+        var cancellation = updateCancellation.Token;
         try
         {
             var snapshot = await Task.Run(() =>
             {
-                if (ensureEdgeLaunch) EdgeLaunch.EnsureRunning();
+                if (ensureEdgeLaunch) EdgeLaunch.EnsureRunning(cancellation);
                 return reader(settingsCopy);
             });
             if (updateCancellationDisposed || updateCancellation.IsCancellationRequested) return latestDriftSnapshot;
@@ -399,6 +401,7 @@ partial class KeyboardWindow
             lastDriftCheckTick = Environment.TickCount64;
             RefreshUpdateIndicator();
             driftStatusWindow?.ApplySnapshot(snapshot);
+            recoveryWindow?.RefreshStatus(BuildRecoveryStatus());
             return snapshot;
         }
         finally

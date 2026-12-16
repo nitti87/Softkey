@@ -137,6 +137,7 @@ partial class KeyboardWindow
             exportSecretsAuthorized = false;
             window.InputAvailabilityChanged -= RefreshDialogKeys;
             profileBackupWindow = null;
+            if (recoveryPoints != null && !recoveryStopped) RefreshRecoveryStatus();
             SetMainWindowActionsAvailable(true);
             SuppressCurrentDwell();
             if (!desktopSessionSuspended)
@@ -323,6 +324,7 @@ partial class KeyboardWindow
             if (!storage.Save(RestoreCheckpointFile, next, keepBackup: false, repairInvalid: true))
                 throw new InvalidOperationException("Kunde inte spara återställningens läge. Försök igen.");
             checkpoint = next;
+            restorePending = !next.IsComplete;
         }
 
         async Task PauseStepAsync()
@@ -379,19 +381,23 @@ partial class KeyboardWindow
                         "Verkställer Windows-startval och kantstart…",
                         showWindowsHint: choicesNeedApply && BackupStartupServiceOverride == null);
                     await PauseStepAsync();
-                    if (!ApplyBackupEdgeConfiguration(backup.Startup.EdgeLaunch))
-                        throw new InvalidOperationException("Kantstarten kunde inte återställas.");
                     if (choicesNeedApply)
                     {
+                        int startupStep = currentStep;
                         var progress = new Progress<StartupProgress>(p =>
                         {
-                            if (!string.IsNullOrWhiteSpace(p.Message))
-                                cover?.ReportStep(currentStep, steps.Count, part, completed, p.Message, showWindowsHint: BackupStartupServiceOverride == null);
+                            if (startupStep == currentStep && !completed.HasFlag(part) && cover?.IsVisible == true
+                                && !string.IsNullOrWhiteSpace(p.Message))
+                                cover.ReportStep(currentStep, steps.Count, part, completed, p.Message, showWindowsHint: BackupStartupServiceOverride == null);
                         });
                         var actual = await startupService.ApplyAsync(backup.Startup.Choices, progress);
                         if (!backup.Startup.Choices.Matches(actual))
                             throw new InvalidOperationException("Windows kunde inte bekräfta startinställningarna.");
                     }
+                    if (!ApplyBackupEdgeConfiguration(backup.Startup.EdgeLaunch))
+                        throw new InvalidOperationException(choicesNeedApply
+                            ? "Windows-startvalen sparades men Kantstarten kunde inte återställas."
+                            : "Kantstarten kunde inte återställas.");
                     break;
 
                 case ProfileBackupParts.Words:
@@ -442,10 +448,17 @@ partial class KeyboardWindow
             signInRequests.Add(new(part, label, request));
     }
 
-    ProfileRestoreCheckpoint ReadRestoreCheckpoint() =>
-        storage?.Load<ProfileRestoreCheckpoint>(RestoreCheckpointFile, null, useBackup: false) is
-            { Fingerprint.Length: 64, SignIn: not null } checkpoint && checkpoint.SignIn.All(step => step?.Request != null)
-            ? checkpoint : null;
+    ProfileRestoreCheckpoint ReadRestoreCheckpoint(bool requireReadable = false)
+    {
+        if (storage == null) return null;
+        var result = storage.ReadCurrent<ProfileRestoreCheckpoint>(RestoreCheckpointFile, out var checkpoint);
+        if (result == JsonFileStorage.ReadResult.Missing) return null;
+        if (result == JsonFileStorage.ReadResult.Valid && checkpoint is { Fingerprint.Length: 64, SignIn: not null }
+            && checkpoint.SignIn.All(step => step?.Request != null)) return checkpoint;
+        // Automatic rotation must not replace good copies with a possibly half-restored profile.
+        if (requireReadable) throw new InvalidDataException("Återställningens läge kunde inte läsas.");
+        return null;
+    }
 
     static Task ApplyBackupSignInAsync(StartupRequest request)
     {
