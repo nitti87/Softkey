@@ -152,7 +152,7 @@ static class SoftKeySettingsDesign
     }
 
     public static FrameworkElement SliderRow(string label, Slider slider, int value, int minimum, int maximum,
-        int step, string unit, Slider scaleWith = null)
+        int step, string unit, Slider scaleWith = null, Func<int, string> formatValue = null)
     {
         ConfigureSlider(slider, label, value, minimum, maximum, step);
 
@@ -177,7 +177,7 @@ static class SoftKeySettingsDesign
         {
             int chosen = (int)slider.Value;
             int scaled = scaleWith is { Value: > 0 } ? KeyboardLayout.ScaledGap(chosen, (int)scaleWith.Value) : chosen;
-            amount.Text = scaled == chosen ? $"{chosen} {unit}" : $"{chosen} → {scaled} {unit}";
+            amount.Text = formatValue?.Invoke(chosen) ?? (scaled == chosen ? $"{chosen} {unit}" : $"{chosen} → {scaled} {unit}");
             stepDown.IsEnabled = slider.Value > slider.Minimum;
             stepUp.IsEnabled = slider.Value < slider.Maximum;
             stepDown.Opacity = stepDown.IsEnabled ? 1 : 0.45;

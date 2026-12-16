@@ -65,6 +65,8 @@ class SoftKeyCheckBox : CheckBox
         HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
 
+    public static SoftKeyCheckBox InlineSwitch(string title, string description) => InlineSwitch(OptionContent(title, description));
+
     public static SoftKeyCheckBox InlineSwitch(UIElement content, double horizontalPadding = 6, double verticalPadding = 5) => new()
     {
         Content = content, Template = InlineSwitchTemplate,

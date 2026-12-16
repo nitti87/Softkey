@@ -255,6 +255,10 @@ static class Native
     // Gör att fönstret aldrig tar fokus när man klickar på det (WS_EX_NOACTIVATE)
     public static void NoActivate(IntPtr h) => SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x08000000);
 
+    // A layered overlay must also pass pointer clicks to the window underneath.
+    internal static void MakePassiveOverlay(IntPtr h) =>
+        SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x08000000 | 0x00000020); // WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+
     public const int WmSysCommand = 0x0112;
     public const int WmMouseActivate = 0x0021;
     public const int WmNcCalcSize = 0x0083;

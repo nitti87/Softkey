@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 enum EdgeLaunchPosition
 {
@@ -9,11 +10,20 @@ enum EdgeLaunchPosition
 sealed record EdgeLaunchSettings(EdgeLaunchPosition Position, int SizePercent)
 {
     public const int MinSize = 1, MaxSize = 20;
+    public const int MinHold = 1000, MaxHold = 4000, HoldStep = 250;
+    public int HoldMilliseconds { get; init; } = 2000;
+    public bool MovementTolerance { get; init; } = true;
     public static readonly EdgeLaunchSettings Default = new(EdgeLaunchPosition.TopRight, 6);
 
-    public EdgeLaunchSettings Normalize() => new(
-        Enum.IsDefined(Position) ? Position : Default.Position,
-        Math.Clamp(SizePercent, MinSize, MaxSize));
+    public EdgeLaunchSettings Normalize() => this with
+    {
+        Position = Enum.IsDefined(Position) ? Position : Default.Position,
+        SizePercent = Math.Clamp(SizePercent, MinSize, MaxSize),
+        HoldMilliseconds = (Math.Clamp(HoldMilliseconds, MinHold, MaxHold) + HoldStep / 2) / HoldStep * HoldStep
+    };
+
+    internal static string Seconds(int ms) =>
+        (ms / 1000.0).ToString("0.0#", CultureInfo.GetCultureInfo("sv-SE")) + " s";
 
     public Native.RECT Target(Native.RECT area)
     {
@@ -44,8 +54,9 @@ sealed record EdgeLaunchSettings(EdgeLaunchPosition Position, int SizePercent)
         return new Native.RECT { Left = x, Top = y, Right = x + width, Bottom = y + height };
     }
 
-    public static bool Contains(Native.RECT target, Native.POINT point) =>
-        point.X >= target.Left && point.X < target.Right && point.Y >= target.Top && point.Y < target.Bottom;
+    public static bool Contains(Native.RECT target, Native.POINT point, int margin = 0) =>
+        point.X >= target.Left - margin && point.X < target.Right + margin
+        && point.Y >= target.Top - margin && point.Y < target.Bottom + margin;
 }
 
 sealed record EdgeLaunchConfiguration(bool Enabled, EdgeLaunchSettings Settings);

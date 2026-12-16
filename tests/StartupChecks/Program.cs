@@ -2190,7 +2190,7 @@ static class StartupChecks
         var cornerPage = Field<EdgeLaunchSettingsPage>(cornerWindow, "edgeSettings");
         var edgeTabItem = (TabItem)cornerTabs.Items[1];
         Check(cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0 && !edgeTabItem.IsEnabled
-            && !Descendants<SoftKeyCheckBox>(cornerPage).Any()
+            && Descendants<SoftKeyCheckBox>(cornerPage).Single() == Field<SoftKeyCheckBox>(cornerPage, "tolerance")
             && Descendants<TextBlock>(cornerWindow).Any(t => t.Text == "Reservstart med mus")
             && !Descendants<TextBlock>(cornerWindow).Any(t => t.Text.Contains("HeadMouse", StringComparison.Ordinal)),
             "Kantstart has no duplicate toggle, Startup uses Reservstart med mus, and stays disabled until activated on Startval");
@@ -2215,14 +2215,49 @@ static class StartupChecks
         Pump(200);
         var shown = Field<TextBlock>(cornerPage, "previewSize");
         Check(cornerPage.IsVisible && shown.Text.StartsWith("Nederkant", StringComparison.Ordinal)
-            && Field<TextBlock>(cornerPage, "sizeBadgeText").Text.StartsWith("12 % · ", StringComparison.Ordinal)
+            && shown.Text.Contains(" × ") && size.Value == 12
             && cornerPage.Settings == new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 12),
             "placement chips and quick-preset buttons update the corner-launch preview while the draft is open");
+        var time = Field<Slider>(cornerPage, "holdTime");
+        var tolerance = Field<SoftKeyCheckBox>(cornerPage, "tolerance");
+        var play = Field<Button>(cornerPage, "play");
+        Check(time.Minimum == 1000 && time.Maximum == 4000 && time.TickFrequency == 250
+            && time.Value == 2000 && tolerance.IsChecked == true,
+            "Kantstart keeps the two second default and offers quarter-second steps and movement tolerance");
+        time.Value = 1250;
+        tolerance.IsChecked = false;
+        play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var demo = Field<EdgeLaunchFlyout>(cornerPage, "preview");
+        Check(demo is { IsVisible: true } && demo.Owner == cornerWindow && cornerWindow.IsVisible
+            && Field<TextBlock>(demo, "remaining").Text == "1,25 s" && !cornerSaved.Enabled && cornerService.Calls == 0,
+            "Play uses the unsaved duration on the real screen without applying settings or starting the keyboard");
+        play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!demo.IsVisible && Field<EdgeLaunchFlyout>(cornerPage, "preview") == null,
+            "Stop closes only the test display");
+        play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump(1450);
+        Check(Field<EdgeLaunchFlyout>(cornerPage, "preview") == null && cornerWindow.IsVisible
+            && cornerService.Calls == 0 && !cornerSaved.Enabled, "playback ends without saving or starting SoftKey");
         Render(cornerWindow, Path.Combine(output, "startup-edge-preview.png"));
         cornerWindow.ApplyAsync(false).GetAwaiter().GetResult();
-        Check(cornerSaved == new EdgeLaunchConfiguration(true, new(EdgeLaunchPosition.Bottom, 12))
+        var desiredEdge = new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 12) { HoldMilliseconds = 1250, MovementTolerance = false };
+        Check(cornerSaved == new EdgeLaunchConfiguration(true, desiredEdge)
             && cornerService.Calls == 0 && !cornerApply.IsEnabled,
             "saving only edge settings applies the exact preview directly without invoking the elevated StartupClient");
+        play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        time.Value = 4000;
+        Check(cornerApply.IsEnabled && cornerSaved.Settings == desiredEdge && Field<EdgeLaunchFlyout>(cornerPage, "preview") == null,
+            "editing the delay stops playback and keeps saved settings intact");
+        time.Value = 1250;
+        tolerance.IsChecked = true;
+        Check(cornerApply.IsEnabled, "tolerance alone enables Apply");
+        tolerance.IsChecked = false;
+        Check(!cornerApply.IsEnabled, "the saved delay and tolerance load without pending changes");
+        play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        cornerTabs.SelectedIndex = 0;
+        Check(Field<EdgeLaunchFlyout>(cornerPage, "preview") == null && !cornerApply.IsEnabled,
+            "leaving Kantstart closes the preview without creating a pending edit");
+        cornerTabs.SelectedIndex = 1;
         size.Value = 14;
         Check(cornerApply.IsEnabled && cornerSaved.Settings.SizePercent == 12,
             "editing only the size keeps the live activation area unchanged until Apply");
@@ -2239,36 +2274,30 @@ static class StartupChecks
             "a failed corner launch change keeps Startup open with a visible error");
         cornerWindow.Close();
 
-        var flyoutWindow = new Window
+        var flyout = new EdgeLaunchFlyout();
+        try
         {
-            Title = "Starta SoftKey", ShowActivated = false, ShowInTaskbar = false,
-            Content = EdgeLaunch.CreateFlyoutCard(out var flyoutProgress, out var flyoutVisuals)
-        };
-        SoftKeyPopupDesign.ConfigureWindow(flyoutWindow);
-        flyoutWindow.SizeToContent = SizeToContent.Manual;
-        flyoutWindow.WindowStartupLocation = WindowStartupLocation.Manual;
-        flyoutProgress.Value = 0.65;
-        flyoutWindow.Show();
-        var flyoutDpi = VisualTreeHelper.GetDpi(flyoutWindow);
-        var wideZone = new Native.RECT { Left = -10000, Top = -10000, Right = -10000 + (int)Math.Round(320 * flyoutDpi.DpiScaleX), Bottom = -10000 + (int)Math.Round(96 * flyoutDpi.DpiScaleY) };
-        EdgeLaunch.PositionFlyoutToZone(flyoutWindow, flyoutVisuals, wideZone);
-        Pump();
-        Check(Math.Abs(flyoutWindow.ActualWidth * flyoutDpi.DpiScaleX - (wideZone.Right - wideZone.Left)) <= 1.5
-            && Math.Abs(flyoutWindow.ActualHeight * flyoutDpi.DpiScaleY - (wideZone.Bottom - wideZone.Top)) <= 1.5
-            && Descendants<TextBlock>(flyoutWindow).Any(t => t.Text == "Starta SoftKey")
-            && flyoutProgress.Value == 0.65,
-            "the edge-launch flyout window matches the exact width and height of a wide activation zone");
-        Render(flyoutWindow, Path.Combine(output, "edge-launch-flyout.png"));
-
-        var smallZone = new Native.RECT { Left = -10000, Top = -10000, Right = -10000 + (int)Math.Round(64 * flyoutDpi.DpiScaleX), Bottom = -10000 + (int)Math.Round(64 * flyoutDpi.DpiScaleY) };
-        EdgeLaunch.PositionFlyoutToZone(flyoutWindow, flyoutVisuals, smallZone);
-        Pump();
-        Check(Math.Abs(flyoutWindow.ActualWidth * flyoutDpi.DpiScaleX - (smallZone.Right - smallZone.Left)) <= 1.5
-            && Math.Abs(flyoutWindow.ActualHeight * flyoutDpi.DpiScaleY - (smallZone.Bottom - smallZone.Top)) <= 1.5,
-            "the edge-launch flyout window shrinks cleanly to match a small corner activation zone");
-        Render(flyoutWindow, Path.Combine(output, "edge-launch-flyout-small.png"));
-        flyoutWindow.Close();
-
+            var work = new Native.RECT { Left = -10000, Top = -10000, Right = -8080, Bottom = -8920 };
+            var settings = new EdgeLaunchSettings(EdgeLaunchPosition.Right, 12);
+            Check(flyout.Position(work, settings), "position a countdown next to a vertical edge");
+            flyout.UpdateCountdown(1200);
+            flyout.Show();
+            Pump();
+            Check(Field<TextBlock>(flyout, "remaining").Text == "0,8 s" && Field<TextBlock>(flyout, "label").Text == "Starta SoftKey",
+                "a numeric countdown stays visible next to the progress bar");
+            Render(flyout, Path.Combine(output, "edge-launch-flyout.png"));
+            flyout.Hide();
+            Check(flyout.Position(work, new EdgeLaunchSettings(EdgeLaunchPosition.TopRight, 1)),
+                "the smallest corner supports the same countdown");
+            flyout.UpdateCountdown(1200, paused: true);
+            flyout.Show();
+            Pump();
+            var card = Field<Viewbox>(flyout, "card");
+            Check(card.ActualWidth >= 223 && card.ActualHeight >= 61 && Field<TextBlock>(flyout, "label").Text == "Pausad",
+                "a small corner never shrinks the paused countdown on a normal display");
+            Render(flyout, Path.Combine(output, "edge-launch-flyout-small.png"));
+        }
+        finally { flyout.Close(); }
         CornerLaunchGesture();
         EdgeLaunchGeometry();
         ProfileBackupRoundTrip();
@@ -5928,37 +5957,54 @@ static class StartupChecks
 
     static void CornerLaunchGesture()
     {
-        var gesture = new EdgeLaunchGesture();
-        Check(gesture.Observe(false, 0) == null, "outside the chosen area the launcher stays hidden");
-        Check(gesture.Observe(true, 100) == 0, "entering the configured target starts a fresh countdown");
-        for (int time = 200; time < 1200; time += 100) gesture.Observe(true, time);
-        Check(gesture.Observe(false, 1200) == null && gesture.Observe(true, 1300) == 0,
-            "leaving the activation area cancels the countdown");
-        Check(gesture.Observe(true, 3100) == 0, "missing motion samples restart the countdown");
-        for (int time = 3200; time < 5100; time += 100) gesture.Observe(true, time);
-        Check(gesture.Observe(true, 5100) == 1 && gesture.Observe(true, 5200) == null,
-            "two seconds of continuous dwell launches once until the pointer leaves");
+        var old = JsonSerializer.Deserialize<EdgeLaunchSettings>("""{"Position":3,"SizePercent":9}""");
+        Check(old == new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) && old.HoldMilliseconds == 2000 && old.MovementTolerance,
+            "old edge settings retain placement and size with safe defaults for missing fields");
+        Check((old with { HoldMilliseconds = -1 }).Normalize().HoldMilliseconds == 1000
+            && (old with { HoldMilliseconds = int.MaxValue }).Normalize().HoldMilliseconds == 4000
+            && (old with { HoldMilliseconds = 1340 }).Normalize().HoldMilliseconds == 1250,
+            "stored durations are bounded and aligned to the slider");
+        var zone = new Native.RECT { Left = 100, Top = 100, Right = 130, Bottom = 200 };
+        var gesture = new EdgeLaunchGesture(old);
+        int? Sample(int x, long t) => gesture.Observe(zone, new Native.POINT { X = x, Y = 120 }, t);
+        Check(Sample(110, 0) == null && Sample(110, 2500) == null && Sample(110, 2600) == null,
+            "a pointer left over the target when SoftKey closes cannot immediately reopen it");
+        Check(Sample(0, 2700) == null && Sample(110, 2800) == 0, "leaving then entering arms the countdown");
+        Check(Sample(115, 2900) == 100 && Sample(99, 3000) == 100 && gesture.Paused
+            && Sample(98, 3200) == 100 && Sample(111, 3299) == 100 && !gesture.Paused && Sample(109, 3399) == 200,
+            "a brief slip pauses and resumes the hold without counting time outside");
+        Check(Sample(99, 3400) == 200 && Sample(99, 3700) == null && Sample(105, 3800) == 0,
+            "300 milliseconds outside cancels the hold");
+        Check(Sample(99, 3900) == 0 && Sample(80, 3910) == null && Sample(105, 3950) == 0,
+            "leaving the nine pixel margin cancels immediately");
+        Check(Sample(110, 5400) == 0, "missing samples restart the countdown");
+        for (int time = 5500; time < 7400; time += 100) Sample(111, time);
+        Check(Sample(110, 7400) == 2000 && Sample(110, 7500) == null && Sample(110, 9600) == null,
+            "a complete hold triggers once until the pointer leaves");
+        gesture = new EdgeLaunchGesture(old with { HoldMilliseconds = 1250, MovementTolerance = false });
+        Sample(80, 0);
+        Check(Sample(110, 50) == 0 && Sample(99, 200) == null && Sample(100, 300) == 0,
+            "disabling tolerance restores immediate cancellation");
+        for (int time = 400; time < 1500; time += 100) Sample(110, time);
+        Check(Sample(110, 1549) == 1249 && Sample(110, 1550) == 1250, "the configured quarter-second duration controls launch");
     }
 
     static void EdgeLaunchFirstFrame()
     {
-        var flyout = new Window
-        {
-            ShowActivated = false, ShowInTaskbar = false, Opacity = 0,
-            Content = EdgeLaunch.CreateFlyoutCard(out var progress, out var visuals)
-        };
-        SoftKeyPopupDesign.ConfigureWindow(flyout);
-        flyout.SizeToContent = SizeToContent.Manual;
-        flyout.WindowStartupLocation = WindowStartupLocation.Manual;
+        var flyout = new EdgeLaunchFlyout { Opacity = 0 };
+        var progress = Field<ProgressBar>(flyout, "progress");
         Check(WindowPositioning.TryPrimaryWorkArea(out var area), "the edge launch test can read the primary work area");
-        var zone = new Native.RECT { Left = area.Right - 190, Top = area.Top, Right = area.Right, Bottom = area.Top + 85 };
+        var settings = new EdgeLaunchSettings(EdgeLaunchPosition.TopRight, 6);
+        var zone = settings.Target(area);
         try
         {
             var foreground = Native.ForegroundWindow;
-            Check(EdgeLaunch.PositionFlyoutToZone(flyout, visuals, zone), "the edge flyout can position its hidden window");
+            Check(flyout.Position(area, settings), "the edge flyout can position its hidden window");
             var handle = new WindowInteropHelper(flyout).Handle;
-            Check(!Native.WindowIsVisible(handle) && AtZone(), "the edge flyout is already at its exact target before it becomes visible");
-            EdgeLaunch.UpdateFlyoutProgress(progress, 0, restart: true);
+            Native.GetWindowRect(handle, out var initial);
+            Check(!Native.WindowIsVisible(handle) && initial.Right == area.Right && initial.Top == area.Top,
+                "the edge flyout is already at its target before it becomes visible");
+            flyout.UpdateCountdown(0);
             flyout.Show();
             Check(AtZone() && Native.ForegroundWindow == foreground, "the edge flyout opens at the target without moving focus");
             Pump(80);
@@ -5971,16 +6017,31 @@ static class StartupChecks
             }
             else
             {
-                EdgeLaunch.UpdateFlyoutProgress(progress, 0.1);
-                Check(!progress.HasAnimatedProperties && progress.Value == 0.1,
+                flyout.UpdateCountdown(200);
+                Check(!progress.HasAnimatedProperties && Math.Abs(progress.Value - 0.1) < 0.001,
                     "the edge progress honors the Windows reduced-animation setting");
             }
+            flyout.UpdateCountdown(500, true);
+            Pump(110);
+            Check(!progress.HasAnimatedProperties && progress.Value == 0.25 && Field<TextBlock>(flyout, "remaining").Text == "1,5 s",
+                "pausing stops the animation as well as the numeric countdown");
+            flyout.UpdateCountdown(500);
+            Pump(120);
+            Check(!SystemParameters.ClientAreaAnimation || progress.Value > 0.25, "resuming restarts only the remaining animation");
             flyout.Hide();
             flyout.Show();
             Pump();
             Check(AtZone(), "the same edge window reopens at the same bounds");
 
-            bool AtZone() => Native.GetWindowRect(handle, out var bounds) && bounds.Equals(zone);
+            bool AtZone()
+            {
+                var marker = Field<Border>(flyout, "marker");
+                var start = marker.PointToScreen(new Point());
+                var end = marker.PointToScreen(new Point(marker.ActualWidth, marker.ActualHeight));
+                return Native.GetWindowRect(handle, out var bounds) && bounds.Equals(initial)
+                    && Math.Abs(start.X - zone.Left) <= 1 && Math.Abs(start.Y - zone.Top) <= 1
+                    && Math.Abs(end.X - zone.Right) <= 1 && Math.Abs(end.Y - zone.Bottom) <= 1;
+            }
         }
         finally { flyout.Close(); }
     }
@@ -6001,6 +6062,20 @@ static class StartupChecks
             var zone = selection.Target(area);
             Check(zone.Left == x && zone.Top == y && zone.Right == x + width && zone.Bottom == y + height,
                 "the preview and worker geometry anchor and size " + position + " within the actual work area");
+        }
+        foreach (var position in Enum.GetValues<EdgeLaunchPosition>())
+        {
+            bool fits = true;
+            foreach (var (w, h) in new[] { (1920, 1080), (1024, 600), (375, 640), (280, 180) })
+            foreach (int percent in new[] { 1, 6, 12, 20 })
+            {
+                var bounds = new Rect(0, 0, w, h);
+                var target = new EdgeLaunchSettings(position, percent).Target(new Native.RECT { Right = w, Bottom = h });
+                var marker = new Rect(target.Left, target.Top, target.Right - target.Left, target.Bottom - target.Top);
+                var card = EdgeLaunchFlyout.CardBounds(bounds, marker, position);
+                fits &= bounds.Contains(card) && !card.IntersectsWith(marker) && card.Width >= 200 && card.Height >= 62;
+            }
+            Check(fits, $"the {position} countdown fits beside the target at all tested sizes");
         }
         var small = new EdgeLaunchSettings(EdgeLaunchPosition.TopRight, 1);
         var large = small with { SizePercent = 20 };
@@ -6087,7 +6162,7 @@ static class StartupChecks
                 ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts,
                 new Settings { DwellMs = 750, JitterPx = 22 },
                 new StartupChoices(true, true, false),
-                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9)),
+                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) { HoldMilliseconds = 3250, MovementTolerance = false }),
                 new Dictionary<string, int> { ["ej-vald"] = 1 },
                 new[] { new PlainSavedTextItem(secretId, "E-postkonto", SavedTextKind.Password, secretBytes) },
                 "stark-kod").Write(selectivePath);
@@ -6095,7 +6170,7 @@ static class StartupChecks
                 ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts,
                 new Settings { DwellMs = 750, JitterPx = 22 },
                 new StartupChoices(true, true, false),
-                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9)),
+                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) { HoldMilliseconds = 3250, MovementTolerance = false }),
                 new Dictionary<string, int> { ["ej-vald"] = 1 },
                 new[] { new PlainSavedTextItem(secretId, "E-postkonto", SavedTextKind.Password, secretBytes) },
                 "stark-kod").Write(selectivePath);
@@ -6118,7 +6193,7 @@ static class StartupChecks
             }
             Check(selectiveRead.AvailableParts == (ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts)
                 && selectiveRead.Words == null && selectiveRead.Keyboard == null
-                && selectiveRead.Startup.EdgeLaunch == new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9)),
+                && selectiveRead.Startup.EdgeLaunch == new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) { HoldMilliseconds = 3250, MovementTolerance = false }),
                 "selective v2 backup stores only the checked categories including Startup and Kantstart");
             bool wrongPasswordRejected = false;
             try { selectiveRead.EncryptedSavedTexts.Decrypt("fel-kod"); }

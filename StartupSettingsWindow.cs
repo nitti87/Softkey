@@ -28,7 +28,7 @@ class StartupSettingsWindow : Window
         "Öppna skrivbordstangentbordet igen efter att datorn har varit låst.",
         SoftKeySettingsDesign.Icon("M 14,10 V 7 A 4,4 0 0 0 6.3,5.5 M 6,10 H 14 Q 16,10 16,12 V 16 Q 16,18 14,18 H 6 Q 4,18 4,16 V 12 Q 4,10 6,10 Z M 10,13 V 15"));
     readonly SoftKeyCheckBox cornerLaunch = SoftKeySettingsDesign.CheckOption("Starta från en skärmkant eller ett hörn",
-        "Vila pekaren i den valda ytan i två sekunder när SoftKey är stängt.",
+        "Vila pekaren i den valda ytan när SoftKey är stängt. Välj tid under Kantstart.",
         SoftKeySettingsDesign.Icon(CornerLaunchGlyph));
     readonly Button ok = SoftKeyButtonDesign.Action("OK", true);
     readonly Button apply = SoftKeyButtonDesign.Apply();

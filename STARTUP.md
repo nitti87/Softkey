@@ -30,9 +30,16 @@ Vid fortlöpande inmatning schemaläggs en bakgrundssparning av ordlistan tre se
 
 ## Start från skärmkant eller hörn
 
-I **Arkiv → Startup…** aktiveras funktionen på ett enda ställe under **Startval → Starta från en skärmkant eller ett hörn**. När valet är aktiverat kan fliken **Kantstart** öppnas för att välja placering på en ren skärmmodell (fyra kanter och fyra hörn via enradsbrickor eller direkt i skärmbilden) och justera storleken mellan 1 och 20 procent av arbetsytans kortsida via skjutregeln eller snabblägena (**Smal 3 %**, **Standard 6 %**, **Bred 12 %**, **Stor 18 %**). Startbrickan som visas vid skärmkanten har samma bredd och höjd som den valda aktiveringsytan. Spara ändringarna med **Verkställ** eller **OK**.
+Aktivera **Starta från en skärmkant eller ett hörn** under **Arkiv → Startup… → Startval**. På fliken **Kantstart** väljer du en av huvudskärmens fyra kanter eller fyra hörn direkt i skärmbilden eller med placeringsknapparna. Den blå markeringen visar aktiveringsytan. Startrutan bredvid den visar återstående tid och en förloppsindikator även när ytan är liten.
 
-Med tangentbordet stängt börjar nedräkningen när pekaren förs in i aktiveringsytan. Håll kvar någonstans i ytan i två sekunder för att starta SoftKey. Nedräkningen avbryts om du lämnar ytan, datorn låses eller skrivbordet blir inaktivt.
+- **Aktiveringsyta** justerar storleken mellan 1 och 20 procent av arbetsytans kortsida. Snabbvalen är **Smal 3 %**, **Standard 6 %**, **Bred 12 %** och **Stor 18 %**.
+- **Tid före start** kan ställas in från 1 till 4 sekunder i steg om 0,25 sekunder. Standardtiden är 2 sekunder.
+- **Tolerans för små rörelser** pausar nedräkningen om pekaren glider högst 9 pixlar utanför ytan. Kommer den tillbaka inom 0,3 sekunder fortsätter nedräkningen. Vid längre eller större förflyttningar avbryts den. Med toleransen avstängd avbryts nedräkningen direkt när pekaren lämnar ytan.
+- **Spela upp** visar markeringen och nedräkningen på huvudskärmen med de aktuella valen. Testet sparar ingenting och startar aldrig tangentbordet. Rutan försvinner automatiskt. **Avbryt test**, ändrade val och flikbyte avslutar också testet.
+
+Spara med **Verkställ** eller **OK**. Äldre inställningar och säkerhetskopior behåller placering och storlek och får två sekunders starttid med rörelsetoleransen påslagen.
+
+När SoftKey är stängt startar nedräkningen när pekaren förs in i aktiveringsytan. Om pekaren redan är där när SoftKey stängs måste den först lämna ytan och föras tillbaka. Datorlåsning, ett inaktivt skrivbord eller en nedtryckt vänster musknapp avbryter nedräkningen.
 
 Valet gäller den aktuella Windows-användaren och kan slås på eller av i **Startup** utan administratörsgodkännande när övriga startval är oförändrade. Den signerade startkomponenten kör separat från tangentbordet och validerar installationen inför start. Den skickar ingen artificiell musinmatning. Uppdateraren pausar startprocessen vid filbyte.
 
