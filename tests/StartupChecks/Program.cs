@@ -2198,6 +2198,7 @@ static class StartupChecks
         Check(cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0 && edgeTabItem.IsEnabled && cornerApply.IsEnabled
             && Field<TextBlock>(cornerWindow, "activeCountText").Text == "4 av 4 aktiva",
             "toggling corner launch on Startval enables the Kantstart tab and updates the 4-option count badge");
+        double startWidth = cornerWindow.ActualWidth;
         Render(cornerWindow, Path.Combine(output, "startup-corner-active.png"));
         cornerTabs.SelectedIndex = 1;
         Pump(200);
@@ -2209,6 +2210,31 @@ static class StartupChecks
             && !Descendants<TextBlock>(simulatorCanvas).Any()
             && !Descendants<TextBlock>(cornerPage).Any(t => t.Text.Contains("HeadMouse", StringComparison.Ordinal)),
             "all 8 spatial chips sit on one row, the monitor screen contains no text, and the HeadMouse note under size is removed");
+        var time = Field<Slider>(cornerPage, "holdTime");
+        var sizeRail = (DockPanel)size.Parent;
+        var timeRail = (DockPanel)time.Parent;
+        bool HasRoom(Slider slider)
+        {
+            var rail = (DockPanel)slider.Parent;
+            var buttons = rail.Children.OfType<Button>().ToArray();
+            double left = slider.TranslatePoint(default, rail).X;
+            return buttons.Length == 2 && buttons.All(b => Math.Abs(b.ActualWidth - 36) <= 1 && Math.Abs(b.ActualHeight - 36) <= 1)
+                && Math.Abs(left - 50) <= 1 && Math.Abs(rail.ActualWidth - left - slider.ActualWidth - 50) <= 1;
+        }
+        var offset = timeRail.TranslatePoint(default, sizeRail);
+        Check(Math.Abs(cornerWindow.ActualWidth - startWidth) <= 1 && Math.Abs(cornerTabs.ActualWidth - 528) <= 1,
+            "Startup keeps the same 560-unit panel and 16-unit insets across both tabs");
+        Check(HasRoom(size) && HasRoom(time) && size.ActualWidth >= 135 && time.ActualWidth >= 135
+            && Math.Abs(offset.Y) <= 1 && Math.Abs(offset.X - sizeRail.ActualWidth - 26) <= 1,
+            "both edge sliders retain 36-unit buttons, 14-unit margins and a 26-unit gap");
+        cornerPage.Width = 320;
+        Pump();
+        offset = timeRail.TranslatePoint(default, sizeRail);
+        Check(HasRoom(size) && HasRoom(time) && Math.Abs(offset.X) <= 1 && offset.Y >= sizeRail.ActualHeight + 10,
+            "narrow Startup layouts stack the edge sliders without shrinking their buttons");
+        Render(cornerWindow, Path.Combine(output, "startup-edge-narrow.png"));
+        cornerPage.ClearValue(FrameworkElement.WidthProperty);
+        Pump();
         Render(cornerWindow, Path.Combine(output, "startup-edge-topright.png"));
         choices[EdgeLaunchPosition.Bottom].IsChecked = true;
         presets[12].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -2218,7 +2244,6 @@ static class StartupChecks
             && shown.Text.Contains(" × ") && size.Value == 12
             && cornerPage.Settings == new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 12),
             "placement chips and quick-preset buttons update the corner-launch preview while the draft is open");
-        var time = Field<Slider>(cornerPage, "holdTime");
         var tolerance = Field<SoftKeyCheckBox>(cornerPage, "tolerance");
         var play = Field<Button>(cornerPage, "play");
         Check(time.Minimum == 1000 && time.Maximum == 4000 && time.TickFrequency == 250

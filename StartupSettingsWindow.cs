@@ -10,6 +10,7 @@ using System.Windows.Shapes;
 
 class StartupSettingsWindow : Window
 {
+    const double StartupWidth = 560;
     const string CornerLaunchGlyph = "M 10.5,5 H 4.5 Q 3,5 3,6.5 V 13.5 Q 3,15 4.5,15 H 15.5 Q 17,15 17,13.5 V 10.5 M 1.8,17.2 H 18.2 M 17.1,5.5 A 2.3,2.3 0 1 1 12.5,5.5 A 2.3,2.3 0 1 1 17.1,5.5 M 14.8,2.1 V 3.2 M 14.8,7.8 V 8.9 M 11.4,5.5 H 12.5 M 17.1,5.5 H 18.2";
     readonly ISoftKeyStartupService service;
     readonly Func<EdgeLaunchConfiguration, bool> applyCornerLaunch;
@@ -138,7 +139,7 @@ class StartupSettingsWindow : Window
         };
         var content = new StackPanel { Children = { tabs, scroll } };
         var actions = SoftKeyButtonDesign.Row(cancel, apply, ok);
-        var panel = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, content, actions);
+        var panel = SoftKeyPopupDesign.Sections(StartupWidth, content, actions);
         Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!busy) DragMove(); },
             SoftKeyPopupDesign.TitleIcon(KeyboardWindow.StartupMenuIcon));
         SoftKeySettingsDesign.FitDialog(this, panel, scroll, 185, cancel, apply, ok);

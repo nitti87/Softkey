@@ -408,16 +408,21 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         var time = SoftKeySettingsDesign.SliderRow("Tid före start", holdTime, EdgeLaunchSettings.Default.HoldMilliseconds,
             EdgeLaunchSettings.MinHold, EdgeLaunchSettings.MaxHold, EdgeLaunchSettings.HoldStep, "s",
             formatValue: EdgeLaunchSettings.Seconds);
-        size.Margin = time.Margin = new Thickness(7, 0, 7, 0);
-        var sliders = new UniformGrid { Columns = 2, Margin = new Thickness(-7, 0, -7, 0), Children = { size, time } };
+        const double halfGap = 13, minColumnWidth = 200;
+        areaSize.Margin = holdTime.Margin = new Thickness(14, 0, 14, 0);
+        size.Margin = time.Margin = new Thickness(halfGap, 0, halfGap, 0);
+        var sliders = new UniformGrid
+        {
+            Columns = 2, Margin = new Thickness(-halfGap, 0, -halfGap, 0), Children = { size, time }
+        };
         var presetGrid = new UniformGrid { Columns = SizePresets.Length, Margin = new Thickness(-3, 5, -3, 0) };
         sliders.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
-            bool narrow = e.NewSize.Width < 375;
+            bool narrow = e.NewSize.Width / 2 - 2 * halfGap < minColumnWidth;
             sliders.Columns = narrow ? 1 : 2;
-            time.Margin = new Thickness(7, narrow ? 8 : 0, 7, 0);
-            presetGrid.Columns = narrow ? 2 : 4;
+            time.Margin = new Thickness(halfGap, narrow ? 12 : 0, halfGap, 0);
+            presetGrid.Columns = e.NewSize.Width - 2 * halfGap < 360 ? 2 : 4;
         };
         foreach (var (percent, label) in SizePresets)
         {

@@ -110,9 +110,10 @@ static class SoftKeySettingsDesign
 
     public static void FitDialog(Window window, StackPanel panel, ScrollViewer scroll, double footerReserve, params Button[] actions)
     {
+        double preferredWidth = panel.Width;
         SoftKeyPopupDesign.ConfigureWindow(window, available =>
         {
-            panel.Width = Math.Min(Width, Math.Max(280, available.Width - 20));
+            panel.Width = Math.Min(preferredWidth, Math.Max(280, available.Width - 20));
             scroll.MaxHeight = Math.Max(80, available.Height - footerReserve);
             foreach (var action in actions) action.Width = Math.Min(90, (panel.Width - 44) / actions.Length);
         });
