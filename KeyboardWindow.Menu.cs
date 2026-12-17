@@ -16,6 +16,7 @@ using static SoftKeyPopupDesign;
 // Menu bar, dropdown actions, and outside-click dismissal for KeyboardWindow.
 partial class KeyboardWindow
 {
+    const double MenuTextScale = 1.08;
     const int WordMenuIndex = 4;
     const int KeyboardMenuIndex = 1;
 
@@ -55,6 +56,7 @@ partial class KeyboardWindow
     static readonly Geometry SaveWordMenuIcon = FrozenGeometry(
         "M 2.2,4.5 H 10.2 M 2.2,8.5 H 8.2 M 2.2,12.5 H 8.2 M 11.8,8.8 V 13.6 M 9.4,11.2 H 14.2");
 
+    static readonly Brush MenuText = SoftKeyKeyDesign.FrozenBrush(0x25, 0x33, 0x42);
     static readonly Brush MenuStroke = SoftKeyKeyDesign.Outline;
     static readonly Brush MenuSeparatorBrush = new SolidColorBrush(Color.FromRgb(0xE6, 0xE3, 0xDC));
     static readonly Brush MenuHeaderHover = SoftKeyKeyDesign.HeaderHover;
@@ -190,12 +192,16 @@ partial class KeyboardWindow
     void ApplyMeasuredMenuSize()
     {
         menuSizeQueued = false;
-        menuFontSize = SoftKeyKeyDesign.SnapLegendPixels(requestedMenuSize, VisualTreeHelper.GetDpi(keyboardKeyGrid).PixelsPerDip);
+        double pixelsPerDip = VisualTreeHelper.GetDpi(keyboardKeyGrid).PixelsPerDip;
+        double letterSize = SoftKeyKeyDesign.SnapLegendPixels(requestedMenuSize, pixelsPerDip);
         if (menuReferenceKey is { Content: string { Length: 1 } } key && key.FontSize == requestedMenuSize
             && key.Template.FindName("KeyLegendContent", key) is ContentPresenter presenter)
-            menuFontSize = TextElement.GetFontSize(presenter);
-        double inset = Math.Max(6, Math.Round(menuFontSize * 0.45));
-        var padding = new Thickness(inset, 3, inset, 3);
+            letterSize = TextElement.GetFontSize(presenter);
+
+        // Balance semibold words against bold keys without taking height from the keyboard.
+        menuFontSize = SoftKeyKeyDesign.SnapLegendPixels(letterSize * MenuTextScale, pixelsPerDip);
+        double inset = Math.Clamp(Math.Round(menuFontSize * 0.65), 9, 12);
+        var padding = new Thickness(inset, 1, inset, 1);
         foreach (var header in menuHeaders)
         {
             header.FontSize = menuFontSize;
@@ -212,6 +218,7 @@ partial class KeyboardWindow
     void SizeMenuItem(Control item)
     {
         item.FontSize = menuFontSize;
+        item.SetValue(MenuIconSizeProperty, menuFontSize * 1.15);
         item.FontWeight = FontWeights.SemiBold;
         double x = Math.Max(MenuRowPadding.Left, Math.Round(menuFontSize * 0.7));
         double y = Math.Max(MenuRowPadding.Top, Math.Round(menuFontSize * 0.3));
@@ -369,7 +376,7 @@ partial class KeyboardWindow
             bool active = i == openMenu;
             SoftKeyHoverTransition.Apply(menuHeaders[i], BackgroundProperty, active ? ActiveMenu : SoftKeyKeyDesign.WindowSurface, animate: false);
             menuHeaders[i].Foreground = !menuLayer.IsEnabled ? SystemColors.GrayTextBrush
-                : active ? ActiveMenuText : SoftKeyKeyDesign.PrimaryText;
+                : active ? ActiveMenuText : MenuText;
             SoftKeyHoverTransition.Apply(menuHeaders[i], BorderBrushProperty, active ? ActiveMenuBorder : Brushes.Transparent, animate: false);
         }
         RefreshUpdateIndicator();
@@ -379,7 +386,7 @@ partial class KeyboardWindow
     {
         var button = new Button
         {
-            Content = label, Foreground = SoftKeyKeyDesign.PrimaryText,
+            Content = label, Foreground = MenuText,
             Background = SoftKeyKeyDesign.WindowSurface, BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(1), Padding = new Thickness(9, 3, 9, 3),
             Margin = new Thickness(0, 1, 3, 1), FontSize = 13,
@@ -394,7 +401,7 @@ partial class KeyboardWindow
             else
             {
                 SoftKeyHoverTransition.Apply(button, BackgroundProperty, KeyboardHeaderHidden ? KeyHover : MenuHeaderHover);
-                button.Foreground = SoftKeyKeyDesign.PrimaryText;
+                button.Foreground = MenuText;
                 SoftKeyHoverTransition.Apply(button, BorderBrushProperty, KeyboardHeaderHidden ? ActiveMenuBorder : MenuStroke);
             }
         };
@@ -540,6 +547,7 @@ partial class KeyboardWindow
         else if (index == 2)
         {
             var alwaysOnTop = SoftKeyCheckBox.Menu("Alltid överst", menuFontSize, PinMenuIcon);
+            alwaysOnTop.Foreground = MenuText;
             SizeMenuItem(alwaysOnTop);
             alwaysOnTop.IsChecked = cfg.AlwaysOnTop;
             alwaysOnTop.ToolTip = "Håll SoftKey framför vanliga programfönster.";
@@ -578,7 +586,7 @@ partial class KeyboardWindow
         var button = new Button
         {
             Content = label, Template = MenuActionTemplate,
-            Background = MenuSurface, Foreground = destructive ? ErrorText : PrimaryText,
+            Background = MenuSurface, Foreground = destructive ? ErrorText : MenuText,
             BorderThickness = new Thickness(0),
             Margin = MenuRowMargin,
             MinHeight = MenuRowHeight, Focusable = false
@@ -600,7 +608,7 @@ partial class KeyboardWindow
         Brush next = pressed ? (destructive ? ErrorBorder : ActionHover)
             : hovered ? (destructive ? ErrorSurface : CardHoverSurface)
             : MenuSurface;
-        if (!destructive) button.Foreground = hovered || pressed ? ActionText : PrimaryText;
+        if (!destructive) button.Foreground = hovered || pressed ? ActionText : MenuText;
         SoftKeyHoverTransition.Apply(button, BackgroundProperty, next, animate: !pressed);
     }
 

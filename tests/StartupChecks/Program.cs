@@ -4047,7 +4047,7 @@ static class StartupChecks
                 "applying saves the desktop layout without changing sign-in settings or closing the dialog");
             Check(!ActionButton(dialog, "Verkställ").IsEnabled, "a successful save disables Apply until another change");
             Check(Field<Button[]>(keyboard, "menuHeaders").All(header => MatchesMenuTypography(header, a)),
-                "Apply immediately matches all menu headers to the 120 percent letter keys");
+                "Apply immediately scales all menu headers from the 120 percent letter keys");
             Select(dialog, "OK");
             WaitForUi(() => !dialog.IsVisible);
             Check(!dialog.IsVisible, "OK closes the settings dialog after a successful save");
@@ -4306,8 +4306,12 @@ static class StartupChecks
     }
 
     static bool MatchesMenuTypography(Control item, Button letter)
-        => item.FontWeight == FontWeights.SemiBold
-            && item.FontSize == TextElement.GetFontSize(FindKeyContent(letter));
+    {
+        double dpi = VisualTreeHelper.GetDpi(letter).PixelsPerDip;
+        double letterPixels = TextElement.GetFontSize(FindKeyContent(letter)) * dpi;
+        return item.FontWeight == FontWeights.SemiBold
+            && Math.Abs(item.FontSize * dpi - Math.Round(letterPixels * 1.08, MidpointRounding.AwayFromZero)) < 0.001;
+    }
 
     static ContentPresenter FindKeyContent(DependencyObject visual)
     {
@@ -7907,7 +7911,8 @@ static class StartupChecks
                     var letter = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Single(pair => pair.Key.Label == "a").Value;
                     var rows = Descendants<Control>(openPanel).Where(c => c is Button or SoftKeyCheckBox).ToArray();
                     bool MatchesLetter(Control row) => row.ActualHeight >= 39 && MatchesMenuTypography(row, letter)
-                        && row.Template.FindName("IconSlot", row) is Viewbox icon && Math.Abs(icon.ActualHeight - row.FontSize) <= 1;
+                        && row.Template.FindName("IconSlot", row) is Viewbox icon
+                        && Math.Abs(icon.Height - row.FontSize * 1.15) < 0.001 && Math.Abs(icon.ActualHeight - icon.Height) <= 1;
                     Check(rows.Length > 0 && rows.All(MatchesLetter) && headers.All(h => MatchesMenuTypography(h, letter)),
                         renderedMenuNames[menuIndex] + ": menu labels and icons follow the letter keys while preserving large targets");
                     // The panel has outer margins. Capture the popup root to include every edge.
@@ -7924,6 +7929,8 @@ static class StartupChecks
                             Check((percent < 100 ? letter.FontSize < original : letter.FontSize > original)
                                 && headers.All(h => MatchesMenuTypography(h, letter) && h.ActualHeight >= h.FontSize)
                                 && Field<TextBlock>(keyboard, "archiveLabel").FontSize == headers[0].FontSize
+                                && Field<TextBlock>(keyboard, "archiveLabel").Margin == headers[1].Padding
+                                && headers.Skip(1).All(h => h.Padding.Left is >= 9 and <= 12 && h.Padding.Left == h.Padding.Right)
                                 && rows.All(MatchesLetter) && openPopup.IsOpen,
                                 $"at {percent} percent the open submenu and headers resize with the alphabetic keys");
                             Render((FrameworkElement)PresentationSource.FromVisual(openPanel).RootVisual,

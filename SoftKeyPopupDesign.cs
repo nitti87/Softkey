@@ -46,6 +46,8 @@ static class SoftKeyPopupDesign
     public static readonly Thickness MenuRowPadding = new(12, 6, 12, 6);
     public static readonly Thickness MenuRowMargin = new(0, 1, 0, 1);
     public const double MenuRowHeight = 39;
+    public static readonly DependencyProperty MenuIconSizeProperty = DependencyProperty.RegisterAttached(
+        "MenuIconSize", typeof(double), typeof(SoftKeyPopupDesign), new PropertyMetadata(16.0));
     public const double TitleFontSize = 12;
     public const double CardCornerRadius = 10;
     const double FrameCornerRadius = 11;
@@ -59,7 +61,7 @@ static class SoftKeyPopupDesign
         var slot = new FrameworkElementFactory(typeof(Viewbox), "IconSlot");
         slot.SetValue(DockPanel.DockProperty, Dock.Left);
         slot.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        slot.SetValue(FrameworkElement.HeightProperty, new TemplateBindingExtension(Control.FontSizeProperty));
+        slot.SetValue(FrameworkElement.HeightProperty, new TemplateBindingExtension(MenuIconSizeProperty));
 
         var iconPath = new FrameworkElementFactory(typeof(Path), "IconPath");
         iconPath.SetValue(FrameworkElement.WidthProperty, 16.0);
