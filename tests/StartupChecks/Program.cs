@@ -4046,7 +4046,7 @@ static class StartupChecks
                 && Math.Abs(next.X - right.X - 4) < 1 && Math.Abs(nextRow.Y - rowEdge.Y - 4) < 1,
                 "applying saves the desktop layout without changing sign-in settings or closing the dialog");
             Check(!ActionButton(dialog, "Verkställ").IsEnabled, "a successful save disables Apply until another change");
-            Check(Field<Button[]>(keyboard, "menuHeaders").All(header => header.FontSize == a.FontSize),
+            Check(Field<Button[]>(keyboard, "menuHeaders").All(header => MatchesMenuTypography(header, a)),
                 "Apply immediately matches all menu headers to the 120 percent letter keys");
             Select(dialog, "OK");
             WaitForUi(() => !dialog.IsVisible);
@@ -4161,8 +4161,10 @@ static class StartupChecks
                 keyboard.Width = width;
                 Pump();
                 Check(menuChanges < 10 && (dock.Parent != band || dock.TranslatePoint(default, band).X >= menu.ActualWidth + 11)
-                    && Field<Button[]>(keyboard, "menuHeaders").All(header => header.FontSize == a.FontSize),
-                    $"the 125 percent menu settles without overlapping the top dock at width {width:F0}");
+                    && Field<Button[]>(keyboard, "menuHeaders").All(header => MatchesMenuTypography(header, a)),
+                    $"the 125 percent menu settles without overlapping the top dock at width {width:F0} " +
+                    $"(changes {menuChanges}, same row {dock.Parent == band}, gap {dock.TranslatePoint(default, band).X - menu.ActualWidth}, " +
+                    $"menu {Field<Button[]>(keyboard, "menuHeaders")[0].FontSize}, letter {TextElement.GetFontSize(FindKeyContent(a))}, requested {a.FontSize})");
             }
             menu.SizeChanged -= CountMenuChanges;
             keyboard.Height = oldHeight;
@@ -4302,6 +4304,10 @@ static class StartupChecks
             Directory.Delete(folder, true);
         }
     }
+
+    static bool MatchesMenuTypography(Control item, Button letter)
+        => item.FontWeight == FontWeights.SemiBold
+            && item.FontSize == TextElement.GetFontSize(FindKeyContent(letter));
 
     static ContentPresenter FindKeyContent(DependencyObject visual)
     {
@@ -7876,7 +7882,7 @@ static class StartupChecks
                     var openPanel = Field<Border>(keyboard, "menuPanel");
                     var activeHeader = headers[menuIndex];
                     Check(openPopup.IsOpen && openPanel.IsVisible
-                        && activeHeader.FontWeight == FontWeights.Normal
+                        && activeHeader.FontWeight == FontWeights.SemiBold
                         && activeHeader.Background == SoftKeyKeyDesign.KeyHeld
                         && activeHeader.BorderBrush == SoftKeyKeyDesign.SlateOutline
                         && activeHeader.Foreground == SoftKeyKeyDesign.SlateAccentText,
@@ -7900,9 +7906,9 @@ static class StartupChecks
                     }
                     var letter = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Single(pair => pair.Key.Label == "a").Value;
                     var rows = Descendants<Control>(openPanel).Where(c => c is Button or SoftKeyCheckBox).ToArray();
-                    bool MatchesLetter(Control row) => row.ActualHeight >= 39 && row.FontSize == letter.FontSize
-                        && row.Template.FindName("IconSlot", row) is Viewbox icon && Math.Abs(icon.ActualHeight - letter.FontSize) <= 1;
-                    Check(rows.Length > 0 && rows.All(MatchesLetter) && headers.All(h => h.FontSize == letter.FontSize),
+                    bool MatchesLetter(Control row) => row.ActualHeight >= 39 && MatchesMenuTypography(row, letter)
+                        && row.Template.FindName("IconSlot", row) is Viewbox icon && Math.Abs(icon.ActualHeight - row.FontSize) <= 1;
+                    Check(rows.Length > 0 && rows.All(MatchesLetter) && headers.All(h => MatchesMenuTypography(h, letter)),
                         renderedMenuNames[menuIndex] + ": menu labels and icons follow the letter keys while preserving large targets");
                     // The panel has outer margins. Capture the popup root to include every edge.
                     Render((FrameworkElement)PresentationSource.FromVisual(openPanel).RootVisual,
@@ -7911,13 +7917,13 @@ static class StartupChecks
                     {
                         var layout = KeyboardLayoutSettings.From(Field<Settings>(keyboard, "cfg"));
                         double original = letter.FontSize;
-                        foreach (int percent in new[] { Settings.MinKeyFontSizePercent, Settings.MaxKeyFontSizePercent })
+                        foreach (int percent in new[] { Settings.MinKeyFontSizePercent, 85, Settings.MaxKeyFontSizePercent })
                         {
                             Call(keyboard, "ChangeKeyboardLayout", layout with { FontSizePercent = percent });
                             Pump();
                             Check((percent < 100 ? letter.FontSize < original : letter.FontSize > original)
-                                && headers.All(h => h.FontSize == letter.FontSize && h.ActualHeight >= h.FontSize)
-                                && Field<TextBlock>(keyboard, "archiveLabel").FontSize == letter.FontSize
+                                && headers.All(h => MatchesMenuTypography(h, letter) && h.ActualHeight >= h.FontSize)
+                                && Field<TextBlock>(keyboard, "archiveLabel").FontSize == headers[0].FontSize
                                 && rows.All(MatchesLetter) && openPopup.IsOpen,
                                 $"at {percent} percent the open submenu and headers resize with the alphabetic keys");
                             Render((FrameworkElement)PresentationSource.FromVisual(openPanel).RootVisual,

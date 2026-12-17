@@ -776,7 +776,7 @@ partial class KeyboardWindow : Window
         double cornerSize = Math.Clamp(Math.Min(rawCorner, heightCap),
             highContrastCorners ? 11.0 : 10.0, highContrastCorners ? 12.0 : 11.0);
         double pixelsPerDip = VisualTreeHelper.GetDpi(button).PixelsPerDip;
-        double snappedCorner = SoftKeyKeyDesign.SnapCornerPixels(cornerSize, pixelsPerDip);
+        double snappedCorner = SoftKeyKeyDesign.SnapLegendPixels(cornerSize, pixelsPerDip);
         button.SetValue(SoftKeyKeyDesign.CornerLegendFontSizeProperty, snappedCorner);
         string topLeft = (string)button.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
         string bottomRight = (string)button.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty);
@@ -1097,6 +1097,7 @@ partial class KeyboardWindow : Window
             System.Windows.Automation.AutomationProperties.SetName(b, "Snabbmeny");
         }
         ApplyKeyFace(b, k);
+        if (!secureMode && k.Label == "a") menuReferenceKey = b;
         b.Tag = k;
         btn[k] = b;
         keyBaseStyle[k] = (b.Background, b.Foreground);

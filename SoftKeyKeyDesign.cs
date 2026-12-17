@@ -89,17 +89,17 @@ static class SoftKeyKeyDesign
 
     public static bool HasBoostedCornerSize(string legend) => legend is "@" or "~";
 
-    public static double SnapCornerPixels(double size, double pixelsPerDip, bool roundUp = false)
+    public static double SnapLegendPixels(double size, double pixelsPerDip, bool roundUp = false)
     {
-        if (pixelsPerDip <= 0) return size;
         double px = size * pixelsPerDip;
+        if (px < 1) return size;
         return (roundUp ? Math.Ceiling(px - 1e-6) : Math.Round(px, MidpointRounding.AwayFromZero)) / pixelsPerDip;
     }
 
     public static double ResolveCornerLegendFontSize(string legend, double baseCornerSize, int percent,
         bool highContrast, double maxKeyHeight, double pixelsPerDip)
     {
-        if (!HasBoostedCornerSize(legend)) return SnapCornerPixels(baseCornerSize, pixelsPerDip);
+        if (!HasBoostedCornerSize(legend)) return SnapLegendPixels(baseCornerSize, pixelsPerDip);
         double scale = percent / (double)Settings.DefaultKeyFontSizePercent;
         double boost = (legend == "@" ? AtCornerSize - 11.0 : TildeCornerSize - 11.0) * scale;
         double symbolHeightCap = double.IsFinite(maxKeyHeight)
@@ -108,7 +108,7 @@ static class SoftKeyKeyDesign
         double minSize = legend == "@" ? 11.0 : 11.5;
         double maxSize = (legend == "@" ? AtCornerSize : TildeCornerSize) + (highContrast ? 1.5 : 1.0);
         double resolved = Math.Clamp(Math.Min(baseCornerSize + boost, symbolHeightCap), minSize, maxSize);
-        return SnapCornerPixels(resolved, pixelsPerDip, roundUp: true);
+        return SnapLegendPixels(resolved, pixelsPerDip, roundUp: true);
     }
 
     static TranslateTransform FrozenShift(double x, double y)
@@ -180,10 +180,7 @@ sealed class KeyboardKeyLegend : Viewbox
                 return measured;
             }
 
-            double requested = RequestedFontSize;
-            double requestedPixels = requested * pixelsPerDip;
-            double adjusted = requestedPixels >= 1
-                ? Math.Round(requestedPixels, MidpointRounding.AwayFromZero) / pixelsPerDip : requested;
+            double adjusted = SoftKeyKeyDesign.SnapLegendPixels(RequestedFontSize, pixelsPerDip);
             NaturalTextSize = MeasureText(adjusted);
             var metrics = NaturalTextSize;
             // Fit narrower labels in actual font pixels so WPF can hint the glyphs at that size.

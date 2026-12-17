@@ -7,6 +7,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -131,6 +132,9 @@ partial class KeyboardWindow
     readonly Button[] menuHeaders = new Button[4];
     readonly List<Control> menuTextControls = new();
     double menuFontSize = 13;
+    Button menuReferenceKey;
+    double requestedMenuSize;
+    bool menuSizeQueued;
     StackPanel menuLayer;
     TextBlock archiveLabel;
     Border wordMenuAnchor;
@@ -175,16 +179,30 @@ partial class KeyboardWindow
             }
             menuLayer.Height = height;
         }
-        menuFontSize = letterSize;
-        double inset = Math.Max(6, Math.Round(letterSize * 0.45));
+        // A short key can fit fewer pixels than requested. Read the letter after
+        // WPF has measured it, once per layout change, including a change of DPI.
+        requestedMenuSize = letterSize;
+        if (menuSizeQueued) return;
+        menuSizeQueued = true;
+        Dispatcher.InvokeAsync(ApplyMeasuredMenuSize, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    void ApplyMeasuredMenuSize()
+    {
+        menuSizeQueued = false;
+        menuFontSize = SoftKeyKeyDesign.SnapLegendPixels(requestedMenuSize, VisualTreeHelper.GetDpi(keyboardKeyGrid).PixelsPerDip);
+        if (menuReferenceKey is { Content: string { Length: 1 } } key && key.FontSize == requestedMenuSize
+            && key.Template.FindName("KeyLegendContent", key) is ContentPresenter presenter)
+            menuFontSize = TextElement.GetFontSize(presenter);
+        double inset = Math.Max(6, Math.Round(menuFontSize * 0.45));
         var padding = new Thickness(inset, 3, inset, 3);
         foreach (var header in menuHeaders)
         {
-            header.FontSize = letterSize;
+            header.FontSize = menuFontSize;
             if (header.Content is string) header.Padding = padding;
         }
         archiveLabel.Margin = padding;
-        double dot = Math.Max(6, Math.Round(letterSize * 0.32));
+        double dot = Math.Max(6, Math.Round(menuFontSize * 0.32));
         updateIndicator.Width = updateIndicator.Height = dot;
         updateIndicator.CornerRadius = new CornerRadius(dot / 2);
         foreach (var control in menuTextControls) SizeMenuItem(control);
@@ -194,6 +212,7 @@ partial class KeyboardWindow
     void SizeMenuItem(Control item)
     {
         item.FontSize = menuFontSize;
+        item.FontWeight = FontWeights.SemiBold;
         double x = Math.Max(MenuRowPadding.Left, Math.Round(menuFontSize * 0.7));
         double y = Math.Max(MenuRowPadding.Top, Math.Round(menuFontSize * 0.3));
         item.Padding = new Thickness(x, y, x, y);
@@ -364,7 +383,7 @@ partial class KeyboardWindow
             Background = SoftKeyKeyDesign.WindowSurface, BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(1), Padding = new Thickness(9, 3, 9, 3),
             Margin = new Thickness(0, 1, 3, 1), FontSize = 13,
-            FontWeight = FontWeights.Normal, Focusable = false, Template = MenuHeaderTemplate
+            FontWeight = FontWeights.SemiBold, Focusable = false, Template = MenuHeaderTemplate
         };
         button.Click += (_, _) => ToggleMenu(index);
         button.MouseEnter += (_, _) =>
@@ -561,7 +580,7 @@ partial class KeyboardWindow
             Content = label, Template = MenuActionTemplate,
             Background = MenuSurface, Foreground = destructive ? ErrorText : PrimaryText,
             BorderThickness = new Thickness(0),
-            Margin = MenuRowMargin, FontWeight = FontWeights.Medium,
+            Margin = MenuRowMargin,
             MinHeight = MenuRowHeight, Focusable = false
         };
         SizeMenuItem(button);
