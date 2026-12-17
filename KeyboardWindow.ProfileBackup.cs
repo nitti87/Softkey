@@ -162,12 +162,12 @@ partial class KeyboardWindow
             ? "Utseende, storlek, emojis, fönsterplacering, menyrad och DragKey-knappar."
             : "Utseende, storlek, fönsterplacering, menyrad och DragKey-knappar.";
 
-        string startupDetail = "Automatisk start, inloggningsskärm samt kantstartens plats och storlek.";
+        string startupDetail = "Automatisk start, inloggning och kantstart med plats, storlek, tid och ljud.";
         try
         {
             var edge = ReadBackupEdgeConfiguration();
             if (edge.Enabled)
-                startupDetail = $"Automatisk start, inloggningsskärm samt aktiv kantstart ({edge.Settings.SizePercent} %).";
+                startupDetail = $"Automatisk start, inloggning och kantstart ({edge.Settings.SizePercent} %, ljud {(edge.Settings.PlayStartupSound ? "på" : "av")}).";
         }
         catch { }
 

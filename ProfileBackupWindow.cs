@@ -1223,7 +1223,9 @@ sealed class ProfileBackupWindow : Window
                     break;
                 case ProfileBackupParts.StartupAndEdge when selected.Startup is { } st:
                     int startCount = (st.Choices.Login ? 1 : 0) + (st.Choices.Automatic ? 1 : 0) + (st.Choices.AfterUnlock ? 1 : 0);
-                    string edgeText = st.EdgeLaunch.Enabled ? $"Kantstart {st.EdgeLaunch.Settings.SizePercent} %" : "Kantstart av";
+                    string edgeText = st.EdgeLaunch.Enabled
+                        ? $"Kantstart {st.EdgeLaunch.Settings.SizePercent} %, ljud {(st.EdgeLaunch.Settings.PlayStartupSound ? "på" : "av")}"
+                        : "Kantstart av";
                     row.Detail.Text = $"{startCount} Windows-startval · {edgeText} (verkställs direkt)";
                     break;
                 case ProfileBackupParts.Words when selected.Words is { } w:

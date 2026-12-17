@@ -32,12 +32,14 @@ Vid fortlöpande inmatning schemaläggs en bakgrundssparning av ordlistan tre se
 
 Aktivera **Starta från en skärmkant eller ett hörn** under **Arkiv → Startup… → Startval**. På fliken **Kantstart** väljer du en av huvudskärmens fyra kanter eller fyra hörn direkt i skärmbilden eller med placeringsknapparna. Den blå markeringen visar aktiveringsytan. Startrutan bredvid den visar återstående tid och en förloppsindikator även när ytan är liten.
 
-- **Aktiveringsyta** justerar storleken mellan 1 och 20 procent av arbetsytans kortsida. Snabbvalen är **Smal 3 %**, **Standard 6 %**, **Bred 12 %** och **Stor 18 %**.
+- **Aktiveringsyta** justerar storleken mellan 1 och 20 procent av arbetsytans kortsida. Använd reglaget eller knapparna − och +.
 - **Tid före start** kan ställas in från 1 till 4 sekunder i steg om 0,25 sekunder. Standardtiden är 2 sekunder.
 - **Tolerans för små rörelser** pausar nedräkningen om pekaren glider högst 9 pixlar utanför ytan. Kommer den tillbaka inom 0,3 sekunder fortsätter nedräkningen. Vid längre eller större förflyttningar avbryts den. Med toleransen avstängd avbryts nedräkningen direkt när pekaren lämnar ytan.
-- **Spela upp** visar markeringen och nedräkningen på huvudskärmen med de aktuella valen. Testet sparar ingenting och startar aldrig tangentbordet. Rutan försvinner automatiskt. **Avbryt test**, ändrade val och flikbyte avslutar också testet.
+- **Visa nedräkning** visar markeringen och nedräkningen på huvudskärmen med de aktuella valen. Testet sparar ingenting och startar aldrig tangentbordet. Rutan försvinner automatiskt. **Avbryt test**, ändrade val och flikbyte avslutar också testet.
+- **Ljud vid kantstart** spelar en kort signal en gång när tangentbordet har öppnats och syns på det aktiva skrivbordet efter kantstart. Pekaren, nedräkningen och andra sätt att starta SoftKey ger inget ljud.
+- **Provlyssna** spelar samma signal även när ljudet är avstängt. Knappen ändrar inga inställningar.
 
-Spara med **Verkställ** eller **OK**. Äldre inställningar och säkerhetskopior behåller placering och storlek och får två sekunders starttid med rörelsetoleransen påslagen.
+Spara med **Verkställ** eller **OK**. Ljudvalet ingår i **Startup och kantstart** vid säkerhetskopiering och återställning. Ljud är avstängt från början och för äldre kopior som saknar valet. Befintliga värden för plats, storlek, tid och rörelsetolerans behålls.
 
 När SoftKey är stängt startar nedräkningen när pekaren förs in i aktiveringsytan. Om pekaren redan är där när SoftKey stängs måste den först lämna ytan och föras tillbaka. Datorlåsning, ett inaktivt skrivbord eller en nedtryckt vänster musknapp avbryter nedräkningen.
 

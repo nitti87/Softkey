@@ -26,14 +26,6 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         (EdgeLaunchPosition.BottomRight, "Nedre höger", "M 9.5,2.5 V 9.5 H 2.5")
     ];
 
-    static readonly (int Percent, string Label)[] SizePresets =
-    [
-        (3, "Smal 3 %"),
-        (6, "Standard 6 %"),
-        (12, "Bred 12 %"),
-        (18, "Stor 18 %")
-    ];
-
     static readonly Brush BezelBrush = FrozenBrush(0x7A, 0x75, 0x6C);
     static readonly Brush StandFootBrush = FrozenBrush(0x8D, 0x88, 0x7E);
     static readonly Brush ScreenSurfaceBrush = FrozenBrush(0xF5, 0xF3, 0xEE);
@@ -43,13 +35,14 @@ sealed class EdgeLaunchSettingsPage : StackPanel
     static readonly ControlTemplate ChipRadioTemplate = CreateChipRadioTemplate();
 
     readonly Dictionary<EdgeLaunchPosition, RadioButton> positions = new();
-    readonly Dictionary<int, Button> presetButtons = new();
     readonly Dictionary<EdgeLaunchPosition, Border> screenHitZones = new();
     readonly Slider areaSize = new();
     readonly Slider holdTime = new();
     readonly SoftKeyCheckBox tolerance = SoftKeyCheckBox.InlineSwitch("Tolerans för små rörelser",
         "Pausa i upp till 0,3 s om pekaren glider strax utanför ytan.");
-    readonly Button play = SoftKeyButtonDesign.Action("Spela upp");
+    readonly Button play = SoftKeyButtonDesign.Action("Visa nedräkning");
+    readonly SoftKeyCheckBox sound;
+    readonly Button listen = SoftKeyButtonDesign.Action("Provlyssna");
     readonly DispatcherTimer playback = new() { Interval = TimeSpan.FromMilliseconds(50) };
     EdgeLaunchFlyout preview;
     long playbackStart;
@@ -57,7 +50,8 @@ sealed class EdgeLaunchSettingsPage : StackPanel
     {
         FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = SoftKeyPopupDesign.SecondaryText
     };
-    readonly Grid monitorStage = new() { Height = 142 };
+    const double MonitorHeight = 94;
+    readonly Grid monitorStage = new() { Height = MonitorHeight + 24 };
     readonly Canvas simulator = new() { Background = ScreenSurfaceBrush, ClipToBounds = true };
     readonly Border taskbarStrip = new() { Background = TaskbarSurfaceBrush, IsHitTestVisible = false };
     readonly Canvas guideTicks = new() { IsHitTestVisible = false };
@@ -80,10 +74,11 @@ sealed class EdgeLaunchSettingsPage : StackPanel
     internal EdgeLaunchSettings Settings => new(position, (int)Math.Round(areaSize.Value))
     {
         HoldMilliseconds = (int)holdTime.Value,
-        MovementTolerance = tolerance.IsChecked == true
+        MovementTolerance = tolerance.IsChecked == true,
+        PlayStartupSound = sound.IsChecked == true
     };
 
-    internal EdgeLaunchSettingsPage()
+    internal EdgeLaunchSettingsPage(Action previewSound = null)
     {
         target = new Border
         {
@@ -207,17 +202,24 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         Children.Add(placementCard);
         Children.Add(SoftKeySettingsDesign.Heading("Aktivering"));
         Children.Add(BuildActivationCard());
+        var icon = SoftKeySettingsDesign.Icon("M 2,8 H 6 L 11,4 V 16 L 6,12 H 2 Z M 14,7 Q 17,10 14,13 M 16.5,4.5 Q 22,10 16.5,15.5");
+        icon.Background = SoftKeyKeyDesign.ModifierFace;
+        ((Path)icon.Child).Stroke = SoftKeyPopupDesign.SecondaryText;
+        sound = SoftKeySettingsDesign.CheckOption("Ljud vid kantstart",
+            "Spela ett kort ljud när SoftKey har öppnats.", icon, inline: true);
+        Children.Add(BuildSoundCard(previewSound ?? EdgeLaunchSound.Preview));
         Load(EdgeLaunchSettings.Default);
 
         areaSize.ValueChanged += (_, _) =>
         {
             RefreshPreview();
-            RefreshPresetSelection();
             OnEdited();
         };
         holdTime.ValueChanged += (_, _) => OnEdited();
         tolerance.Checked += (_, _) => OnEdited();
         tolerance.Unchecked += (_, _) => OnEdited();
+        sound.Checked += (_, _) => OnEdited();
+        sound.Unchecked += (_, _) => OnEdited();
         play.Click += (_, _) => TogglePreview();
         playback.Tick += (_, _) =>
         {
@@ -263,7 +265,7 @@ sealed class EdgeLaunchSettingsPage : StackPanel
 
     void SetPlaybackLabel(bool playing)
     {
-        string text = playing ? "Avbryt test" : "Spela upp";
+        string text = playing ? "Avbryt test" : "Visa nedräkning";
         AutomationProperties.SetName(play, text);
         play.Content = (playing ? "■  " : "▷  ") + text;
     }
@@ -280,27 +282,13 @@ sealed class EdgeLaunchSettingsPage : StackPanel
             areaSize.Value = settings.SizePercent;
             holdTime.Value = settings.HoldMilliseconds;
             tolerance.IsChecked = settings.MovementTolerance;
+            sound.IsChecked = settings.PlayStartupSound;
         }
         finally
         {
             updatingControls = false;
         }
-        RefreshPresetSelection();
         RefreshPreview();
-    }
-
-    void RefreshPresetSelection()
-    {
-        int current = (int)Math.Round(areaSize.Value);
-        foreach (var (percent, button) in presetButtons)
-        {
-            bool selected = current == percent;
-            button.Background = selected ? SoftKeyPopupDesign.ActionSurface : SoftKeyPopupDesign.CardSurface;
-            button.BorderBrush = selected ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder;
-            button.BorderThickness = new Thickness(selected ? 1.5 : 1);
-            button.Foreground = selected ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.PrimaryText;
-            button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
-        }
     }
 
     void RefreshPreview()
@@ -318,7 +306,7 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         AutomationProperties.SetName(simulator, previewSize.Text);
 
         double stageWidth = monitorStage.ActualWidth > 0 ? monitorStage.ActualWidth : 400;
-        double maxScreenHeight = 118;
+        double maxScreenHeight = MonitorHeight;
         double maxScreenWidth = Math.Max(180, stageWidth - 24);
         double areaWidth = Math.Max(1, area.Right - area.Left);
         double areaHeight = Math.Max(1, area.Bottom - area.Top);
@@ -415,31 +403,13 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         {
             Columns = 2, Margin = new Thickness(-halfGap, 0, -halfGap, 0), Children = { size, time }
         };
-        var presetGrid = new UniformGrid { Columns = SizePresets.Length, Margin = new Thickness(-3, 5, -3, 0) };
         sliders.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
             bool narrow = e.NewSize.Width / 2 - 2 * halfGap < minColumnWidth;
             sliders.Columns = narrow ? 1 : 2;
             time.Margin = new Thickness(halfGap, narrow ? 12 : 0, halfGap, 0);
-            presetGrid.Columns = e.NewSize.Width - 2 * halfGap < 360 ? 2 : 4;
         };
-        foreach (var (percent, label) in SizePresets)
-        {
-            var preset = SoftKeyButtonDesign.Action(label);
-            preset.Width = double.NaN;
-            preset.Height = 31;
-            preset.FontSize = 11.5;
-            preset.Padding = new Thickness(4, 2, 4, 2);
-            preset.Margin = new Thickness(3, 3, 3, 3);
-            preset.Focusable = false;
-            int targetPercent = percent;
-            preset.Click += (_, _) => areaSize.Value = targetPercent;
-            preset.MouseLeave += (_, _) => RefreshPresetSelection();
-            presetButtons.Add(percent, preset);
-            presetGrid.Children.Add(preset);
-        }
-
         tolerance.Focusable = play.Focusable = false;
         AutomationProperties.SetName(tolerance, "Tolerans för små rörelser");
         tolerance.Padding = new Thickness(6, 6, 6, 6);
@@ -458,8 +428,45 @@ sealed class EdgeLaunchSettingsPage : StackPanel
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(SoftKeyPopupDesign.CardCornerRadius),
             Padding = new Thickness(13, 11, 13, 12),
-            Child = new StackPanel { Children = { sliders, presetGrid, SoftKeyPopupDesign.Separator(new Thickness(0, 8, 0, 8)), tolerance, play } }
+            Child = new StackPanel { Children = { sliders, SoftKeyPopupDesign.Separator(new Thickness(0, 8, 0, 8)), tolerance, play } }
         };
+    }
+
+    Border BuildSoundCard(Action previewSound)
+    {
+        sound.Focusable = listen.Focusable = false;
+        sound.MinHeight = 50;
+        sound.Margin = new Thickness(-6, -4, -6, 12);
+        sound.Padding = new Thickness(6, 5, 6, 5);
+        listen.HorizontalAlignment = HorizontalAlignment.Left;
+        listen.Width = 156;
+        listen.Height = 38;
+        listen.Margin = new Thickness(0);
+        listen.FontWeight = FontWeights.SemiBold;
+        listen.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            IsHitTestVisible = false,
+            Children =
+            {
+                new Path
+                {
+                    Data = Geometry.Parse("M 1,8 V 10 M 5,5 V 13 M 9,1 V 17 M 13,5 V 13 M 17,8 V 10"),
+                    Stroke = SoftKeyPopupDesign.SecondaryText, StrokeThickness = 1.8,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0)
+                },
+                new TextBlock { Text = "Provlyssna", VerticalAlignment = VerticalAlignment.Center }
+            }
+        };
+        AutomationProperties.SetName(listen, "Provlyssna");
+        AutomationProperties.SetHelpText(listen, "Spela startljudet en gång utan att ändra inställningen.");
+        listen.Click += (_, _) => previewSound();
+
+        var card = SoftKeySettingsDesign.Card(new StackPanel { Children = { sound, listen } });
+        card.Padding = new Thickness(13, 12, 13, 12);
+        card.Margin = new Thickness(0, 12, 0, 0);
+        return card;
     }
 
     static Border BuildCenterLabel()

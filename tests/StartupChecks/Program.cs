@@ -2180,10 +2180,12 @@ static class StartupChecks
         var cornerSaved = new EdgeLaunchConfiguration(false, EdgeLaunchSettings.Default);
         bool allowCornerSave = true;
         var cornerService = new Service { State = new(true, true, true) };
+        int previews = 0;
         var cornerWindow = new StartupSettingsWindow(
             cornerService,
             () => cornerSaved,
-            desired => { if (!allowCornerSave) return false; cornerSaved = desired; return true; })
+            desired => { if (!allowCornerSave) return false; cornerSaved = desired; return true; },
+            previewEdgeSound: () => previews++)
         { WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000 };
         cornerWindow.Show(); Pump();
         var cornerToggle = Field<SoftKeyCheckBox>(cornerWindow, "cornerLaunch");
@@ -2192,7 +2194,7 @@ static class StartupChecks
         var cornerPage = Field<EdgeLaunchSettingsPage>(cornerWindow, "edgeSettings");
         var edgeTabItem = (TabItem)cornerTabs.Items[1];
         Check(cornerTabs.IsVisible && cornerTabs.SelectedIndex == 0 && !edgeTabItem.IsEnabled
-            && Descendants<SoftKeyCheckBox>(cornerPage).Single() == Field<SoftKeyCheckBox>(cornerPage, "tolerance")
+            && Descendants<SoftKeyCheckBox>(cornerPage).Count() == 2
             && Descendants<TextBlock>(cornerWindow).Any(t => t.Text == "Reservstart med mus")
             && !Descendants<TextBlock>(cornerWindow).Any(t => t.Text.Contains("HeadMouse", StringComparison.Ordinal)),
             "Kantstart has no duplicate toggle, Startup uses Reservstart med mus, and stays disabled until activated on Startval");
@@ -2206,7 +2208,18 @@ static class StartupChecks
         Pump(200);
         var size = Field<Slider>(cornerPage, "areaSize");
         var choices = Field<Dictionary<EdgeLaunchPosition, RadioButton>>(cornerPage, "positions");
-        var presets = Field<Dictionary<int, Button>>(cornerPage, "presetButtons");
+        var sound = Field<SoftKeyCheckBox>(cornerPage, "sound");
+        var listen = Field<Button>(cornerPage, "listen");
+        Check(!cornerPage.Settings.PlayStartupSound && sound.IsChecked == false && listen.IsEnabled
+            && AutomationProperties.GetName(listen) == "Provlyssna"
+            && listen.TranslatePoint(default, sound).Y >= sound.ActualHeight + 10
+            && listen.ActualHeight >= 36 && listen.ActualWidth >= 140
+            && !Descendants<Button>(cornerPage).Any(b => b.Content is string s && s.EndsWith(" %")),
+            "sound defaults off with independent preview below the switch and no duplicate size presets");
+        listen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(previews == 1 && !sound.IsChecked.Value && !cornerSaved.Enabled
+            && Field<EdgeLaunchFlyout>(cornerPage, "preview") == null,
+            "preview plays once while disabled without starting a countdown or saving");
         var simulatorCanvas = Field<Canvas>(cornerPage, "simulator");
         Check(choices.Values.All(chip => chip.ActualHeight is >= 32 and <= 40)
             && !Descendants<TextBlock>(simulatorCanvas).Any()
@@ -2234,18 +2247,20 @@ static class StartupChecks
         offset = timeRail.TranslatePoint(default, sizeRail);
         Check(HasRoom(size) && HasRoom(time) && Math.Abs(offset.X) <= 1 && offset.Y >= sizeRail.ActualHeight + 10,
             "narrow Startup layouts stack the edge sliders without shrinking their buttons");
+        Check(listen.ActualWidth <= cornerPage.ActualWidth && listen.TranslatePoint(default, sound).Y >= sound.ActualHeight + 10,
+            "the sound targets stay separated on a narrow page");
         Render(cornerWindow, Path.Combine(output, "startup-edge-narrow.png"));
         cornerPage.ClearValue(FrameworkElement.WidthProperty);
         Pump();
         Render(cornerWindow, Path.Combine(output, "startup-edge-topright.png"));
         choices[EdgeLaunchPosition.Bottom].IsChecked = true;
-        presets[12].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        size.Value = 12;
         Pump(200);
         var shown = Field<TextBlock>(cornerPage, "previewSize");
         Check(cornerPage.IsVisible && shown.Text.StartsWith("Nederkant", StringComparison.Ordinal)
             && shown.Text.Contains(" × ") && size.Value == 12
             && cornerPage.Settings == new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 12),
-            "placement chips and quick-preset buttons update the corner-launch preview while the draft is open");
+            "placement chips and the activation area slider update the corner-launch preview while the draft is open");
         var tolerance = Field<SoftKeyCheckBox>(cornerPage, "tolerance");
         var play = Field<Button>(cornerPage, "play");
         Check(time.Minimum == 1000 && time.Maximum == 4000 && time.TickFrequency == 250
@@ -2253,6 +2268,8 @@ static class StartupChecks
             "Kantstart keeps the two second default and offers quarter-second steps and movement tolerance");
         time.Value = 1250;
         tolerance.IsChecked = false;
+        sound.IsChecked = true;
+        Check(AutomationProperties.GetName(play) == "Visa nedräkning", "the countdown has a distinct preview action");
         play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var demo = Field<EdgeLaunchFlyout>(cornerPage, "preview");
         Check(demo is { IsVisible: true } && demo.Owner == cornerWindow && cornerWindow.IsVisible
@@ -2264,13 +2281,20 @@ static class StartupChecks
         play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Pump(1450);
         Check(Field<EdgeLaunchFlyout>(cornerPage, "preview") == null && cornerWindow.IsVisible
-            && cornerService.Calls == 0 && !cornerSaved.Enabled, "playback ends without saving or starting SoftKey");
+            && cornerService.Calls == 0 && !cornerSaved.Enabled && previews == 1, "the countdown stays silent with sound enabled");
         Render(cornerWindow, Path.Combine(output, "startup-edge-preview.png"));
         cornerWindow.ApplyAsync(false).GetAwaiter().GetResult();
-        var desiredEdge = new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 12) { HoldMilliseconds = 1250, MovementTolerance = false };
+        var desiredEdge = new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 12) { HoldMilliseconds = 1250, MovementTolerance = false, PlayStartupSound = true };
         Check(cornerSaved == new EdgeLaunchConfiguration(true, desiredEdge)
             && cornerService.Calls == 0 && !cornerApply.IsEnabled,
             "saving only edge settings applies the exact preview directly without invoking the elevated StartupClient");
+        play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        sound.IsChecked = false;
+        Check(cornerApply.IsEnabled && cornerSaved.Settings.PlayStartupSound, "sound alone enables Apply without modifying the saved choice");
+        sound.IsChecked = true;
+        listen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(previews == 2 && !cornerApply.IsEnabled && cornerPage.Settings == desiredEdge,
+            "preview while enabled leaves the saved settings and Apply state untouched");
         play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         time.Value = 4000;
         Check(cornerApply.IsEnabled && cornerSaved.Settings == desiredEdge && Field<EdgeLaunchFlyout>(cornerPage, "preview") == null,
@@ -6020,8 +6044,21 @@ static class StartupChecks
     static void CornerLaunchGesture()
     {
         var old = JsonSerializer.Deserialize<EdgeLaunchSettings>("""{"Position":3,"SizePercent":9}""");
-        Check(old == new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) && old.HoldMilliseconds == 2000 && old.MovementTolerance,
+        Check(old == new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) && old.HoldMilliseconds == 2000 && old.MovementTolerance && !old.PlayStartupSound,
             "old edge settings retain placement and size with safe defaults for missing fields");
+        int played = 0;
+        void TrySound(bool enabled, bool audible) => EdgeLaunchSound.PlayAsync(
+            () => new EdgeLaunchConfiguration(enabled, old with { PlayStartupSound = audible }), () => played++).GetAwaiter().GetResult();
+        TrySound(false, true);
+        TrySound(true, false);
+        Check(played == 0, "disabled edge launch and disabled sound both stay silent");
+        TrySound(true, true);
+        Check(played == 1, "the enabled edge start sound is played once");
+        var wav = EdgeLaunchSound.CreateChime();
+        Check(wav.AsSpan(0, 4).SequenceEqual("RIFF"u8) && wav.AsSpan(8, 4).SequenceEqual("WAVE"u8)
+            && BitConverter.ToInt32(wav, 24) == 24000 && BitConverter.ToInt32(wav, 40) == wav.Length - 44
+            && wav.Length == 24044 && wav.Skip(44).Any(b => b != 0),
+            "preview and startup use the same half-second PCM chime");
         Check((old with { HoldMilliseconds = -1 }).Normalize().HoldMilliseconds == 1000
             && (old with { HoldMilliseconds = int.MaxValue }).Normalize().HoldMilliseconds == 4000
             && (old with { HoldMilliseconds = 1340 }).Normalize().HoldMilliseconds == 1250,
@@ -6224,7 +6261,7 @@ static class StartupChecks
                 ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts,
                 new Settings { DwellMs = 750, JitterPx = 22 },
                 new StartupChoices(true, true, false),
-                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) { HoldMilliseconds = 3250, MovementTolerance = false }),
+                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) { HoldMilliseconds = 3250, MovementTolerance = false, PlayStartupSound = true }),
                 new Dictionary<string, int> { ["ej-vald"] = 1 },
                 new[] { new PlainSavedTextItem(secretId, "E-postkonto", SavedTextKind.Password, secretBytes) },
                 "stark-kod").Write(selectivePath);
@@ -6232,7 +6269,7 @@ static class StartupChecks
                 ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts,
                 new Settings { DwellMs = 750, JitterPx = 22 },
                 new StartupChoices(true, true, false),
-                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) { HoldMilliseconds = 3250, MovementTolerance = false }),
+                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) { HoldMilliseconds = 3250, MovementTolerance = false, PlayStartupSound = true }),
                 new Dictionary<string, int> { ["ej-vald"] = 1 },
                 new[] { new PlainSavedTextItem(secretId, "E-postkonto", SavedTextKind.Password, secretBytes) },
                 "stark-kod").Write(selectivePath);
@@ -6255,7 +6292,7 @@ static class StartupChecks
             }
             Check(selectiveRead.AvailableParts == (ProfileBackupParts.Autoclick | ProfileBackupParts.StartupAndEdge | ProfileBackupParts.SavedTexts)
                 && selectiveRead.Words == null && selectiveRead.Keyboard == null
-                && selectiveRead.Startup.EdgeLaunch == new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) { HoldMilliseconds = 3250, MovementTolerance = false }),
+                && selectiveRead.Startup.EdgeLaunch == new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) { HoldMilliseconds = 3250, MovementTolerance = false, PlayStartupSound = true }),
                 "selective v2 backup stores only the checked categories including Startup and Kantstart");
             bool wrongPasswordRejected = false;
             try { selectiveRead.EncryptedSavedTexts.Decrypt("fel-kod"); }
@@ -6925,7 +6962,7 @@ static class StartupChecks
                     AlwaysOnTop = false
                 },
                 new StartupChoices(true, true, true),
-                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 14)),
+                new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 14) { PlayStartupSound = true }),
                 new Dictionary<string, int> { ["friheten"] = 8, ["skärm"] = 3, ["stöd"] = 2 },
                 new[] { new PlainSavedTextItem(Guid.NewGuid(), "Hemtelefon", SavedTextKind.Phone, Encoding.Unicode.GetBytes("+46701234567")) },
                 "kopia-2026").Write(fullExportPath);
@@ -7008,7 +7045,7 @@ static class StartupChecks
                 && liveCfg.MotionFilter == DwellMotionFilter.Custom
                 && liveCfg.HorizontalKeyGap == 7 && liveCfg.VerticalKeyGap == 6 && liveCfg.KeyFontSizePercent == 112
                 && liveCfg.RightDragEnabled && liveCfg.MiddleDragEnabled
-                && mockEdge == new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 14))
+                && mockEdge == new EdgeLaunchConfiguration(true, new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 14) { PlayStartupSound = true })
                 && mockStartup.Requested == new StartupChoices(true, true, true)
                 && storage.Load("words.json", new Dictionary<string, int>()).Count == 4
                 && new SavedTextStore(storage).Read().Any(entry => entry.Name == "Hemtelefon"

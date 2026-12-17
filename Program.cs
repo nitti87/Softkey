@@ -20,7 +20,8 @@ static class Program
             return;
         }
         int recoveryAttempt = 0;
-        if (args.Length != 0 && (args.Length != 2 || args[0] != DesktopCrashRecovery.RestartArgument
+        bool fromEdge = args is [EdgeLaunchSound.LaunchArgument];
+        if (!fromEdge && args.Length != 0 && (args.Length != 2 || args[0] != DesktopCrashRecovery.RestartArgument
             || !DesktopCrashRecovery.TryReadAttempt(args[1], out recoveryAttempt))) { Environment.ExitCode = 2; return; }
         if (!SoftKeyUpdateInstaller.WaitForPendingRecovery())
         {
@@ -66,6 +67,8 @@ static class Program
                 kb.EnableDesktopSessionTracking(startupReady: () =>
                 {
                     ready?.Set();
+                    // This callback runs once, after the keyboard has rendered on the active desktop.
+                    if (fromEdge) EdgeLaunchSound.PlayAfterLaunch();
                     _ = kb.Dispatcher.InvokeAsync(() =>
                     {
                         if (kb.IsLoaded && !appShutdown.IsCancellationRequested)

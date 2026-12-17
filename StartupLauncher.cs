@@ -106,7 +106,7 @@ static class StartupLauncher
         using (var keyboard = new SingleInstance())
             if (!keyboard.IsOwner) return true;
         installation.Validate(false, true);
-        return IsUnlockedDesktop() && LaunchFromExplorer(installation, "");
+        return IsUnlockedDesktop() && LaunchFromExplorer(installation, EdgeLaunchSound.LaunchArgument);
     }
 
     static bool TryLaunchDesktop(StartupInstallation installation, string sid, Func<bool> enabled, int waitMilliseconds = 0,

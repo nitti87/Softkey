@@ -15,7 +15,7 @@ class StartupSettingsWindow : Window
     readonly ISoftKeyStartupService service;
     readonly Func<EdgeLaunchConfiguration, bool> applyCornerLaunch;
     readonly TabControl tabs = SoftKeyTabDesign.Headers("Startval", "Kantstart");
-    readonly EdgeLaunchSettingsPage edgeSettings = new();
+    readonly EdgeLaunchSettingsPage edgeSettings;
     readonly SoftKeyCheckBox login = SoftKeySettingsDesign.CheckOption("Visa SoftKey före inloggning",
         "Använd tangentbordet på lås- och inloggningsskärmen, även för PIN-kod och lösenord.",
         SoftKeySettingsDesign.Icon(SoftKeySettingsDesign.LockGlyph), inline: true);
@@ -62,8 +62,10 @@ class StartupSettingsWindow : Window
     internal bool IsApplying => busy;
 
     public StartupSettingsWindow(ISoftKeyStartupService service,
-        Func<EdgeLaunchConfiguration> readCornerLaunch = null, Func<EdgeLaunchConfiguration, bool> applyCornerLaunch = null)
+        Func<EdgeLaunchConfiguration> readCornerLaunch = null, Func<EdgeLaunchConfiguration, bool> applyCornerLaunch = null,
+        Action previewEdgeSound = null)
     {
+        edgeSettings = new EdgeLaunchSettingsPage(previewEdgeSound);
         this.service = service;
         this.applyCornerLaunch = applyCornerLaunch ?? (_ => true);
         Title = "Startup";

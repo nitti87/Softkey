@@ -13,6 +13,7 @@ sealed record EdgeLaunchSettings(EdgeLaunchPosition Position, int SizePercent)
     public const int MinHold = 1000, MaxHold = 4000, HoldStep = 250;
     public int HoldMilliseconds { get; init; } = 2000;
     public bool MovementTolerance { get; init; } = true;
+    public bool PlayStartupSound { get; init; }
     public static readonly EdgeLaunchSettings Default = new(EdgeLaunchPosition.TopRight, 6);
 
     public EdgeLaunchSettings Normalize() => this with
