@@ -333,6 +333,16 @@ partial class KeyboardWindow
 
         // Build the shared menu and status areas.
         var menu = TopMenu();
+        if (safeDesktop)
+        {
+            menuLayer.Children.Clear();
+            menuLayer.Children.Add(new TextBlock
+            {
+                Text = "Felsäkert läge", FontWeight = FontWeights.SemiBold, FontSize = 14,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0)
+            });
+            suggestionArea.Visibility = Visibility.Collapsed;
+        }
         // Both hosts share the key layout. Only the small sign-in shell differs.
         var topBar = secureMode ? BuildSignInMoveGrip() : BuildDesktopHeader(menu);
 
@@ -353,7 +363,7 @@ partial class KeyboardWindow
         Grid.SetColumn(wordMenuAnchor, 1); Grid.SetRow(wordMenuAnchor, 0); Grid.SetRowSpan(wordMenuAnchor, KeyboardLayout.Rows.Length);
         keys.Children.Add(wordMenuAnchor);
 
-        BuildPhoneNumberKeySlot(navigation);
+        if (!safeDesktop) BuildPhoneNumberKeySlot(navigation);
 
         Grid.SetColumn(topBar, 0); Grid.SetRow(topBar, 0);
         root.Children.Add(topBar);
@@ -415,7 +425,7 @@ partial class KeyboardWindow
 
     void ApplyWordSuggestionPlacement(bool resizeWindow = false)
     {
-        if (secureMode || suggestionWorkspace == null || suggestionArea == null) return;
+        if (secureMode || safeDesktop || suggestionWorkspace == null || suggestionArea == null) return;
 
         var placement = cfg.WordSuggestionPlacement;
         bool horizontal = placement is WordSuggestionPlacement.Top or WordSuggestionPlacement.Bottom;

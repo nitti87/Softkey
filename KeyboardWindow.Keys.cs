@@ -161,7 +161,7 @@ partial class KeyboardWindow
         DesktopWordField target = null;
         if (pendingWordKeys is { Check.IsCompletedSuccessfully: true } ready)
             ApplyPendingWordKeys(ready, ready.Check.Result.Field);
-        if (!secureMode && !mainWindowActionsLocked && !printScreen)
+        if (!secureMode && !safeDesktop && !mainWindowActionsLocked && !printScreen)
         {
             bool checkField = !shortcut && (currentWord.Length != 0 || pendingWordKeys != null
                 || keyText is { Length: 1 } && char.IsLetter(keyText[0]));
@@ -194,7 +194,7 @@ partial class KeyboardWindow
         }
         bool released = ReleaseOneShotModifiers();
         if (printScreen || mainWindowActionsLocked) return;
-        if (secureMode || !sent || !released) { ClearWordBuffer(); return; }
+        if (secureMode || safeDesktop || !sent || !released) { ClearWordBuffer(); return; }
         if (batch == null)
         {
             ApplyWordKey(target, k, plain, keyText);

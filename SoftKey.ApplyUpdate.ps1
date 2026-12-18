@@ -178,6 +178,12 @@ try {
     if ([IO.File]::Exists($installedVersionPath)) { [IO.File]::Replace($nextVersion, $installedVersionPath, (Join-Path $stage 'previous-build')) }
     else { [IO.File]::Move($nextVersion, $installedVersionPath) }
     $completed = $true
+    try {
+        Invoke-UpdateProbe (Join-Path $main 'SoftKey.Startup.exe') @('--prepare-desktop-reserve') 0
+    }
+    catch {
+        Write-Warning 'SoftKey uppdaterades men reservversionen kunde inte förberedas.'
+    }
 } catch {
     $failure = $_
     if ($replaced.Count -gt 0) {

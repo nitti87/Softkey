@@ -16,6 +16,9 @@ static class StartupProgram
     {
         try
         {
+            if (args is [DesktopReserve.PrepareArgument]) return DesktopReserve.Prepare();
+            if (args is [DesktopReserve.RepairArgument]) return DesktopReserve.RepairInstalled();
+            if (args is [DesktopReserve.RescueArgument]) return DesktopReserve.ManualRescue();
             if (args.Length == 1 && args[0] == "--verify-installation")
             {
                 using var verifierIdentity = WindowsIdentity.GetCurrent();
@@ -38,13 +41,15 @@ static class StartupProgram
             }
             if (args.Length == 9 && args[0] == SoftKeyUpdateInstaller.ApplyArgument) return SoftKeyUpdateInstaller.StageAndLaunch(args);
             if (args.Length == 10 && args[0] == SoftKeyUpdateInstaller.StagedArgument) return SoftKeyUpdateInstaller.RunStaged(args);
-            if (args.Length == 4 && args[0] == DesktopCrashRecovery.WatchArgument)
+            if (args.Length == 4 && args[0] is DesktopCrashRecovery.WatchArgument or DesktopCrashRecovery.GuardArgument)
             {
                 if (!int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out int watched) || watched <= 0
                     || !long.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out long creationTime) || creationTime <= 0) return 2;
                 int attempted = 0;
                 if (args[3] != "0" && !DesktopCrashRecovery.TryReadAttempt(args[3], out attempted)) return 2;
-                return DesktopCrashRecovery.Watch(watched, creationTime, attempted);
+                return args[0] == DesktopCrashRecovery.GuardArgument
+                    ? DesktopCrashRecovery.Guard(watched, creationTime, attempted)
+                    : DesktopCrashRecovery.Watch(watched, creationTime, attempted);
             }
             if (args.Length == 2 && (args[0] == "--upgrade-autostart" || args[0] == "--enable-automatic"))
             {

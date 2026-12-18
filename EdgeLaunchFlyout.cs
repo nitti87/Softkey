@@ -160,6 +160,7 @@ sealed class EdgeLaunchFlyout : Window
     }
 
     internal void ShowRetry(int attempt, bool timedOut) => surface.Starting(attempt, timedOut);
+    internal void ShowSafeMode() => surface.SafeMode();
     internal void ShowLaunchProblem(bool timedOut) => surface.Problem(timedOut);
 
     internal void ResetStatus()

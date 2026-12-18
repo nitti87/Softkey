@@ -52,31 +52,34 @@ static class SoftKeyButtonDesign
         button.Content = saving ? "Sparar…" : "Verkställ";
     }
 
+    public sealed record ActionColors(Brush Face, Brush Text, Brush Border, Brush Hover, Brush Pressed);
+
     public static Button Action(string text, bool primary = false,
-        HorizontalAlignment contentAlignment = HorizontalAlignment.Center, bool animateHover = true)
+        HorizontalAlignment contentAlignment = HorizontalAlignment.Center, bool animateHover = true,
+        ActionColors colors = null)
     {
         var button = new Button
         {
             Content = text, Width = 90, Height = 34, FontSize = 12,
             FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
             Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(6, 3, 6, 3),
-            Background = primary ? SoftKeyKeyDesign.EnterFace : SoftKeyPopupDesign.CardSurface,
-            Foreground = primary ? SoftKeyPopupDesign.OnAccentText : SoftKeyPopupDesign.PrimaryText,
-            BorderBrush = primary ? SoftKeyKeyDesign.EnterBorder : SoftKeyPopupDesign.CardBorder,
+            Background = colors?.Face ?? (primary ? SoftKeyKeyDesign.EnterFace : SoftKeyPopupDesign.CardSurface),
+            Foreground = colors?.Text ?? (primary ? SoftKeyPopupDesign.OnAccentText : SoftKeyPopupDesign.PrimaryText),
+            BorderBrush = colors?.Border ?? (primary ? SoftKeyKeyDesign.EnterBorder : SoftKeyPopupDesign.CardBorder),
             BorderThickness = new Thickness(1), FocusVisualStyle = ActionFocusStyle,
             Template = ButtonTemplate(animateHover ? 8 : 4, contentAlignment)
         };
         Brush normal = button.Background;
         Brush border = button.BorderBrush;
-        Brush hover = primary ? SoftKeyKeyDesign.EnterHover : SoftKeyPopupDesign.CardHoverSurface;
-        Brush pressed = primary ? SoftKeyKeyDesign.EnterPressed : SoftKeyPopupDesign.ActionPressed;
+        Brush hover = colors?.Hover ?? (primary ? SoftKeyKeyDesign.EnterHover : SoftKeyPopupDesign.CardHoverSurface);
+        Brush pressed = colors?.Pressed ?? (primary ? SoftKeyKeyDesign.EnterPressed : SoftKeyPopupDesign.ActionPressed);
 
         void ChangeHover(bool hovered)
         {
             SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, hovered ? hover : normal, animateHover);
             if (animateHover)
                 SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty,
-                    hovered && !primary ? SoftKeyPopupDesign.CardHoverBorder : border);
+                    hovered && !primary && colors == null ? SoftKeyPopupDesign.CardHoverBorder : border);
         }
 
         button.MouseEnter += (_, _) => ChangeHover(true);

@@ -18,7 +18,7 @@ using System.Windows.Threading;
 using System.Xml.Linq;
 using Microsoft.Win32;
 
-static class StartupChecks
+static partial class StartupChecks
 {
     static int checks;
     const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -64,6 +64,15 @@ static class StartupChecks
                 Console.WriteLine($"All {checks} system shortcut checks passed.");
                 return 0;
             }
+            if (args.Length == 2 && args[0] == "--desktop-reserve")
+            {
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                DesktopReserveChecks(Directory.CreateDirectory(args[1]).FullName);
+                app.Shutdown();
+                Console.WriteLine($"All {checks} desktop reserve checks passed.");
+                return 0;
+            }
             if (args.Length == 2 && args[0] == "--edge-launch")
             {
                 string output = Directory.CreateDirectory(args[1]).FullName;
@@ -89,6 +98,7 @@ static class StartupChecks
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 EdgeLaunchFirstFrame();
                 DesktopRecoveryDialog();
+                DesktopReserveChecks(null);
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
                 RecoveryPointChecks(Environment.GetEnvironmentVariable("SOFTKEY_RECOVERY_PREVIEW_DIR"));
                 DesktopHeightAfterRestart();
@@ -1345,15 +1355,15 @@ static class StartupChecks
         Check(answer != true && fallbackDialog.OpenedWindowsKeyboard && restartRequests == 2,
             "opening the reserve keyboard closes the prompt without terminating SoftKey");
 
-        var reserve = new DesktopRecoveryWindow(() => true, () => throw new Exception("unexpected restart"),
-            800, 25, () => true, startupFailed: true)
+        var reserve = new DesktopRecoveryWindow(() => true, _ => throw new Exception("unexpected retry"),
+            () => true, () => throw new Exception("unexpected reboot"), 800, 25)
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -10_000, Top = -10_000, ShowActivated = false
         };
-        Show(reserve, hidden =>
+        Show(reserve, retry =>
         {
-            var fallback = Descendants<Button>(reserve).Single(b => Equals(b.Content, "Windows skärmtangentbord"));
-            Check(!hidden.IsVisible && fallback.IsVisible, "failed autostart offers the Windows keyboard independently of the main process");
+            var fallback = Descendants<Button>(reserve).Single(b => AutomationProperties.GetName(b) == "Öppna Windows skärmtangentbord");
+            Check(retry.IsVisible && fallback.IsVisible, "failed autostart offers the Windows keyboard independently of the main process");
             var output = Environment.GetEnvironmentVariable("SOFTKEY_RECOVERY_PREVIEW_DIR");
             if (output != null)
             {
@@ -1376,7 +1386,8 @@ static class StartupChecks
             Exception error = null;
             window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {
-                try { interact(Descendants<Button>(window).Single(button => Equals(button.Content, "OK"))); }
+                try { interact(Descendants<Button>(window).Single(button => Equals(button.Content, "OK")
+                    || AutomationProperties.GetName(button) == "Försök starta SoftKey igen")); }
                 catch (Exception ex) { error = ex; }
                 finally { if (window.IsVisible) window.Close(); }
             }));

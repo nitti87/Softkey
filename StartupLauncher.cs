@@ -1,8 +1,10 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Threading;
+using System.Threading.Tasks;
 
 static class StartupLauncher
 {
@@ -30,26 +32,73 @@ static class StartupLauncher
 
     static int OfferReserveKeyboard(string sid)
     {
-        using var prompt = new SingleInstance(@"Local\SoftKey.Startup.Reserve.v1." + sid);
-        if (!prompt.IsOwner) return 0;
         using var store = new WindowsStartupStore(sid);
         var installation = StartupInstallation.Current(store);
         installation.Validate(login: false, automatic: false);
         var tasks = new WindowsStartupTasks(sid);
         bool Enabled() => StartupTask.ReadDesktop(tasks.Read(), installation, sid) is { } triggers
             && (triggers.Automatic || triggers.AfterUnlock);
-        bool enabled = Enabled();
-        var wait = Stopwatch.StartNew();
-        bool Needed() => wait.Elapsed < TimeSpan.FromSeconds(90) &&
-            NeedsReserve(enabled, IsUnlockedDesktop(), DesktopStartupReady.IsSet(sid), SoftKeyUpdateInstaller.HasPendingRecovery());
-        if (!enabled) return 0;
-        if (!Needed()) return DesktopStartupReady.IsSet(sid) ? 0 : 1;
-        var timing = SoftKeyStorage.Default.Load("settings.json", new Settings());
-        timing.Normalize();
-        var dialog = new DesktopRecoveryWindow(Needed, () => false, timing.DwellMs, timing.JitterPx,
-            () => Needed() && Enabled() && DesktopCrashRecovery.OpenWindowsKeyboard(), startupFailed: true);
-        dialog.ShowDialog();
-        return dialog.OpenedWindowsKeyboard || DesktopStartupReady.IsSet(sid) || Needed() ? 0 : 1;
+        if (!Enabled() || DesktopReserve.TryStart(sid) || !Enabled()) return 0;
+        return OfferEmergency(installation, sid) ? 0 : 1;
+    }
+
+    // The watcher, failed autostart and edge helper can all notice the same failure.
+    // Only one owns the dialog. Never hold the desktop launch mutex while awaiting input.
+    internal static bool OfferEmergency(StartupInstallation installation, string sid)
+    {
+        using var prompt = new SingleInstance(@"Local\SoftKey.Startup.Reserve.v1." + sid);
+        if (!prompt.IsOwner) return true;
+        string installLock = Path.Combine(installation.Root, ".install.lock");
+        bool Needed() => NeedsReserve(!File.Exists(installLock), IsUnlockedDesktop(),
+            DesktopStartupReady.IsSet(sid), SoftKeyUpdateInstaller.HasPendingRecovery());
+        if (!Needed()) return DesktopStartupReady.IsSet(sid);
+        var timing = new Settings();
+        try
+        {
+            var profile = SoftKeyStorage.Default.Load("settings.json", new Settings());
+            profile.Normalize();
+            timing = profile;
+        }
+        catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex)) { }
+
+        bool Retry(CancellationToken token)
+        {
+            bool Allowed() => !token.IsCancellationRequested && Needed();
+            if (!Allowed()) return false;
+            try
+            {
+                using var launch = new SingleInstance(LaunchMutex(sid), waitMilliseconds: 1500);
+                if (!launch.IsOwner || !Allowed()) return false;
+                // A manual retry must not replenish the automatic crash budget.
+                string args = FormattableString.Invariant($"{DesktopCrashRecovery.RestartArgument} {DesktopCrashRecovery.MaxRestarts}");
+                if (TryLaunchDesktop(installation, sid, Allowed, arguments: args, cancel: token)) return true;
+            }
+            catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex)) { }
+            return Allowed() && DesktopReserve.TryStart(sid, token);
+        }
+
+        var dialog = new DesktopRecoveryWindow(Needed, token => Task.Run(() => Retry(token), token),
+            () => Needed() && DesktopCrashRecovery.OpenWindowsKeyboard(),
+            () => Needed() && RequestComputerRestart(), timing.DwellMs, timing.JitterPx);
+        if (Needed()) dialog.ShowDialog();
+        // Keep the scheduled task eligible for retry if locking or an installation
+        // interrupted the prompt. Respect a user who deliberately closed the dialog.
+        return EmergencyHandled(dialog.OpenedWindowsKeyboard, DesktopStartupReady.IsSet(sid), Needed());
+    }
+
+    internal static bool EmergencyHandled(bool openedKeyboard, bool ready, bool stillNeeded)
+        => openedKeyboard || ready || stillNeeded;
+
+    // A nonzero timeout would implicitly force applications to close.
+    internal static ProcessStartInfo RestartCommand() => new(Path.Combine(Environment.SystemDirectory, "shutdown.exe"))
+    {
+        UseShellExecute = false, CreateNoWindow = true, Arguments = "/r /t 0"
+    };
+
+    static bool RequestComputerRestart()
+    {
+        using var request = Process.Start(RestartCommand());
+        return request != null && request.WaitForExit(3000) && request.ExitCode == 0;
     }
 
     static int LaunchAtSignIn(WindowsIdentity identity)
@@ -95,7 +144,7 @@ static class StartupLauncher
         return 1;
     }
 
-    static string LaunchMutex(string sid) => @"Local\SoftKey.Startup.Launch.v1." + sid;
+    internal static string LaunchMutex(string sid) => @"Local\SoftKey.Startup.Launch.v1." + sid;
 
     internal static bool IsUnlockedDesktop() => LockSession.IsLocked == false && DesktopContext.IsCurrentInputDesktop;
 
@@ -118,7 +167,7 @@ static class StartupLauncher
     }
 
     static bool TryLaunchDesktop(StartupInstallation installation, string sid, Func<bool> enabled, int waitMilliseconds = 0,
-        string arguments = "")
+        string arguments = "", CancellationToken cancel = default)
     {
         bool existing;
         using (var running = new SingleInstance(waitMilliseconds: waitMilliseconds)) existing = !running.IsOwner;
@@ -127,10 +176,10 @@ static class StartupLauncher
             installation.Validate(false, true);
             if (!enabled() || !IsUnlockedDesktop()
                 || !(LaunchFromExplorer(installation, arguments)
-                    || (arguments.Length > 0 && LaunchWithoutExplorer(installation, arguments)))) return false;
+                    || (arguments.Length > 0 && enabled() && LaunchWithoutExplorer(installation, arguments)))) return false;
         }
         var wait = Stopwatch.StartNew();
-        while (wait.ElapsedMilliseconds < 10000 && IsUnlockedDesktop())
+        while (!cancel.IsCancellationRequested && wait.ElapsedMilliseconds < 10000 && IsUnlockedDesktop())
         {
             if (DesktopStartupReady.IsSet(sid)) return true;
             if (existing)
@@ -179,7 +228,7 @@ static class StartupLauncher
         { return false; }
     }
 
-    static bool LaunchWithoutExplorer(StartupInstallation installation, string arguments)
+    internal static bool LaunchWithoutExplorer(StartupInstallation installation, string arguments)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (identity.IsSystem || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)

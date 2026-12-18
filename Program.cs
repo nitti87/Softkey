@@ -12,6 +12,11 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is [DesktopReserve.ProbeArgument])
+        {
+            Environment.ExitCode = VerifyUpdateStartup(safe: true) ? 0 : 3;
+            return;
+        }
         if (args.Length == 1 && args[0] == "--verify-secure-attention") { Environment.ExitCode = SecureAttention.Probe() ? 0 : 3; return; }
         if (args.Length == 2 && args[0] == "--verify-update-startup")
         {
@@ -23,7 +28,9 @@ static class Program
         bool fromEdge = args is [EdgeLaunch.DesktopArgument]
             || (args.Length == 2 && args[0] == EdgeLaunch.DesktopArgument
                 && DesktopCrashRecovery.TryReadAttempt(args[1], out recoveryAttempt));
-        if (!fromEdge && args.Length != 0 && (args.Length != 2 || args[0] != DesktopCrashRecovery.RestartArgument
+        bool safe = args is [DesktopReserve.SafeArgument];
+        if (safe && (DesktopContext.IsSecure || !StartupLauncher.IsUnlockedDesktop())) { Environment.ExitCode = 2; return; }
+        if (!safe && !fromEdge && args.Length != 0 && (args.Length != 2 || args[0] != DesktopCrashRecovery.RestartArgument
             || !DesktopCrashRecovery.TryReadAttempt(args[1], out recoveryAttempt))) { Environment.ExitCode = 2; return; }
         if (!SoftKeyUpdateInstaller.WaitForPendingRecovery())
         {
@@ -47,18 +54,35 @@ static class Program
             if (!instance.IsOwner) { SingleInstance.NotifyExisting(); return; }
             using var identity = WindowsIdentity.GetCurrent();
             using var ready = DesktopStartupReady.Create(identity.User.Value);
-            using var heartbeat = DesktopCrashRecovery.StartWatching(recoveryAttempt);
+            using var heartbeat = safe ? null : DesktopCrashRecovery.StartWatching(recoveryAttempt);
             using var appShutdown = new CancellationTokenSource();
             var pulse = heartbeat == null ? null : new DispatcherTimer(DispatcherPriority.Background)
                 { Interval = TimeSpan.FromSeconds(1) };
             if (pulse != null) pulse.Tick += (_, _) => heartbeat.Set();
-            heartbeat?.Set();
-            pulse?.Start();
+            // A responsive splash is not a usable keyboard. Only the rendered desktop callback
+            // below may arm the pulse, including when a dispatcher recovers from an error.
 
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             KeyboardWindow window = null;
             SoftKeyResilience.Attach(app, "desktop", () => window?.RecoverFromTransientError());
             app.SessionEnding += (_, _) => appShutdown.Cancel();
+
+            if (safe)
+            {
+                try
+                {
+                    window = KeyboardWindow.CreateSafeDesktop();
+                    window.EnableDesktopSessionTracking(startupReady: () => ready?.Set());
+                    app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                    Environment.ExitCode = app.Run(window);
+                }
+                catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+                {
+                    Trace.TraceWarning("SoftKey safe startup failed ({0}).", ex.GetType().Name);
+                    Environment.ExitCode = 1;
+                }
+                return;
+            }
 
             var splash = new SoftKeyStartupSplashWindow(SoftKeyUpdates.CurrentBuildNumber, fromEdge);
             using var splashShown = fromEdge ? splash.SignalEdgeLaunchWhenRendered(identity.User.Value) : null;
@@ -141,7 +165,7 @@ static class Program
                             window.Show();
                             splash.AllowCloseAndClose();
                         }
-                        catch (Exception ex) when (fromEdge && !SoftKeyResilience.IsFatal(ex))
+                        catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
                         {
                             // A handled dispatcher exception would leave a responsive splash but no keyboard.
                             // Let the existing desktop watcher recover a failed startup instead.
@@ -162,13 +186,14 @@ static class Program
         }
     }
 
-    static bool VerifyUpdateStartup()
+    static bool VerifyUpdateStartup(bool safe = false)
     {
         try
         {
             if (DesktopContext.IsSecure) return false;
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            var probe = new KeyboardWindow(null, true, new Settings { AutoClick = false });
+            var probe = safe ? KeyboardWindow.CreateSafeDesktop() :
+                new KeyboardWindow(null, true, new Settings { AutoClick = false });
             var content = (FrameworkElement)probe.Content;
             content.Measure(new Size(probe.Width, probe.Height));
             bool built = content.DesiredSize.Width > 0 && content.DesiredSize.Height > 0;

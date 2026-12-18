@@ -376,6 +376,12 @@ static class SoftKeyUpdateInstaller
                     setStep("write-installed-build");
                 }, finishSignIn: () => SoftKeyUpdateRecovery.SetSignInReserve(main, logon, journal, active: false));
                 completed = true;
+                // A failed reserve refresh must not roll back an already committed update.
+                try { DesktopReserve.PublishInstalled(main); }
+                catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+                {
+                    LogonDiagnostics.Record("desktop-reserve-publish-failed");
+                }
                 DeleteUnusedSignInReserve(stage);
                 PruneCompletedBackups(main, stage, installedBuild, files.Count);
             }
@@ -501,7 +507,7 @@ static class SoftKeyUpdateInstaller
         throw new TimeoutException("En ändring av SoftKeys startinställningar pågår.");
     }
 
-    static FileStream AcquireInstallLock(string main) => new(Path.Combine(main, ".install.lock"),
+    internal static FileStream AcquireInstallLock(string main) => new(Path.Combine(main, ".install.lock"),
         FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
 
     static bool IsRunnerDirectory(string main, string path)
@@ -532,11 +538,11 @@ static class SoftKeyUpdateInstaller
         return true;
     }
 
-    static string ExpectedMainDirectory() =>
+    internal static string ExpectedMainDirectory() =>
         Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SoftKey-UIAccess-Test"))
             .TrimEnd(Path.DirectorySeparatorChar);
 
-    static bool IsAdministrator()
+    internal static bool IsAdministrator()
     {
         using var identity = WindowsIdentity.GetCurrent();
         return identity.IsSystem || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
@@ -838,7 +844,7 @@ static class SoftKeyUpdateInstaller
         }
     }
 
-    static void RunStartupProbe(string executable, string[] arguments, int expectedExitCode)
+    internal static void RunStartupProbe(string executable, string[] arguments, int expectedExitCode)
     {
         // UseShellExecute = true uses ShellExecuteEx so Windows AppInfo grants uiAccess="true" tokens.
         var start = new ProcessStartInfo(executable)

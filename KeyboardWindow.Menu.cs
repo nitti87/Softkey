@@ -439,7 +439,7 @@ partial class KeyboardWindow
 
     void OpenMenu(int index, Rect target)
     {
-        if (desktopSessionSuspended || secureMode) return;
+        if (desktopSessionSuspended || secureMode || safeDesktop) return;
         openMenu = index;
         if (menuPopup.IsOpen) menuPopup.IsOpen = false;
         menuTextControls.Clear();

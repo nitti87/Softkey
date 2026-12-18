@@ -34,6 +34,16 @@ partial class KeyboardWindow : Window
     readonly JsonFileStorage storage;
     readonly object storageWriteLock = new();
     readonly bool secureMode;
+    readonly bool safeDesktop;
+
+    internal static KeyboardWindow CreateSafeDesktop() =>
+        new(null, false, new Settings { AutoClick = true, AlwaysOnTop = true, SpecificSuggestionsEnabled = false }, false, true);
+
+    internal bool CanReportStartup => secureMode || (!desktopSessionSuspended && !desktopSessionClosing &&
+        Opacity > 0 && keyboardKeyGrid is { IsVisible: true, ActualWidth: > 0, ActualHeight: > 0 } &&
+        KeyboardStartupDisplay.VisibleOnMonitor(this, keyboardKeyGrid) &&
+        btn.Values.Any(key => key.IsVisible && key.IsEnabled && key.IsHitTestVisible && key.ActualWidth > 0 && key.ActualHeight > 0) &&
+        (!cfg.AutoClick || dwellTimer.IsEnabled));
     Func<bool> inputDesktopActive = () => DesktopContext.IsCurrentInputDesktop;
     readonly HashSet<KeyDef> held = new();            // modifiertangenter som är nedtryckta just nu
     readonly HashSet<KeyDef> lockedModifiers = new(); // modifierare som förblir aktiva efter nästa tangent
@@ -68,7 +78,7 @@ partial class KeyboardWindow : Window
     public KeyboardWindow() : this(SoftKeyStorage.Default, false, null, KeyboardLayoutSettings.IsInstalled) { }
 
     readonly bool settingsReadOnly, wordsReadOnly;
-    string ProfileWarning => (settingsReadOnly, wordsReadOnly) switch
+    string ProfileWarning => safeDesktop ? "Felsäkert läge · Inga ändringar sparas" : (settingsReadOnly, wordsReadOnly) switch
     {
         (true, true) => "Inställningar och ordlista skrivskyddade. Starta om SoftKey.",
         (true, false) => "Inställningar skrivskyddade. Starta om SoftKey.",
@@ -84,11 +94,16 @@ partial class KeyboardWindow : Window
     internal Settings CurrentSettingsSnapshot() => cfg.Clone();
 
     public KeyboardWindow(JsonFileStorage storage, bool secureMode, Settings startupSettings, bool useInstalledLayout = false)
+        : this(storage, secureMode, startupSettings, useInstalledLayout, false) { }
+
+    KeyboardWindow(JsonFileStorage storage, bool secureMode, Settings startupSettings, bool useInstalledLayout, bool safeDesktop)
     {
         this.storage = storage;
         this.secureMode = secureMode;
+        this.safeDesktop = safeDesktop;
+        settingsReadOnly = wordsReadOnly = safeDesktop;
         this.useInstalledLayout = useInstalledLayout;
-        if (!secureMode)
+        if (!secureMode && !safeDesktop)
         {
             readDesktopWordField = desktopWordFieldReader.Read;
             beginDesktopWordFieldRead = target => desktopWordFieldReader.BeginRead(target);
@@ -98,15 +113,15 @@ partial class KeyboardWindow : Window
             _ = Task.Run(savedTextStore.EnsureRecoveryCopy);
         }
         capsLockOn = lastSystemCapsLock = Native.CapsLockOn;
-        cfg = secureMode ? startupSettings ?? new Settings()
+        cfg = secureMode || safeDesktop ? startupSettings ?? new Settings()
             : storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json")
                 ?? storage.LoadForEditing("settings.json", new Settings(), out settingsReadOnly);
         cfg.Normalize();
         if (secureMode) cfg.AlwaysOnTop = true;
         if (useInstalledLayout && !cfg.HasPersonalKeyboardLayout) KeyboardLayoutSettings.ReadInstalled()?.ApplyTo(cfg);
-        words = secureMode ? new Dictionary<string, int>() : LoadWordList(out wordsReadOnly);
+        words = secureMode || safeDesktop ? new Dictionary<string, int>() : LoadWordList(out wordsReadOnly);
 
-        Title = secureMode ? "SoftKey – Inloggning" : "SoftKey";
+        Title = secureMode ? "SoftKey – Inloggning" : safeDesktop ? "SoftKey – Felsäkert läge" : "SoftKey";
         Focusable = false;
         Topmost = cfg.AlwaysOnTop;
         ResizeMode = ResizeMode.CanResize;   // går att dra i kanterna
@@ -202,7 +217,7 @@ partial class KeyboardWindow : Window
             dwellTimer.Stop();
             wordSaveTimer.Stop();
             CaptureWindowPositions();
-            if (!secureMode)
+            if (!secureMode && !safeDesktop)
             {
                 WriteCurrentSettings();
                 WriteWordList(words, System.Threading.Interlocked.Increment(ref wordSaveVersion));
@@ -224,7 +239,7 @@ partial class KeyboardWindow : Window
     bool SaveSettings()
     {
         CaptureWindowPositions();
-        if (secureMode) return false; // Sign-in settings are read-only; never open a user's data files.
+        if (secureMode || safeDesktop) return false; // Read-only sessions never save a personal profile.
         bool saved = WriteCurrentSettings();
         ShowStatusMessage(saved ? null : "Kunde inte spara inställningarna");
         return saved;
@@ -541,7 +556,7 @@ partial class KeyboardWindow : Window
         HwndSource.FromHwnd(handle).AddHook(FilterMainWindowCommands);
         if (cfg.AlwaysOnTop) StartTopmostEnforcement();
         InitializeMenuDismissHook();
-        if (!secureMode) StartDesktopTypingTracking();
+        if (!secureMode && !safeDesktop) StartDesktopTypingTracking();
         if (secureMode && !closeConfirmed) Native.SetWindowButtonsEnabled(handle, false);
         if (WindowStyle == WindowStyle.None) Native.RecalculateWindowFrame(handle);
         Native.ApplyRoundedWindowFrame(handle, 0x00A4B0B5);

@@ -123,6 +123,14 @@ sealed class EdgeStartupCard : Grid
                 { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
     }
 
+    internal void SafeMode()
+    {
+        Starting(1);
+        Heading.Text = "Felsäkert läge";
+        detail.Text = "Öppnar SoftKey utan personlig profil…";
+        percent.Text = "";
+    }
+
     internal void Rebuilding()
     {
         Starting(1);

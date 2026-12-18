@@ -1,5 +1,42 @@
 # Startup-inställningar
 
+## Starthjälp när reservförsöken tar slut
+
+Om SoftKey inte går att öppna efter en krasch, en automatisk start eller ett avslutat försök med Kantstart kan **SoftKey · Starthjälp** visas mitt på det upplåsta skrivbordet. Startprogrammet driver rutan och dess viloklick oberoende av tangentbordet. Flera samtidiga fel delar på en ruta. En normal stängning av SoftKey utlöser ingen starthjälp.
+
+Flytta först pekaren utanför knapparna. Vila sedan på ditt val i minst 1,5 sekunder eller längre om din inställda vilotid är längre. Stapeln visar tiden. Du kan också klicka direkt.
+
+- **Försök starta SoftKey igen** försöker öppna det vanliga tangentbordet och därefter vid behov det felsäkra. Försöket får inte tvångsavsluta en levande process eller fylla på antalet automatiska omstarter. Om starten dröjer kan du fortfarande välja Windows skärmtangentbord. Rutan slutar vänta på försöket efter 50 sekunder.
+- **Öppna Windows skärmtangentbord** ber Windows att öppna sitt eget tangentbord. Välj **Alternativ → Hovra över tangenter** i det om du behöver skriva utan klick. Starthjälpens viloklick fungerar endast i den egna rutan.
+- **Starta om datorn** visar en varning om osparat arbete. **Avbryt** är standardvalet till vänster. Bekräfta med **Starta om datorn** till höger genom ett nytt viloklick eller ett vanligt klick. Knappen ligger högre än det första valet. Först efter bekräftelsen begär startprogrammet en omstart av Windows utan att tvinga program att stängas. Ingen tidsgräns kan bekräfta en omstart.
+
+Rutan stängs när tangentbordet är redo, skrivbordet låses eller en installation påbörjas. En misslyckad åtgärd lämnar valen kvar. Vid en låsning i ett redan öppet SoftKey används först den separata frågan om att starta om bara SoftKey. Starthjälpen kräver ett fungerande startprogram, Windows och .NET. Den körs inte på inloggningsskärmen.
+
+Kontrollerna i `StartupChecks --desktop-reserve obj/ReserveChecks` simulerar alla tre åtgärderna. De startar inte om Windows.
+
+## Felsäkert läge och automatisk reservstart på skrivbordet
+
+När SoftKey startar på skrivbordet väntar bevakaren på den första livsignalen. Den skickas när tangentbordet är ritat på den aktiva skärmen, en del av tangentytan är inom arbetsytan, det finns synliga aktiverade tangenter och timern för Autoklick är igång om Autoklick är valt. En laddningsruta räcker inte. Kontrollen skickar inga testtryckningar. Efter starten kan man fortfarande minimera eller gömma tangentbordet med DragKey. Vid en låsning i en levande process finns den befintliga reservdialogen kvar, med viloklick för att bekräfta omstart.
+
+Den installerade skrivbordsversionen använder en extra SoftKey.Startup-process som bevakar kraschbevakaren. Den får starta om bevakaren högst två gånger om samma tangentbordsprocess lever, med en respektive två sekunders väntan. Bara den ordinarie bevakaren fattar beslut om kraschåterstart. Om tangentbordet avslutas normalt ska det förbli stängt.
+
+När Kantstarts ordinarie försök tar slut, vid misslyckad automatisk skrivbordsstart eller vid uttömda kraschförsök försöker SoftKey starta med `--safe-mode`. Försöket kräver ett ledigt, upplåst skrivbord. Det delar instanslåset med den vanliga versionen. Inga parallella tangentbord startas när en äldre process fortfarande äger låset.
+
+**Felsäkert läge** ger tangentbord, DragKey och Autoklick med 800 ms, 25 px, ingen upprepning och inget rörelsefilter. Inställningar, ordlista, sparade texter, ordinarie uppdateringskontroll och profilåterställning lämnas utanför. Ändringar sparas inte. Stäng reservtangentbordet och starta SoftKey som vanligt för att återgå till din profil. Felsäkert läge utlöser ingen ny kedja av automatiska omstarter.
+
+### Reservversioner och reparation
+
+Den signerade installationen med Startup och uppdateraren förbereder `DesktopReserve` i programmappen. Varje generation har fyra programfiler för skrivbordet och fyra för Startup. SoftKey verifierar signaturer och filinnehåll och provbygger det felsäkra tangentbordet före publicering. Första gången skapas en kopia av den aktuella versionen. Nästa installation med ändrade programfiler ger även en tidigare version. En ominstallation med identiska filer ska behålla det tidigare alternativet. Äldre numrerade uppdateringskopior har ett annat format.
+
+- Om filerna är hela försöker SoftKey först med felsäkert läge i ordinarie mapp, därefter med föregående verifierade generation om den första processen inte längre körs.
+- Om programfiler saknas eller avviker från motsvarande kopia försöker SoftKey i stället öppna den verifierade kopian av aktuell version. När tangentbordet bekräftat start kan Windows be om administratörsgodkännande för reparation. Nekad behörighet lämnar reservtangentbordet öppet.
+- Reparation kontrollerar den skyddade sökvägen, installationslåset, uppdateringsjournalen, versionsmarkeringen, alla åtta filerna och signaturerna. Bara avvikande programfiler ersätts, en i taget. Ett avbrott kan kräva ett nytt försök. En tidigare generation får aldrig skriva tillbaka en äldre version. Separata inloggningsfiler och personliga data berörs inte.
+- Om den aktuella kopian också är skadad prövas den föregående med samma kontroller. Den kan köras separat utan att skriva över den vanliga versionen. Alla kopior kräver att Windows och .NET Desktop Runtime fungerar.
+
+Vid manuell felsökning på ett upplåst skrivbord kan den signerade startkomponenten köras med `--rescue-desktop` från den ordinarie installationen eller den verifierade aktuella reservmappen. Om alla startkomponenter är otillgängliga krävs extern hjälp med ominstallation. Inloggnings- och låsskärmstangentbordet har kvar sin egen återställning.
+
+Riktade kontroller finns i `StartupChecks --desktop-reserve obj/ReserveChecks` och ingår även i `--desktop-recovery`. Filtesterna använder isolerade arbetsmappar och ersätter signaturkontrollen med en testfunktion. De provar inga skrivningar i Program Files eller verkliga UAC-dialoger.
+
 ## Arkiv → Återställning, 13 december 2026
 
 När skrivbordstangentbordet är synligt kontrollerar SoftKey den senaste Windows-starten i bakgrunden. Händelse 41 från Kernel-Power eller 6008 från EventLog efter senaste startmarkören 12 från Kernel-General utlöser en kontroll. Det kan till exempel ha varit strömavbrott. Signalen säger inget säkert om orsaken. SoftKey läser inga kraschdumpar eller meddelandetexter.

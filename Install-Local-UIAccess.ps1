@@ -333,6 +333,9 @@ try {
         $startupMigration = Start-Process -FilePath (Join-Path $targetDir 'SoftKey.Startup.exe') `
             -ArgumentList @($startupMode, $StartupUserSid) -WorkingDirectory $targetDir -WindowStyle Hidden -Wait -PassThru
         if ($startupMigration.ExitCode -ne 0) { throw "The startup configuration could not be upgraded (exit $($startupMigration.ExitCode))." }
+        $reserve = Start-Process -FilePath (Join-Path $targetDir 'SoftKey.Startup.exe') `
+            -ArgumentList '--prepare-desktop-reserve' -WorkingDirectory $targetDir -WindowStyle Hidden -Wait -PassThru
+        if ($reserve.ExitCode -ne 0) { throw "SoftKey could not prepare its verified recovery copy (exit $($reserve.ExitCode))." }
     }
 
     Save-Result 'Installed' 'Both installed binaries passed signature and Windows Code Integrity checks.' $targetExe $cert.Thumbprint

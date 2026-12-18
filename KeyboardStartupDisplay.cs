@@ -70,7 +70,18 @@ sealed class KeyboardStartupDisplay
     {
         if (reported || !rendered || !active || !window.IsVisible || window.WindowState == WindowState.Minimized
             || !Native.WindowIsVisible(new WindowInteropHelper(window).Handle)) return;
+        if (window is KeyboardWindow keyboard && !keyboard.CanReportStartup) return;
         reported = true;
         shown();
+    }
+
+    internal static bool VisibleOnMonitor(Window window, FrameworkElement keys)
+    {
+        if (!Native.GetWindowRect(new WindowInteropHelper(window).Handle, out var rect)
+            || !WindowPositioning.TryWorkArea(rect, out var area)) return false;
+        var topLeft = keys.PointToScreen(new Point());
+        var bottomRight = keys.PointToScreen(new Point(keys.ActualWidth, keys.ActualHeight));
+        return Math.Min(bottomRight.X, area.Right) - Math.Max(topLeft.X, area.Left) >= 64
+            && Math.Min(bottomRight.Y, area.Bottom) - Math.Max(topLeft.Y, area.Top) >= 48;
     }
 }

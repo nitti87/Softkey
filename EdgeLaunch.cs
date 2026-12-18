@@ -62,6 +62,9 @@ sealed class EdgeLaunchAttempt : IDisposable
     readonly CancellationTokenSource cancel = new();
     readonly EdgeLaunchFlyout panel;
     readonly Func<int, CancellationToken, bool> launch;
+    readonly Func<CancellationToken, bool> rescue;
+    bool rescuing;
+    internal bool Exhausted { get; private set; }
     long nextLaunch, started;
     int retries;
     bool scheduled = true;
@@ -70,10 +73,11 @@ sealed class EdgeLaunchAttempt : IDisposable
     volatile Result result;
 
     internal EdgeLaunchAttempt(EdgeLaunchFlyout panel, long now, bool soundEnabled, Action play,
-        Func<int, CancellationToken, bool> launch)
+        Func<int, CancellationToken, bool> launch, Func<CancellationToken, bool> rescue = null)
     {
         this.panel = panel;
         this.launch = launch;
+        this.rescue = rescue;
         if (soundEnabled) play();
         panel.ShowStarting();
         nextLaunch = now + (SystemParameters.ClientAreaAnimation ? EdgeLaunchFlyout.TransitionMs : 0);
@@ -89,7 +93,11 @@ sealed class EdgeLaunchAttempt : IDisposable
         int number = retries;
         var worker = new Thread(() =>
         {
-            try { result = !token.IsCancellationRequested && launch(number, token) ? Result.Accepted : Result.Failed; }
+            try
+            {
+                bool sent = !token.IsCancellationRequested && (rescuing ? rescue(token) : launch(number, token));
+                result = sent ? Result.Accepted : Result.Failed;
+            }
             catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
             {
                 Trace.TraceWarning("SoftKey corner launch failed ({0}).", ex.GetType().Name);
@@ -110,7 +118,7 @@ sealed class EdgeLaunchAttempt : IDisposable
         }
         var state = result;
         bool timedOut = state != Result.Failed;
-        if (timedOut && now - started < TimeoutMs) return true;
+        if (timedOut && now - started < (rescuing ? 30000 : TimeoutMs)) return true;
         if (state != Result.Busy && DesktopCrashRecovery.NextStartupAttempt(retries) is int next)
         {
             retries = next;
@@ -119,7 +127,15 @@ sealed class EdgeLaunchAttempt : IDisposable
             nextLaunch = now + RetryDelayMs;
             return true;
         }
+        if (state != Result.Busy && !rescuing && rescue != null)
+        {
+            rescuing = true;
+            panel.ShowSafeMode();
+            Start(now);
+            return true;
+        }
         cancel.Cancel();
+        Exhausted = rescuing && state == Result.Failed;
         noticeAt = now;
         panel.ShowLaunchProblem(timedOut);
         return true;
@@ -322,7 +338,9 @@ static class EdgeLaunch
         using var instance = new SingleInstance(MutexName(sid), waitMilliseconds: 1000);
         if (!instance.IsOwner || paused.WaitOne(0) || File.Exists(installLock)) return 0;
         var installation = new StartupInstallation(root, root);
-        installation.Validate(false, true);
+        // Verify the executing helper here. Each actual launch verifies the desktop payload
+        // separately so a broken desktop cannot prevent the reserve control from opening.
+        installation.Validate(false, false);
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         EdgeLaunchGesture gesture = null;
@@ -360,7 +378,19 @@ static class EdgeLaunch
             if (attempt != null)
             {
                 // Once the timer reaches zero, moving the pointer cannot dismiss or restart the launch.
-                if (!available || !attempt.IsPending(now)) Reset();
+                if (!available) Reset();
+                else if (!attempt.IsPending(now))
+                {
+                    bool exhausted = attempt.Exhausted;
+                    Reset();
+                    if (exhausted)
+                    {
+                        // ShowDialog pumps dispatcher messages. Suppress further edge gestures.
+                        timer.Stop();
+                        try { StartupLauncher.OfferEmergency(installation, sid); }
+                        finally { timer.Start(); }
+                    }
+                }
                 return;
             }
             if (!available || Native.LeftMouseButtonDown || !Native.GetCursorPos(out var point)
@@ -387,7 +417,8 @@ static class EdgeLaunch
             {
                 if (File.Exists(installLock) || !IsEnabled(root)) { app.Shutdown(); return; }
                 attempt = new EdgeLaunchAttempt(panel, now, settings.PlayStartupSound, EdgeLaunchSound.Play,
-                    (retry, token) => StartupLauncher.LaunchFromCorner(installation, sid, retry, token));
+                    (retry, token) => StartupLauncher.LaunchFromCorner(installation, sid, retry, token),
+                    token => DesktopReserve.TryStart(sid, token));
                 return;
             }
             panel.UpdateCountdown(elapsed.Value, gesture.Paused);
