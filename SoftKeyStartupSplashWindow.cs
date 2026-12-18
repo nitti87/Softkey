@@ -19,6 +19,14 @@ sealed record SoftKeyStartupResult(KeyboardWindow Window, SoftKeyDriftStatus.Sna
 
 sealed class SoftKeyStartupSplashWindow : Window
 {
+    internal EventWaitHandle SignalEdgeLaunchWhenRendered(string sid)
+    {
+        var shown = DesktopStartupReady.CreateSplashSignal(sid);
+        if (shown != null)
+            ContentRendered += (_, _) => { if (IsVisible) shown.Set(); };
+        return shown;
+    }
+
     const string KeyboardOutline = "M 2,4.5 H 18 Q 18.8,4.5 18.8,5.3 V 14.7 Q 18.8,15.5 18,15.5 H 2 Q 1.2,15.5 1.2,14.7 V 5.3 Q 1.2,4.5 2,4.5 Z M 5.2,8.2 H 6.8 M 9.2,8.2 H 10.8 M 13.2,8.2 H 14.8 M 5.2,10.6 H 6.8 M 9.2,10.6 H 10.8 M 13.2,10.6 H 14.8 M 6.5,13 H 13.5";
     const string PulseOutline = "M 2,10 H 6 L 8,5 L 11,15 L 14,10 H 18";
     const string ClockOutline = "M 10,2.5 A 7.5,7.5 0 1 1 9.99,2.5 M 10,6 V 10.4 L 12.8,12";
@@ -85,8 +93,20 @@ sealed class SoftKeyStartupSplashWindow : Window
     bool openNowSignaled;
 
     internal event Action OpenNowRequested;
+    readonly EdgeStartupCard edgeCard;
+    int edgeStep = 1;
+    internal bool IsEdgeLaunch => edgeCard != null;
 
-    public SoftKeyStartupSplashWindow(long buildNumber = 0)
+    internal async Task PrepareKeyboardFallbackAsync(CancellationToken token)
+    {
+        if (edgeCard == null || token.IsCancellationRequested) return;
+        HideLagBackup();
+        edgeCard.Rebuilding();
+        try { await Task.Delay(750, token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    public SoftKeyStartupSplashWindow(long buildNumber = 0, bool fromEdge = false)
     {
         Title = "Startar SoftKey";
         ShowInTaskbar = false;
@@ -293,7 +313,30 @@ sealed class SoftKeyStartupSplashWindow : Window
             : null;
 
         var sections = SoftKeyPopupDesign.Sections(420, body, footer, new Thickness(16, 12, 16, 14));
-        Content = SoftKeyPopupDesign.Frame(Title, sections, close: null, beginDrag: DragMove,
+        if (fromEdge)
+        {
+            edgeCard = new EdgeStartupCard();
+            // The normal slow-step action stays available, including dwell activation.
+            footer.Children.Remove(lagFooterRow);
+            lagFooterRow.Margin = new Thickness(24, 114, 24, 10);
+            edgeCard.Children.Add(lagFooterRow);
+            // Set the final bounds before the first frame, even when the pointer has crossed monitors.
+            var center = EdgeLaunchFlyout.CenterBounds(SystemParameters.WorkArea);
+            double padding = EdgeStartupCard.Shadow * center.Width / EdgeStartupCard.FullWidth;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            SizeToContent = SizeToContent.Manual;
+            Left = center.Left - padding;
+            Top = center.Top - padding;
+            Width = center.Width + 2 * padding;
+            Height = center.Height + 2 * padding;
+            Content = new Viewbox
+            {
+                Child = new Border { Padding = new Thickness(EdgeStartupCard.Shadow), Child = edgeCard },
+                StretchDirection = StretchDirection.DownOnly
+            };
+            Closed += (_, _) => edgeCard.Stop();
+        }
+        else Content = SoftKeyPopupDesign.Frame(Title, sections, close: null, beginDrag: DragMove,
             titleIcon: SoftKeyPopupDesign.TitleIcon(Geometry.Parse(KeyboardOutline)),
             titleBadge: titleBadge);
 
@@ -370,6 +413,8 @@ sealed class SoftKeyStartupSplashWindow : Window
         bool ready = false, bool lag = false)
     {
         double clamped = Math.Clamp(percent, 0, 100);
+        if (edgeCard != null && ready)
+            edgeCard.Report(clamped, edgeStep, "Tangentbordet kan användas", true, false);
         progressBar.Value = clamped;
         percentText.Text = FormattableString.Invariant($"{Math.Round(clamped)} %");
         heroTitle.Text = heading ?? "";
@@ -410,6 +455,18 @@ sealed class SoftKeyStartupSplashWindow : Window
     internal void SetStepState(int index, StartupStepState state, string detailOverride = null)
     {
         if (index < 0 || index >= stepRows.Length) return;
+        if (edgeCard != null && state == StartupStepState.Running)
+        {
+            edgeStep = index + 1;
+            string message = index switch
+            {
+                0 => "Läser inställningar och ordlista",
+                1 => "Förbereder tangentbordet och DragKey",
+                2 => "Kontrollerar kantstarten",
+                _ => "Kontrollerar driftstatus och behörigheter"
+            };
+            edgeCard.Report(progressBar.Value, edgeStep, message, false, false);
+        }
         var row = stepRows[index];
         row.Detail.Text = detailOverride ?? state switch
         {
@@ -447,6 +504,7 @@ sealed class SoftKeyStartupSplashWindow : Window
             $"{stepName} tar längre tid än vanligt. SoftKey öppnas ändå om {seconds} s och slutför kontrollen i bakgrunden.");
         lagCountdownText.Text = FormattableString.Invariant($"Automatisk öppning om {seconds} s");
 
+        edgeCard?.Report(progressBar.Value, edgeStep, "Kontrollen kan fortsätta i bakgrunden.", false, true);
         lagCallout.Visibility = Visibility.Visible;
         normalFooterRow.Visibility = Visibility.Collapsed;
         lagFooterRow.Visibility = Visibility.Visible;
@@ -654,7 +712,10 @@ sealed class SoftKeyStartupRunner
                 splash?.SetProgress(45, "Förbereder tangentbord & DragKey…", "Steg 2 av 4 · Laddar layout och Autoklick",
                     "Kontrollerar att allt är klart innan tangentbordet öppnas");
                 splash?.SetStepState(1, StartupStepState.Running);
-                window = createKeyboardWindow();
+                if (splash?.IsEdgeLaunch == true)
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                if (!locked() && !shutdownToken.IsCancellationRequested)
+                    window = createKeyboardWindow();
                 splash?.SetStepState(1, StartupStepState.Done);
             }
 

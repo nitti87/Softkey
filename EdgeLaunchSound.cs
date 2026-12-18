@@ -7,23 +7,17 @@ using System.Threading.Tasks;
 
 static class EdgeLaunchSound
 {
-    internal const string LaunchArgument = "--from-edge";
     static readonly Lazy<byte[]> chime = new(CreateChime);
     static int playing;
 
-    internal static void Preview() => _ = PlayAsync(null, PlayChime);
-    internal static void PlayAfterLaunch() => _ = PlayAsync(EdgeLaunch.ReadConfiguration, PlayChime);
-
-    internal static Task PlayAsync(Func<EdgeLaunchConfiguration> readConfiguration, Action play)
+    internal static void Play()
     {
-        if (Interlocked.Exchange(ref playing, 1) != 0) return Task.CompletedTask;
-        return Task.Run(() =>
+        if (Interlocked.Exchange(ref playing, 1) != 0) return;
+        _ = Task.Run(() =>
         {
             try
             {
-                if (readConfiguration != null && readConfiguration() is not { Enabled: true, Settings.PlayStartupSound: true })
-                    return;
-                play();
+                PlayChime();
             }
             catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
             {

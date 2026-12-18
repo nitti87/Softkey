@@ -17,7 +17,7 @@ static class DesktopCrashRecovery
 {
     public const string RestartArgument = "--desktop-recovered";
     public const string WatchArgument = "--watch-desktop";
-    const int MaxRestarts = 2;
+    internal const int MaxRestarts = 2;
     const long StableRunMs = 60_000;
     const long RecoveryPromptIntervalMs = 60_000;
     const uint WaitTimeout = 258;
@@ -32,8 +32,12 @@ static class DesktopCrashRecovery
     {
         if (exitCode == 0) return null;
         if (runMs >= StableRunMs) attempted = 0;
-        if (attempted < MaxRestarts) return attempted + 1;
-        return userRequested ? MaxRestarts : null;
+        return NextStartupAttempt(attempted) ?? (userRequested ? MaxRestarts : null);
+    }
+
+    internal static int? NextStartupAttempt(int attempted)
+    {
+        return attempted < MaxRestarts ? attempted + 1 : null;
     }
 
     public static EventWaitHandle StartWatching(int attempted)

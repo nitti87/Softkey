@@ -206,8 +206,8 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         icon.Background = SoftKeyKeyDesign.ModifierFace;
         ((Path)icon.Child).Stroke = SoftKeyPopupDesign.SecondaryText;
         sound = SoftKeySettingsDesign.CheckOption("Ljud vid kantstart",
-            "Spela ett kort ljud när SoftKey har öppnats.", icon, inline: true);
-        Children.Add(BuildSoundCard(previewSound ?? EdgeLaunchSound.Preview));
+            "Spela ett kort ljud när nedräkningen når noll.", icon, inline: true);
+        Children.Add(BuildSoundCard(previewSound ?? EdgeLaunchSound.Play));
         Load(EdgeLaunchSettings.Default);
 
         areaSize.ValueChanged += (_, _) =>

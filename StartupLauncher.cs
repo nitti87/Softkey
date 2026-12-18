@@ -99,14 +99,22 @@ static class StartupLauncher
 
     internal static bool IsUnlockedDesktop() => LockSession.IsLocked == false && DesktopContext.IsCurrentInputDesktop;
 
-    internal static bool LaunchFromCorner(StartupInstallation installation, string sid)
+    internal static bool LaunchFromCorner(StartupInstallation installation, string sid, int retry, CancellationToken cancel)
     {
         using var launch = new SingleInstance(LaunchMutex(sid));
-        if (!launch.IsOwner || !IsUnlockedDesktop()) return false;
+        if (!launch.IsOwner || cancel.IsCancellationRequested || !IsUnlockedDesktop()) return false;
         using (var keyboard = new SingleInstance())
             if (!keyboard.IsOwner) return true;
         installation.Validate(false, true);
-        return IsUnlockedDesktop() && LaunchFromExplorer(installation, EdgeLaunchSound.LaunchArgument);
+        bool CanLaunch() => !cancel.IsCancellationRequested && IsUnlockedDesktop()
+            && !DesktopStartupReady.IsSet(sid) && !DesktopStartupReady.IsSplashShown(sid)
+            && !System.IO.File.Exists(System.IO.Path.Combine(installation.Root, ".install.lock"))
+            && !SoftKeyUpdateInstaller.HasPendingRecovery();
+        if (!CanLaunch()) return false;
+        if (retry == 0) return LaunchFromExplorer(installation, EdgeLaunch.DesktopArgument);
+        // Share the desktop recovery budget and the verified non-Explorer startup path.
+        string arguments = FormattableString.Invariant($"{EdgeLaunch.DesktopArgument} {retry}");
+        return LaunchWithoutExplorer(installation, arguments) || (CanLaunch() && LaunchFromExplorer(installation, arguments));
     }
 
     static bool TryLaunchDesktop(StartupInstallation installation, string sid, Func<bool> enabled, int waitMilliseconds = 0,

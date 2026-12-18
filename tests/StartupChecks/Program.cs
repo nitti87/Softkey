@@ -64,6 +64,18 @@ static class StartupChecks
                 Console.WriteLine($"All {checks} system shortcut checks passed.");
                 return 0;
             }
+            if (args.Length == 2 && args[0] == "--edge-launch")
+            {
+                string output = Directory.CreateDirectory(args[1]).FullName;
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                StartupSettingsChecks(output);
+                EdgeLaunchFirstFrame();
+                StartupSplashAndEdgeLaunchChecks(output);
+                app.Shutdown();
+                Console.WriteLine($"All {checks} edge launch checks passed.");
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--desktop-recovery")
             {
                 DesktopContextName();
@@ -2115,6 +2127,38 @@ static class StartupChecks
         Directory.CreateDirectory(output);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        StartupSettingsChecks(output);
+        OtherDialogs(output);
+        WordListRowActions(output);
+        RecoveryPointChecks(output);
+        SuggestionHeight(output);
+        DialogPlacement();
+        DwellPause();
+        DesktopHeightAfterRestart();
+        KeyboardVisibility(output);
+        KeyboardSpacing(output);
+        DragKeyPower(output);
+        DragKeySettings(output);
+        SpecificSuggestionSetting(output);
+        PhoneNumberDialog(output);
+        UpdateUiChecks(output);
+        StartupSplashAndEdgeLaunchChecks(output);
+        if (desktopOnly) DesktopInput(output);
+        if (!desktopOnly)
+        {
+            SessionWindows();
+            AdaptiveSignInLayout(output);
+            SignInToolbar(output);
+            SignInShell(output);
+            SignInKeyboardMatch(output);
+            SecureAttentionInterface(output);
+            SystemShortcutInterface();
+        }
+        app.Shutdown();
+    }
+
+    static void StartupSettingsChecks(string output)
+    {
         var service = new Service();
         var window = new StartupSettingsWindow(service) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000 };
         window.Show(); Pump();
@@ -2337,6 +2381,40 @@ static class StartupChecks
             Check(Field<TextBlock>(flyout, "remaining").Text == "0,8 s" && Field<TextBlock>(flyout, "label").Text == "Starta SoftKey",
                 "a numeric countdown stays visible next to the progress bar");
             Render(flyout, Path.Combine(output, "edge-launch-flyout.png"));
+            flyout.ShowStarting();
+            Pump(EdgeLaunchFlyout.TransitionMs + 110);
+            Render(flyout, Path.Combine(output, "edge-launch-starting.png"));
+            flyout.ShowRetry(1, false);
+            Render(Field<EdgeStartupCard>(flyout, "surface"), Path.Combine(output, "edge-launch-retry.png"));
+            var compact = new SoftKeyStartupSplashWindow(91, fromEdge: true);
+            try
+            {
+                ShowOffscreen(compact);
+                compact.SetProgress(45, "Steg 2", "");
+                compact.SetStepState(1, StartupStepState.Running);
+                var edgeCard = Field<EdgeStartupCard>(compact, "edgeCard");
+                Check(edgeCard.Progress.Value == .45 && Descendants<TextBlock>(compact).Any(t => t.Text == "Steg 2 av 4"),
+                    "the centered edge card displays real startup progress");
+                Render(compact, Path.Combine(output, "edge-launch-loading.png"));
+                compact.ShowLagBackup("Kantstart", 2);
+                Pump();
+                Check(Field<Button>(compact, "openNowButton").IsVisible && edgeCard.Heading.Text == "Reservplanen är aktiv",
+                    "the compact card retains the automatic slow-step backup and dwell button");
+                Render(compact, Path.Combine(output, "edge-launch-lag.png"));
+                compact.HideLagBackup();
+                using var stop = new CancellationTokenSource();
+                var retry = compact.PrepareKeyboardFallbackAsync(stop.Token);
+                Check(edgeCard.Heading.Text == "SoftKey försöker igen…" && !retry.IsCompleted,
+                    "an initialization failure shows an automatic restart before rebuilding the keyboard");
+                stop.Cancel();
+                Pump();
+                Check(retry.IsCompletedSuccessfully, "session cancellation interrupts the fallback delay");
+                compact.SetProgress(100, "", "", ready: true);
+                Check(edgeCard.Progress.Value == 1 && edgeCard.Heading.Text == "SoftKey är redo",
+                    "the compact splash finishes at 100 percent");
+            }
+            finally { compact.AllowCloseAndClose(); }
+            flyout.ResetStatus();
             flyout.Hide();
             Check(flyout.Position(work, new EdgeLaunchSettings(EdgeLaunchPosition.TopRight, 1)),
                 "the smallest corner supports the same countdown");
@@ -2352,33 +2430,6 @@ static class StartupChecks
         CornerLaunchGesture();
         EdgeLaunchGeometry();
         ProfileBackupRoundTrip();
-        OtherDialogs(output);
-        WordListRowActions(output);
-        RecoveryPointChecks(output);
-        SuggestionHeight(output);
-        DialogPlacement();
-        DwellPause();
-        DesktopHeightAfterRestart();
-        KeyboardVisibility(output);
-        KeyboardSpacing(output);
-        DragKeyPower(output);
-        DragKeySettings(output);
-        SpecificSuggestionSetting(output);
-        PhoneNumberDialog(output);
-        UpdateUiChecks(output);
-        StartupSplashAndEdgeLaunchChecks(output);
-        if (desktopOnly) DesktopInput(output);
-        if (!desktopOnly)
-        {
-            SessionWindows();
-            AdaptiveSignInLayout(output);
-            SignInToolbar(output);
-            SignInShell(output);
-            SignInKeyboardMatch(output);
-            SecureAttentionInterface(output);
-            SystemShortcutInterface();
-        }
-        app.Shutdown();
     }
 
     static void SpecificSuggestionSetting(string output)
@@ -6046,14 +6097,6 @@ static class StartupChecks
         var old = JsonSerializer.Deserialize<EdgeLaunchSettings>("""{"Position":3,"SizePercent":9}""");
         Check(old == new EdgeLaunchSettings(EdgeLaunchPosition.Left, 9) && old.HoldMilliseconds == 2000 && old.MovementTolerance && !old.PlayStartupSound,
             "old edge settings retain placement and size with safe defaults for missing fields");
-        int played = 0;
-        void TrySound(bool enabled, bool audible) => EdgeLaunchSound.PlayAsync(
-            () => new EdgeLaunchConfiguration(enabled, old with { PlayStartupSound = audible }), () => played++).GetAwaiter().GetResult();
-        TrySound(false, true);
-        TrySound(true, false);
-        Check(played == 0, "disabled edge launch and disabled sound both stay silent");
-        TrySound(true, true);
-        Check(played == 1, "the enabled edge start sound is played once");
         var wav = EdgeLaunchSound.CreateChime();
         Check(wav.AsSpan(0, 4).SequenceEqual("RIFF"u8) && wav.AsSpan(8, 4).SequenceEqual("WAVE"u8)
             && BitConverter.ToInt32(wav, 24) == 24000 && BitConverter.ToInt32(wav, 40) == wav.Length - 44
@@ -6105,7 +6148,8 @@ static class StartupChecks
                 "the edge flyout is already at its target before it becomes visible");
             flyout.UpdateCountdown(0);
             flyout.Show();
-            Check(AtZone() && Native.ForegroundWindow == foreground, "the edge flyout opens at the target without moving focus");
+            Check(AtZone(), "the edge flyout opens at the target");
+            Check(Native.ForegroundWindow == foreground, $"the edge flyout opens without moving focus ({foreground} to {Native.ForegroundWindow}, flyout {handle})");
             Pump(80);
             if (SystemParameters.ClientAreaAnimation)
             {
@@ -6131,6 +6175,113 @@ static class StartupChecks
             flyout.Show();
             Pump();
             Check(AtZone(), "the same edge window reopens at the same bounds");
+
+            var label = Field<TextBlock>(flyout, "label");
+            var remaining = Field<TextBlock>(flyout, "remaining");
+            int sounds = 0, launches = 0;
+            bool sta = false;
+            using (var attempt = new EdgeLaunchAttempt(flyout, 100, true, () => sounds++, (_, _) =>
+            {
+                sta = Thread.CurrentThread.GetApartmentState() == ApartmentState.STA;
+                Interlocked.Increment(ref launches);
+                return true;
+            }))
+            {
+                Check(sounds == 1 && launches == 0 && label.Text == "SoftKey startar…" && !remaining.IsVisible,
+                    "zero triggers the chime and replaces the timer before starting SoftKey");
+                Pump(EdgeLaunchFlyout.TransitionMs + 150);
+                var moved = Field<Viewbox>(flyout, "card");
+                Point center = moved.PointToScreen(new Point(moved.ActualWidth / 2, moved.ActualHeight / 2));
+                Check(Math.Abs(center.X - (area.Left + area.Right) / 2.0) < 2
+                    && Math.Abs(center.Y - (area.Top + area.Bottom) / 2.0) < 2 && moved.ActualWidth > 224,
+                    "the flyout expands to the center of the primary work area");
+                Check(attempt.IsPending(800) && SpinWait.SpinUntil(() => Volatile.Read(ref launches) == 1, 2000) && sta
+                    && attempt.IsPending(5000) && sounds == 1
+                    && Native.ForegroundWindow == foreground && progress.Value == 1
+                    && progress.HasAnimatedProperties == SystemParameters.ClientAreaAnimation,
+                    "the passive launch animation does not replay the chime or take focus");
+                string id = "test-" + Guid.NewGuid().ToString("N");
+                var splash = new SoftKeyStartupSplashWindow(91, fromEdge: true) { Opacity = 0 };
+                try
+                {
+                    using var shown = splash.SignalEdgeLaunchWhenRendered(id);
+                    Check(shown != null && !DesktopStartupReady.IsSplashShown(id),
+                        "creating the splash alone does not dismiss the edge indicator");
+                    splash.Show();
+                    for (int i = 0; i < 30 && !DesktopStartupReady.IsSplashShown(id); i++) Pump();
+                    var actual = Field<EdgeStartupCard>(splash, "edgeCard");
+                    Point handoff = actual.PointToScreen(new Point(actual.ActualWidth / 2, actual.ActualHeight / 2));
+                    Check((center - handoff).Length < 2.5 && Math.Abs(actual.ActualWidth - moved.ActualWidth) < 2,
+                        $"the rendered splash and the moving card match at handoff ({center}, {handoff}, widths {moved.ActualWidth}/{actual.ActualWidth})");
+                    Check(DesktopStartupReady.IsSplashShown(id) && !DesktopStartupReady.IsSet(id) && sounds == 1,
+                        "the rendered splash signals handoff without claiming keyboard readiness or replaying the chime");
+                }
+                finally { splash.AllowCloseAndClose(); }
+                Check(!DesktopStartupReady.IsSplashShown(id), "the edge handoff signal is scoped to the app lifetime");
+            }
+            Check(!flyout.IsVisible && !progress.HasAnimatedProperties && remaining.Visibility == Visibility.Visible,
+                "handoff hides the card and stops its animation");
+            flyout.UpdateCountdown(0);
+            flyout.Show();
+            int calls = 0;
+            using (var failed = new EdgeLaunchAttempt(flyout, 0, false, () => sounds++, (n, _) =>
+            {
+                Interlocked.Increment(ref calls);
+                if (n == 0) throw new InvalidOperationException();
+                return false;
+            }))
+            {
+                for (int n = 0; n <= 2; n++)
+                {
+                    int time = 600 + 1000 * n;
+                    failed.IsPending(time);
+                    Check(SpinWait.SpinUntil(() => Volatile.Read(ref calls) == n + 1, 2000), "ordered edge attempt " + n);
+                    string expected = n < 2 ? "Försök " + (n + 1) + " av 2" : "Kunde inte starta SoftKey";
+                    for (int i = 0; i < 40; i++)
+                    {
+                        Pump(10);
+                        failed.IsPending(time + 100);
+                        if (Descendants<TextBlock>(flyout).Any(t => t.Text == expected)) break;
+                    }
+                    Check(Descendants<TextBlock>(flyout).Any(t => t.Text == expected), "edge backup state " + expected);
+                }
+                Check(sounds == 1 && calls == 3 && !failed.IsPending(5500),
+                    "startup failures stop after two retries, without extra sound");
+            }
+            flyout.UpdateCountdown(0);
+            flyout.Show();
+            calls = 0;
+            using (var delayed = new EdgeLaunchAttempt(flyout, 0, true, () => sounds++, (n, _) =>
+                Interlocked.Increment(ref calls) == n + 1))
+            {
+                delayed.IsPending(600);
+                Check(SpinWait.SpinUntil(() => Volatile.Read(ref calls) == 1, 2000), "the first request was sent");
+                Pump();
+                Check(delayed.IsPending(15600) && label.Text == "SoftKey försöker igen…" && calls == 1,
+                    "no startup confirmation triggers the reserve path");
+                delayed.IsPending(16400);
+                Check(SpinWait.SpinUntil(() => Volatile.Read(ref calls) == 2, 2000)
+                    && delayed.IsPending(17000) && sounds == 2, "one automatic retry after timeout without replaying sound");
+            }
+            using (var stopped = new EdgeLaunchAttempt(flyout, 0, false, () => sounds++, (_, _) =>
+                Interlocked.Increment(ref calls) > 0)) { }
+            Pump();
+            Check(calls == 2, "disposing before launch cancels the queued attempt");
+            using (var blocked = new EdgeLaunchAttempt(flyout, 0, false, () => sounds++, (_, token) =>
+            {
+                Interlocked.Increment(ref calls);
+                return SpinWait.SpinUntil(() => token.IsCancellationRequested, 3000);
+            }))
+            {
+                blocked.IsPending(600);
+                Check(SpinWait.SpinUntil(() => Volatile.Read(ref calls) == 3, 2000) && blocked.IsPending(15600)
+                    && label.Text == "Starten dröjer" && !blocked.IsPending(18400) && calls == 3,
+                    "an outstanding system call cannot spawn concurrent startup attempts");
+            }
+            flyout.UpdateCountdown(0);
+            Check(label.Text == "Starta SoftKey" && remaining.Text == "2,0 s"
+                && progress.Foreground == SoftKeyPopupDesign.Accent && sounds == 2,
+                "the next countdown restores the normal label, time and color");
 
             bool AtZone()
             {
@@ -8475,41 +8626,44 @@ static class StartupChecks
             finally { normalSplash.AllowCloseAndClose(); }
 
             // 5. SoftKeyStartupRunner lag + automatic fallback timeout
-            var lagSplash = new SoftKeyStartupSplashWindow(91);
-            try
+            foreach (bool edgeMode in new[] { false, true })
             {
-                ShowOffscreen(lagSplash);
-                var lagRunner = new SoftKeyStartupRunner(
-                    TimeSpan.FromMilliseconds(350), TimeSpan.FromMilliseconds(40),
-                    TimeSpan.FromMilliseconds(5000), TimeSpan.Zero);
-                KeyboardWindow builtWindow = null;
-                bool sawLagUi = false;
-                var lagCalloutBorder = Field<Border>(lagSplash, "lagCallout");
-                lagCalloutBorder.IsVisibleChanged += (_, _) => { if (lagCalloutBorder.IsVisible) sawLagUi = true; };
-                var lagResult = WaitDispatcherTask(lagRunner.RunAsync(
-                    lagSplash,
-                    preloadSettings: () => { },
-                    createKeyboardWindow: () =>
-                    {
-                        builtWindow = new KeyboardWindow(storage);
-                        Field<DispatcherTimer>(builtWindow, "dwellTimer").Stop();
-                        builtWindow.EnablePreviewClose();
-                        return builtWindow;
-                    },
-                    ensureEdgeLaunch: ct =>
-                    {
-                        ct.WaitHandle.WaitOne(800);
-                        return false;
-                    },
-                    readDriftStatus: (_, _) => cleanSnapshot));
+                var lagSplash = new SoftKeyStartupSplashWindow(91, fromEdge: edgeMode);
                 try
                 {
-                    Check(lagResult.UsedBackupPlan && lagResult.Window == builtWindow && sawLagUi,
-                        $"slow EdgeLaunch triggers lag backup UI (sawLag={sawLagUi}), times out cleanly (backup={lagResult.UsedBackupPlan}), and still opens SoftKey");
+                    ShowOffscreen(lagSplash);
+                    var lagRunner = new SoftKeyStartupRunner(
+                        TimeSpan.FromMilliseconds(350), TimeSpan.FromMilliseconds(40),
+                        TimeSpan.FromMilliseconds(5000), TimeSpan.Zero);
+                    KeyboardWindow builtWindow = null;
+                    bool sawLagUi = false;
+                    FrameworkElement lagControl = edgeMode ? Field<Button>(lagSplash, "openNowButton") : Field<Border>(lagSplash, "lagCallout");
+                    lagControl.IsVisibleChanged += (_, _) => { if (lagControl.IsVisible) sawLagUi = true; };
+                    var lagResult = WaitDispatcherTask(lagRunner.RunAsync(
+                        lagSplash,
+                        preloadSettings: () => { },
+                        createKeyboardWindow: () =>
+                        {
+                            builtWindow = new KeyboardWindow(storage);
+                            Field<DispatcherTimer>(builtWindow, "dwellTimer").Stop();
+                            builtWindow.EnablePreviewClose();
+                            return builtWindow;
+                        },
+                        ensureEdgeLaunch: ct =>
+                        {
+                            ct.WaitHandle.WaitOne(800);
+                            return false;
+                        },
+                        readDriftStatus: (_, _) => cleanSnapshot));
+                    try
+                    {
+                        Check(lagResult.UsedBackupPlan && lagResult.Window == builtWindow && sawLagUi,
+                            $"slow EdgeLaunch triggers lag backup UI (sawLag={sawLagUi}), times out cleanly (backup={lagResult.UsedBackupPlan}), and still opens SoftKey");
+                    }
+                    finally { builtWindow?.Close(); }
                 }
-                finally { builtWindow?.Close(); }
+                finally { lagSplash.AllowCloseAndClose(); }
             }
-            finally { lagSplash.AllowCloseAndClose(); }
 
             // 6. SoftKeyStartupRunner instant "Öppna SoftKey nu" early exit
             var earlySplash = new SoftKeyStartupSplashWindow(91);

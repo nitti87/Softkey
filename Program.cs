@@ -20,7 +20,9 @@ static class Program
             return;
         }
         int recoveryAttempt = 0;
-        bool fromEdge = args is [EdgeLaunchSound.LaunchArgument];
+        bool fromEdge = args is [EdgeLaunch.DesktopArgument]
+            || (args.Length == 2 && args[0] == EdgeLaunch.DesktopArgument
+                && DesktopCrashRecovery.TryReadAttempt(args[1], out recoveryAttempt));
         if (!fromEdge && args.Length != 0 && (args.Length != 2 || args[0] != DesktopCrashRecovery.RestartArgument
             || !DesktopCrashRecovery.TryReadAttempt(args[1], out recoveryAttempt))) { Environment.ExitCode = 2; return; }
         if (!SoftKeyUpdateInstaller.WaitForPendingRecovery())
@@ -58,7 +60,8 @@ static class Program
             SoftKeyResilience.Attach(app, "desktop", () => window?.RecoverFromTransientError());
             app.SessionEnding += (_, _) => appShutdown.Cancel();
 
-            var splash = new SoftKeyStartupSplashWindow(SoftKeyUpdates.CurrentBuildNumber);
+            var splash = new SoftKeyStartupSplashWindow(SoftKeyUpdates.CurrentBuildNumber, fromEdge);
+            using var splashShown = fromEdge ? splash.SignalEdgeLaunchWhenRendered(identity.User.Value) : null;
             bool edgeLaunchHandledInSplash = false;
 
             void InitializeKeyboard(KeyboardWindow kb)
@@ -67,8 +70,7 @@ static class Program
                 kb.EnableDesktopSessionTracking(startupReady: () =>
                 {
                     ready?.Set();
-                    // This callback runs once, after the keyboard has rendered on the active desktop.
-                    if (fromEdge) EdgeLaunchSound.PlayAfterLaunch();
+                    splashShown?.Reset();
                     _ = kb.Dispatcher.InvokeAsync(() =>
                     {
                         if (kb.IsLoaded && !appShutdown.IsCancellationRequested)
@@ -117,6 +119,8 @@ static class Program
                 catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
                 {
                     Trace.TraceWarning("SoftKey startup splash failed ({0}).", ex.GetType().Name);
+                    if (fromEdge && window == null && LockSession.IsLocked == false)
+                        await splash.PrepareKeyboardFallbackAsync(appShutdown.Token);
                 }
                 finally
                 {
@@ -127,13 +131,24 @@ static class Program
                     }
                     else
                     {
-                        window ??= new KeyboardWindow();
-                        InitializeKeyboard(window);
-                        window.EnableDriftStatusChecks(initialSnapshot: result?.InitialDrift);
-                        app.MainWindow = window;
-                        app.ShutdownMode = ShutdownMode.OnMainWindowClose;
-                        window.Show();
-                        splash.AllowCloseAndClose();
+                        try
+                        {
+                            window ??= new KeyboardWindow();
+                            InitializeKeyboard(window);
+                            window.EnableDriftStatusChecks(initialSnapshot: result?.InitialDrift);
+                            app.MainWindow = window;
+                            app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                            window.Show();
+                            splash.AllowCloseAndClose();
+                        }
+                        catch (Exception ex) when (fromEdge && !SoftKeyResilience.IsFatal(ex))
+                        {
+                            // A handled dispatcher exception would leave a responsive splash but no keyboard.
+                            // Let the existing desktop watcher recover a failed startup instead.
+                            Trace.TraceWarning("SoftKey could not open its keyboard ({0}).", ex.GetType().Name);
+                            splash.AllowCloseAndClose();
+                            app.Shutdown(1);
+                        }
                     }
                 }
             };

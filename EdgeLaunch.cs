@@ -55,9 +55,89 @@ sealed class EdgeLaunchGesture(EdgeLaunchSettings settings)
     }
 }
 
+// One completed gesture owns the flyout until the splash takes over or the attempt ends.
+sealed class EdgeLaunchAttempt : IDisposable
+{
+    const int TimeoutMs = 15000, NoticeMs = 2600, RetryDelayMs = 750;
+    readonly CancellationTokenSource cancel = new();
+    readonly EdgeLaunchFlyout panel;
+    readonly Func<int, CancellationToken, bool> launch;
+    long nextLaunch, started;
+    int retries;
+    bool scheduled = true;
+    long? noticeAt;
+    enum Result { Busy, Accepted, Failed }
+    volatile Result result;
+
+    internal EdgeLaunchAttempt(EdgeLaunchFlyout panel, long now, bool soundEnabled, Action play,
+        Func<int, CancellationToken, bool> launch)
+    {
+        this.panel = panel;
+        this.launch = launch;
+        if (soundEnabled) play();
+        panel.ShowStarting();
+        nextLaunch = now + (SystemParameters.ClientAreaAnimation ? EdgeLaunchFlyout.TransitionMs : 0);
+    }
+
+    void Start(long now)
+    {
+        scheduled = false;
+        started = now;
+        result = Result.Busy;
+        // Never block the animation or dispatch another command while Explorer is still busy.
+        var token = cancel.Token;
+        int number = retries;
+        var worker = new Thread(() =>
+        {
+            try { result = !token.IsCancellationRequested && launch(number, token) ? Result.Accepted : Result.Failed; }
+            catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+            {
+                Trace.TraceWarning("SoftKey corner launch failed ({0}).", ex.GetType().Name);
+                result = Result.Failed;
+            }
+        }) { IsBackground = true, Name = "SoftKey edge launch" };
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+    }
+
+    internal bool IsPending(long now)
+    {
+        if (noticeAt is long shown) return now - shown < NoticeMs;
+        if (scheduled)
+        {
+            if (now >= nextLaunch) Start(now);
+            return true;
+        }
+        var state = result;
+        bool timedOut = state != Result.Failed;
+        if (timedOut && now - started < TimeoutMs) return true;
+        if (state != Result.Busy && DesktopCrashRecovery.NextStartupAttempt(retries) is int next)
+        {
+            retries = next;
+            panel.ShowRetry(next, timedOut);
+            scheduled = true;
+            nextLaunch = now + RetryDelayMs;
+            return true;
+        }
+        cancel.Cancel();
+        noticeAt = now;
+        panel.ShowLaunchProblem(timedOut);
+        return true;
+    }
+
+    public void Dispose()
+    {
+        cancel.Cancel();
+        cancel.Dispose();
+        if (panel.IsVisible) panel.Hide();
+        panel.ResetStatus();
+    }
+}
+
 static class EdgeLaunch
 {
     internal const string Argument = "--corner-launcher";
+    internal const string DesktopArgument = "--from-edge";
     const string RunPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     const string RunValue = "SoftKeyCornerLauncher";
     const string SettingsFile = "edge-launch.json";
@@ -253,9 +333,12 @@ static class EdgeLaunch
         var idleInterval = TimeSpan.FromMilliseconds(500);
         var countingInterval = TimeSpan.FromMilliseconds(50);
         var panel = new EdgeLaunchFlyout();
+        EdgeLaunchAttempt attempt = null;
         var timer = new DispatcherTimer { Interval = activeInterval };
         void Reset()
         {
+            attempt?.Dispose();
+            attempt = null;
             gesture = null;
             settings = null;
             if (panel.IsVisible) panel.Hide();
@@ -270,9 +353,16 @@ static class EdgeLaunch
                 lastInstallCheck = now;
                 if (File.Exists(installLock) || !IsEnabled(root)) { app.Shutdown(); return; }
             }
-            bool available = !DesktopStartupReady.IsSet(sid) && StartupLauncher.IsUnlockedDesktop();
+            bool available = !DesktopStartupReady.IsSet(sid) && !DesktopStartupReady.IsSplashShown(sid)
+                && StartupLauncher.IsUnlockedDesktop();
             var desiredInterval = !available ? idleInterval : panel.IsVisible ? countingInterval : activeInterval;
             if (timer.Interval != desiredInterval) timer.Interval = desiredInterval;
+            if (attempt != null)
+            {
+                // Once the timer reaches zero, moving the pointer cannot dismiss or restart the launch.
+                if (!available || !attempt.IsPending(now)) Reset();
+                return;
+            }
             if (!available || Native.LeftMouseButtonDown || !Native.GetCursorPos(out var point)
                 || !WindowPositioning.TryPrimaryWorkArea(out var area))
             {
@@ -295,11 +385,9 @@ static class EdgeLaunch
             }
             if (elapsed == settings.HoldMilliseconds)
             {
-                panel.Hide();
                 if (File.Exists(installLock) || !IsEnabled(root)) { app.Shutdown(); return; }
-                try { StartupLauncher.LaunchFromCorner(installation, sid); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception)
-                { LogonDiagnostics.Record("corner-launch-failed"); }
+                attempt = new EdgeLaunchAttempt(panel, now, settings.PlayStartupSound, EdgeLaunchSound.Play,
+                    (retry, token) => StartupLauncher.LaunchFromCorner(installation, sid, retry, token));
                 return;
             }
             panel.UpdateCountdown(elapsed.Value, gesture.Paused);
@@ -307,6 +395,6 @@ static class EdgeLaunch
         };
         timer.Start();
         try { return app.Run(); }
-        finally { timer.Stop(); }
+        finally { timer.Stop(); attempt?.Dispose(); }
     }
 }

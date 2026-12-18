@@ -36,10 +36,16 @@ Aktivera **Starta från en skärmkant eller ett hörn** under **Arkiv → Startu
 - **Tid före start** kan ställas in från 1 till 4 sekunder i steg om 0,25 sekunder. Standardtiden är 2 sekunder.
 - **Tolerans för små rörelser** pausar nedräkningen om pekaren glider högst 9 pixlar utanför ytan. Kommer den tillbaka inom 0,3 sekunder fortsätter nedräkningen. Vid längre eller större förflyttningar avbryts den. Med toleransen avstängd avbryts nedräkningen direkt när pekaren lämnar ytan.
 - **Visa nedräkning** visar markeringen och nedräkningen på huvudskärmen med de aktuella valen. Testet sparar ingenting och startar aldrig tangentbordet. Rutan försvinner automatiskt. **Avbryt test**, ändrade val och flikbyte avslutar också testet.
-- **Ljud vid kantstart** spelar en kort signal en gång när tangentbordet har öppnats och syns på det aktiva skrivbordet efter kantstart. Pekaren, nedräkningen och andra sätt att starta SoftKey ger inget ljud.
+- **Ljud vid kantstart** spelar en kort signal när nedräkningen når noll. Signalen bekräftar startkommandot. Den hörs även om starten sedan misslyckas. En avbruten nedräkning, **Visa nedräkning** och andra sätt att starta SoftKey är tysta.
 - **Provlyssna** spelar samma signal även när ljudet är avstängt. Knappen ändrar inga inställningar.
 
 Spara med **Verkställ** eller **OK**. Ljudvalet ingår i **Startup och kantstart** vid säkerhetskopiering och återställning. Ljud är avstängt från början och för äldre kopior som saknar valet. Befintliga värden för plats, storlek, tid och rörelsetolerans behålls.
+
+Vid noll visar rutan **SoftKey startar…**. Du kan flytta pekaren direkt. Rutan glider till mitten av huvudskärmens arbetsyta och växer till en laddningsruta på 480 ms. Om Windows har stängt av animeringar visas den direkt i mitten. Rutan tar inte fokus. Först när SoftKey har ritat sin motsvarande laddningsruta lämnar Kantstart över. De fyra startstegen styr sedan procenttalet. Vanlig programstart har kvar sin detaljerade vy.
+
+Om startkommandot misslyckas eller det har gått 15 sekunder utan bekräftelse efter ett skickat kommando visar rutan **SoftKey försöker igen…** i orange. Kantstart gör upp till två automatiska reservförsök med SoftKeys befintliga startväg utan Utforskaren. Varje försök kontrollerar installationen, instanslåset och skrivbordet. Signalen spelas bara vid noll. När skrivbordet låses avbryts väntande försök. Om själva startanropet fortfarande är upptaget vid tidsgränsen visas **Starten dröjer**. Kantstart skickar då inget parallellt kommando.
+
+Om en kontroll tar för lång tid inne i SoftKey kan programmet öppnas automatiskt med reservplanen. **Öppna SoftKey nu** fungerar fortfarande med klick och viloklick. Om tangentbordet inte kan skapas visas ett nytt försök i samma ruta. Vid felavslut tar den befintliga kraschbevakaren över med återstående försök. Kantstart öppnar aldrig Windows skärmtangentbord automatiskt och tvångsavslutar inte ett program som fortfarande körs.
 
 När SoftKey är stängt startar nedräkningen när pekaren förs in i aktiveringsytan. Om pekaren redan är där när SoftKey stängs måste den först lämna ytan och föras tillbaka. Datorlåsning, ett inaktivt skrivbord eller en nedtryckt vänster musknapp avbryter nedräkningen.
 
