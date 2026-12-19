@@ -2156,6 +2156,11 @@ static partial class StartupChecks
                 && alphabetic.Template.FindName("Mark", alphabetic) is System.Windows.Shapes.Path { IsVisible: true }
                 && pin.Template.FindName("Mark", pin) is System.Windows.Shapes.Path { IsVisible: false },
                 "start-view miniatures are part of the radio target with a check on the selected layout only");
+            var keyboardPreview = Descendants<Viewbox>(alphabetic).Single();
+            var letters = Descendants<TextBlock>(keyboardPreview).Where(t => !string.IsNullOrWhiteSpace(t.Text)).ToArray();
+            Check(letters.Length == 29 && letters.All(t => t.FontSize >= 13 && t.FontWeight == FontWeights.Bold)
+                && keyboardPreview.Child.Effect == null && Descendants<System.Windows.Shapes.Path>(keyboardPreview).Any(),
+                "all Swedish letter keys have bold legends and Shift is drawn separately without a bitmap shadow");
             pin.IsChecked = true;
             Check(alphabetic.IsChecked == false && apply.IsEnabled, "the two view choices are mutually exclusive");
             var sideBySide = pin.TranslatePoint(default, alphabetic);
@@ -2365,10 +2370,12 @@ static partial class StartupChecks
         var listen = Field<Button>(cornerPage, "listen");
         Check(!cornerPage.Settings.PlayStartupSound && sound.IsChecked == false && listen.IsEnabled
             && AutomationProperties.GetName(listen) == "Provlyssna"
-            && listen.TranslatePoint(default, sound).Y >= sound.ActualHeight + 10
+            && listen.TranslatePoint(default, sound).Y >= 0
+            && listen.TranslatePoint(default, sound).X + listen.ActualWidth <= sound.ActualWidth - 60
+            && listen.TranslatePoint(default, sound).Y + listen.ActualHeight <= sound.ActualHeight
             && listen.ActualHeight >= 36 && listen.ActualWidth >= 140
             && !Descendants<Button>(cornerPage).Any(b => b.Content is string s && s.EndsWith(" %")),
-            "sound defaults off with independent preview below the switch and no duplicate size presets");
+            "sound defaults off with independent preview beside the switch and no duplicate size presets");
         listen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(previews == 1 && !sound.IsChecked.Value && !cornerSaved.Enabled
             && Field<EdgeLaunchFlyout>(cornerPage, "preview") == null,
@@ -2377,7 +2384,7 @@ static partial class StartupChecks
         Check(choices.Values.All(chip => chip.ActualHeight is >= 32 and <= 40)
             && !Descendants<TextBlock>(simulatorCanvas).Any()
             && !Descendants<TextBlock>(cornerPage).Any(t => t.Text.Contains("HeadMouse", StringComparison.Ordinal)),
-            "all 8 spatial chips sit on one row, the monitor screen contains no text, and the HeadMouse note under size is removed");
+            "the eight position buttons retain their height, the monitor screen contains no text, and the HeadMouse note under size is removed");
         var time = Field<Slider>(cornerPage, "holdTime");
         var sizeRail = (DockPanel)size.Parent;
         var timeRail = (DockPanel)time.Parent;
@@ -2393,8 +2400,39 @@ static partial class StartupChecks
         Check(Math.Abs(cornerWindow.ActualWidth - startWidth) <= 1 && Math.Abs(cornerTabs.ActualWidth - 528) <= 1,
             "Startup keeps the same 560-unit panel and 16-unit insets across both tabs");
         Check(HasRoom(size) && HasRoom(time) && size.ActualWidth >= 135 && time.ActualWidth >= 135
-            && Math.Abs(offset.Y) <= 1 && Math.Abs(offset.X - sizeRail.ActualWidth - 26) <= 1,
-            "both edge sliders retain 36-unit buttons, 14-unit margins and a 26-unit gap");
+            && Math.Abs(offset.X) <= 1 && offset.Y >= sizeRail.ActualHeight + 16,
+            "edge sliders align in separate rows with 36-unit buttons and 14-unit margins");
+        var diagram = Field<EdgePlacementDiagram>(cornerPage, "diagram");
+        var hitZones = Field<Dictionary<EdgeLaunchPosition, Border>>(cornerPage, "screenHitZones");
+        Check(choices.Count == 8 && hitZones.Count == 8 && diagram.IsHitTestVisible == false
+            && diagram.Screen.Right < diagram.Lens.X - diagram.Radius
+            && diagram.Lens.X + diagram.Radius <= diagram.ActualWidth,
+            "the separate magnifier stays beside the monitor and never intercepts placement clicks");
+        var stable = choices.Values.Select(button => button.TranslatePoint(default, cornerPage)).ToArray();
+        foreach (var placement in choices.Keys)
+        {
+            choices[placement].IsChecked = true;
+            foreach (int percent in new[] { 1, 6, 20 })
+            {
+                size.Value = percent;
+                var screen = diagram.Screen;
+                var zone = diagram.Zone;
+                var hit = hitZones[placement];
+                Check(Rect.Inflate(diagram.Frame, -3.5, -3.5).Contains(zone),
+                    $"the marker clears the bezel in both views at {placement}, {percent}%");
+                Check(zone.Width > 0 && zone.Height > 0 && zone.Left >= screen.Left - 0.01
+                    && zone.Top >= screen.Top - 0.01 && zone.Right <= screen.Right + 0.01
+                    && zone.Bottom <= screen.Bottom + 0.01
+                    && new Rect(Canvas.GetLeft(hit), Canvas.GetTop(hit), hit.Width, hit.Height).Contains(
+                        zone.Left + zone.Width / 2 - screen.Left, zone.Top + zone.Height / 2 - screen.Top),
+                    $"activation zone stays in the corresponding screen region at {placement}, {percent}%");
+            }
+        }
+        choices[EdgeLaunchPosition.TopRight].IsChecked = true;
+        size.Value = 6;
+        Pump(200);
+        Check(choices.Values.Select(button => button.TranslatePoint(default, cornerPage)).SequenceEqual(stable),
+            "changing the magnified position and size leaves all click targets in place");
         cornerPage.Width = 320;
         Pump();
         offset = timeRail.TranslatePoint(default, sizeRail);
@@ -2406,11 +2444,14 @@ static partial class StartupChecks
         cornerPage.ClearValue(FrameworkElement.WidthProperty);
         Pump();
         Render(cornerWindow, Path.Combine(output, "startup-edge-topright.png"));
+        size.Value = 1;
+        Render(cornerWindow, Path.Combine(output, "startup-edge-minimum.png"));
+        size.Value = 6;
         choices[EdgeLaunchPosition.Bottom].IsChecked = true;
         size.Value = 12;
         Pump(200);
         var shown = Field<TextBlock>(cornerPage, "previewSize");
-        Check(cornerPage.IsVisible && shown.Text.StartsWith("Nederkant", StringComparison.Ordinal)
+        Check(cornerPage.IsVisible && AutomationProperties.GetName(simulatorCanvas).StartsWith("Nederkant", StringComparison.Ordinal)
             && shown.Text.Contains(" × ") && size.Value == 12
             && cornerPage.Settings == new EdgeLaunchSettings(EdgeLaunchPosition.Bottom, 12),
             "placement chips and the activation area slider update the corner-launch preview while the draft is open");

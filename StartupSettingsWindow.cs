@@ -45,7 +45,7 @@ class StartupSettingsWindow : Window
         FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = SoftKeyPopupDesign.SecondaryText,
         Margin = new Thickness(0, 3, 0, 0)
     };
-    readonly TextBlock activeCountText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
+    readonly TextBlock activeCountText = new() { FontSize = 12, FontWeight = FontWeights.SemiBold };
     readonly Border activeCountBadge;
     readonly Border infoStrip;
     readonly Border feedbackCard;
@@ -96,6 +96,16 @@ class StartupSettingsWindow : Window
         };
         var recoveryHeading = SoftKeySettingsDesign.Heading("Reservstart med mus");
         recoveryHeading.Margin = new Thickness(2, 14, 0, 8);
+        heading.FontSize = recoveryHeading.FontSize = 15;
+        foreach (var option in new[] { login, automatic, afterUnlock, cornerLaunch })
+        {
+            option.FontSize = 14;
+            if (option.Content is DockPanel row && row.Children[0] is Border { Child: Path symbol } tile)
+            {
+                tile.Background = SoftKeyKeyDesign.ModifierFace;
+                symbol.Stroke = SoftKeyPopupDesign.SecondaryText;
+            }
+        }
         login.MinHeight = automatic.MinHeight = afterUnlock.MinHeight = cornerLaunch.MinHeight = 72;
         login.Margin = afterUnlock.Margin = cornerLaunch.Margin = new Thickness(0);
         automatic.Margin = new Thickness(0, 9, 0, 9);
@@ -198,6 +208,7 @@ class StartupSettingsWindow : Window
             if (e.WidthChanged) SetColumns(e.NewSize.Width < 388);
         };
         var heading = SoftKeySettingsDesign.Heading("Startvy vid inloggning");
+        heading.FontSize = 14;
         AutomationProperties.SetLabeledBy(choices, heading);
         return new Border
         {
@@ -211,7 +222,16 @@ class StartupSettingsWindow : Window
     {
         bool pin = view == SignInStartView.Pin;
         string label = pin ? "PIN-kodsvy" : "Alfabetisk vy";
-        var miniature = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        // Keep the glyphs on the pixel grid. A shadow on the whole miniature
+        // would flatten the text into the same offscreen bitmap as the keys.
+        var miniature = new StackPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Center, SnapsToDevicePixels = true
+        };
+        TextOptions.SetTextFormattingMode(miniature, TextFormattingMode.Display);
+        var face = new LinearGradientBrush(((SolidColorBrush)SoftKeyKeyDesign.LetterFace).Color,
+            ((SolidColorBrush)SoftKeyKeyDesign.FunctionFace).Color, 90);
+        face.Freeze();
         string[] rows = pin ? ["123", "456", "789"] : ["qwertyuiopå", "asdfghjklöä", "⇧zxcvbnm", " "];
         foreach (string row in rows)
         {
@@ -220,13 +240,19 @@ class StartupSettingsWindow : Window
             {
                 keys.Children.Add(new Border
                 {
-                    Width = pin ? 23 : key == ' ' ? 84 : 14, Height = pin ? 19 : key == ' ' ? 9 : 16,
-                    Margin = new Thickness(0.7, 0.7, 0.7, 1), CornerRadius = new CornerRadius(3),
+                    Width = pin ? 28 : key == ' ' ? 100 : 18,
+                    Height = pin ? 24 : key == ' ' ? 12 : 20,
+                    Margin = new Thickness(1), CornerRadius = new CornerRadius(4),
                     BorderBrush = SoftKeyKeyDesign.Outline, BorderThickness = new Thickness(1, 1, 1, 2),
-                    Background = key == '⇧' ? SoftKeyKeyDesign.FunctionFace : SoftKeyKeyDesign.LetterFace,
-                    Child = new TextBlock
+                    Background = key == '⇧' ? SoftKeyKeyDesign.ModifierFace : face,
+                    Child = key == '⇧' ? new Path
                     {
-                        Text = key.ToString(), FontSize = pin ? 11 : 9.5, FontWeight = FontWeights.SemiBold,
+                        Data = Geometry.Parse("M 0,6 L 6,0 L 12,6 H 9 V 12 H 3 V 6 Z"),
+                        Width = 12, Height = 12, Fill = SoftKeyKeyDesign.PrimaryText,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                    } : new TextBlock
+                    {
+                        Text = key.ToString(), FontSize = pin ? 15 : 13, FontWeight = FontWeights.Bold,
                         Foreground = SoftKeyKeyDesign.PrimaryText, HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     }
@@ -239,7 +265,7 @@ class StartupSettingsWindow : Window
             IsHitTestVisible = false,
             Children =
             {
-                new Viewbox { Height = 62, StretchDirection = StretchDirection.DownOnly, Child = miniature },
+                new Viewbox { Height = 80, StretchDirection = StretchDirection.DownOnly, Child = miniature },
                 new TextBlock
                 {
                     Text = label, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
@@ -248,7 +274,8 @@ class StartupSettingsWindow : Window
             }
         };
         var choice = SoftKeyCheckBox.RadioRow("SignInStartView", content, preview: true);
-        choice.Padding = new Thickness(8, 24, 8, 8);
+        choice.FontSize = 14;
+        choice.Padding = new Thickness(8, 21, 8, 10);
         AutomationProperties.SetName(choice, label);
         AutomationProperties.SetHelpText(choice, pin ? "Stora siffertangenter" : "Bokstäver och symboler");
         return choice;
@@ -276,7 +303,7 @@ class StartupSettingsWindow : Window
         var note = new TextBlock
         {
             Text = "Ändringar före inloggning kräver att du godkänner i Windows.",
-            FontSize = 11.5,
+            FontSize = 12,
             Foreground = SoftKeyPopupDesign.SecondaryText,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center

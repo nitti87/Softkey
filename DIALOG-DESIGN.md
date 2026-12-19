@@ -6,7 +6,9 @@ Dialogerna följer temat **Varm Sten & Skiffer**. `SoftKeyPopupDesign` hämtar d
 
 ## Startup, ordlista, säkerhetskopiering och återställning
 
-Skisserna från 15 december 2026 visar hur kontrollerna grupperas. Använd SoftKeys egna färger, typsnitt och knappar. Hämta antal och status från programmet och behåll skyddet för sparade uppgifter.
+För Startup gäller skisserna från 19 december 2026. **Startval** har neutrala ikoner, en räknare och två tangentbordsminiatyrer med tydliga konturer och fet text. Undvik skuggeffekter som rastrerar tecknen. **Kantstart** följer alternativ 1 i skifferblått. Skärm, förstoringsglas och mått använder samma aktiveringsyta från `EdgeLaunchSettings.Target`. Skärmramen ritas utanför arbetsytan så att även hörnmarkeringen har fri marginal. Förstoringsglaset följer markerad plats med Windows animationsinställning. Bilden ligger bakom fasta klickytor. Placera de åtta valen runt huvudskärmen så länge de ryms. Behåll knapparna för nedräkning och provlyssning åtskilda från reglagen.
+
+De övriga skisserna från 15 december 2026 visar hur kontrollerna grupperas. Använd SoftKeys egna färger, typsnitt och knappar. Hämta antal och status från programmet och behåll skyddet för sparade uppgifter.
 
 - **Swedish SoftKey Startup and Word List.png** visar de två startvyerna och ordlistans markerade rad. Hela kortet väljer startvy. Miniatyrens tangenter har inga egna klickytor. Stapla korten på smala skärmar. Visa redigering och borttagning på den markerade raden och vid hovring utan att flytta raderna under pekaren.
 - **Paired Swedish backup and restore windows.png** visar innehållsvalen, lösenordsfälten och tidslinjen. Visa att lösenorden matchar först när båda fälten är ifyllda och lika. Efter en oväntad omstart ska orsaken till pausen och status för Autoklick och inloggning gå att läsa direkt. Ett klick på en tid öppnar granskning före bekräftelse. Windows reservverktyg visas när användaren fäller ut raden.

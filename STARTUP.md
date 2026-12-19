@@ -73,7 +73,7 @@ Vid fortlöpande inmatning schemaläggs en bakgrundssparning av ordlistan tre se
 
 ## Start från skärmkant eller hörn
 
-Aktivera **Starta från en skärmkant eller ett hörn** under **Arkiv → Startup… → Startval**. På fliken **Kantstart** väljer du en av huvudskärmens fyra kanter eller fyra hörn direkt i skärmbilden eller med placeringsknapparna. Den blå markeringen visar aktiveringsytan. Startrutan bredvid den visar återstående tid och en förloppsindikator även när ytan är liten.
+Aktivera **Starta från en skärmkant eller ett hörn** under **Arkiv → Startup… → Startval**. På fliken **Kantstart** väljer du en av huvudskärmens fyra kanter eller fyra hörn direkt i skärmbilden eller med placeringsknapparna. Den skifferblå markeringen visar aktiveringsytan. Förstoringsglaset visar en detalj av den valda kanten eller hörnet. Måtten under förstoringsglaset anges i bildpunkter och uppdateras direkt när du justerar **Aktiveringsyta**. På en smal skärm får **Provlyssna** en egen rad under ljudvalet. **Visa nedräkning** visar tiden vid vald plats på den riktiga skärmen utan att starta tangentbordet.
 
 - **Aktiveringsyta** justerar storleken mellan 1 och 20 procent av arbetsytans kortsida. Använd reglaget eller knapparna − och +.
 - **Tid före start** kan ställas in från 1 till 4 sekunder i steg om 0,25 sekunder. Standardtiden är 2 sekunder.

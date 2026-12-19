@@ -153,7 +153,7 @@ static class SoftKeySettingsDesign
     }
 
     public static FrameworkElement SliderRow(string label, Slider slider, int value, int minimum, int maximum,
-        int step, string unit, Slider scaleWith = null, Func<int, string> formatValue = null)
+        int step, string unit, Slider scaleWith = null, Func<int, string> formatValue = null, Border rowIcon = null)
     {
         ConfigureSlider(slider, label, value, minimum, maximum, step);
 
@@ -167,7 +167,7 @@ static class SoftKeySettingsDesign
         };
         amount.TextAlignment = TextAlignment.Center;
         DockPanel.SetDock(badge, Dock.Right);
-        header.Children.Add(badge);
+        header.Children.Add(rowIcon ?? badge);
         header.Children.Add(new TextBlock
         {
             Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
@@ -195,7 +195,31 @@ static class SoftKeySettingsDesign
         rail.Children.Add(stepUp);
         slider.Margin = new Thickness(8, 0, 8, 0);
         rail.Children.Add(slider);
-        return new StackPanel { Children = { header, rail } };
+        if (rowIcon == null) return new StackPanel { Children = { header, rail } };
+
+        header.Margin = new Thickness(0);
+        badge.MinWidth = 62;
+        badge.VerticalAlignment = VerticalAlignment.Center;
+        var row = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+            Children = { header, rail, badge }
+        };
+        Grid.SetColumn(badge, 2);
+        void ArrangeRow(bool narrow)
+        {
+            row.ColumnDefinitions[0].Width = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(166);
+            row.ColumnDefinitions[1].Width = new GridLength(narrow ? 0 : 1, GridUnitType.Star);
+            Grid.SetRow(rail, narrow ? 1 : 0);
+            Grid.SetColumn(rail, narrow ? 0 : 1);
+            Grid.SetColumnSpan(rail, narrow ? 3 : 1);
+            badge.Margin = new Thickness(narrow ? 0 : 12, 0, 0, 0);
+            header.Margin = new Thickness(0, 0, 0, narrow ? 5 : 0);
+        }
+        ArrangeRow(false);
+        row.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeRow(e.NewSize.Width < 440); };
+        return row;
     }
 
     static readonly ControlTemplate SliderTemplate = (ControlTemplate)XamlReader.Parse("""

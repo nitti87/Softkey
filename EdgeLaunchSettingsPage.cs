@@ -26,20 +26,16 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         (EdgeLaunchPosition.BottomRight, "Nedre höger", "M 9.5,2.5 V 9.5 H 2.5")
     ];
 
-    static readonly Brush BezelBrush = FrozenBrush(0x7A, 0x75, 0x6C);
-    static readonly Brush StandFootBrush = FrozenBrush(0x8D, 0x88, 0x7E);
-    static readonly Brush ScreenSurfaceBrush = FrozenBrush(0xF5, 0xF3, 0xEE);
-    static readonly Brush TaskbarSurfaceBrush = FrozenBrush(0xE4, 0xE1, 0xD9);
-    static readonly Brush GuideTickBrush = FrozenBrush(0xA7, 0xA2, 0x98);
-    static readonly Brush BrickFillBrush = FrozenArgb(0xE6, 0xD6, 0xE3, 0xEE);
     static readonly ControlTemplate ChipRadioTemplate = CreateChipRadioTemplate();
 
     readonly Dictionary<EdgeLaunchPosition, RadioButton> positions = new();
     readonly Dictionary<EdgeLaunchPosition, Border> screenHitZones = new();
     readonly Slider areaSize = new();
     readonly Slider holdTime = new();
-    readonly SoftKeyCheckBox tolerance = SoftKeyCheckBox.InlineSwitch("Tolerans för små rörelser",
-        "Pausa i upp till 0,3 s om pekaren glider strax utanför ytan.");
+    readonly SoftKeyCheckBox tolerance = SoftKeySettingsDesign.CheckOption("Tolerans för små rörelser",
+        "Pausa i upp till 0,3 s om pekaren glider strax utanför ytan.",
+        RowIcon("M 5,11 V 5 A 1.5,1.5 0 0 1 8,5 V 9 V 3 A 1.5,1.5 0 0 1 11,3 V 9 V 4 A 1.5,1.5 0 0 1 14,4 V 10 V 6 A 1.5,1.5 0 0 1 17,6 V 12 Q 17,19 11,19 H 10 Q 7,19 5,16 L 1,11 Q 0,8 3,9 Z"),
+        inline: true);
     readonly Button play = SoftKeyButtonDesign.Action("Visa nedräkning");
     readonly SoftKeyCheckBox sound;
     readonly Button listen = SoftKeyButtonDesign.Action("Provlyssna");
@@ -48,24 +44,12 @@ sealed class EdgeLaunchSettingsPage : StackPanel
     long playbackStart;
     readonly TextBlock previewSize = new()
     {
-        FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = SoftKeyPopupDesign.SecondaryText
+        FontSize = 12.5, FontWeight = FontWeights.Medium, Foreground = SoftKeyPopupDesign.PrimaryText,
+        TextAlignment = TextAlignment.Center, IsHitTestVisible = false
     };
-    const double MonitorHeight = 94;
-    readonly Grid monitorStage = new() { Height = MonitorHeight + 24 };
-    readonly Canvas simulator = new() { Background = ScreenSurfaceBrush, ClipToBounds = true };
-    readonly Border taskbarStrip = new() { Background = TaskbarSurfaceBrush, IsHitTestVisible = false };
-    readonly Canvas guideTicks = new() { IsHitTestVisible = false };
-    readonly Border targetProgressBar = new()
-    {
-        Height = 2.5,
-        CornerRadius = new CornerRadius(1.25),
-        Background = SoftKeyPopupDesign.Accent,
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        VerticalAlignment = VerticalAlignment.Bottom,
-        Margin = new Thickness(2, 0, 2, 1.5),
-        Visibility = Visibility.Collapsed
-    };
-    readonly Border target;
+    readonly Canvas monitorStage = new() { Height = 134 };
+    readonly EdgePlacementDiagram diagram = new() { IsHitTestVisible = false, Height = 134 };
+    readonly Canvas simulator = new() { Background = Brushes.Transparent, ClipToBounds = true };
 
     EdgeLaunchPosition position = EdgeLaunchSettings.Default.Position;
     bool updatingControls;
@@ -80,18 +64,6 @@ sealed class EdgeLaunchSettingsPage : StackPanel
 
     internal EdgeLaunchSettingsPage(Action previewSound = null)
     {
-        target = new Border
-        {
-            Background = BrickFillBrush,
-            BorderBrush = SoftKeyPopupDesign.Accent,
-            BorderThickness = new Thickness(1.5),
-            CornerRadius = new CornerRadius(2.5),
-            IsHitTestVisible = false,
-            Child = targetProgressBar
-        };
-
-        simulator.Children.Add(taskbarStrip);
-        simulator.Children.Add(guideTicks);
         foreach (var (placement, label, _) in Placements)
         {
             var hitZone = new Border
@@ -109,36 +81,9 @@ sealed class EdgeLaunchSettingsPage : StackPanel
             screenHitZones.Add(placement, hitZone);
             simulator.Children.Add(hitZone);
         }
-        simulator.Children.Add(target);
-
-        var monitorBezel = new Border
-        {
-            Background = BezelBrush,
-            CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(4.5),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new Border
-            {
-                CornerRadius = new CornerRadius(3.5),
-                ClipToBounds = true,
-                Child = simulator
-            }
-        };
-        var standNeck = new Border
-        {
-            Width = 30, Height = 9, Background = BezelBrush, HorizontalAlignment = HorizontalAlignment.Center
-        };
-        var standFoot = new Border
-        {
-            Width = 68, Height = 4, CornerRadius = new CornerRadius(2),
-            Background = StandFootBrush, HorizontalAlignment = HorizontalAlignment.Center
-        };
-        monitorStage.Children.Add(new StackPanel
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { monitorBezel, standNeck, standFoot }
-        });
+        monitorStage.Children.Add(diagram);
+        monitorStage.Children.Add(simulator);
+        monitorStage.Children.Add(previewSize);
         monitorStage.SizeChanged += (_, _) => RefreshPreview();
         Loaded += (_, _) => RefreshPreview();
 
@@ -151,7 +96,7 @@ sealed class EdgeLaunchSettingsPage : StackPanel
             option.Checked += (_, _) =>
             {
                 position = placement;
-                RefreshPreview();
+                RefreshPreview(animate: !updatingControls);
                 OnEdited();
             };
             positions.Add(placement, option);
@@ -161,23 +106,21 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         grid.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
-            bool narrow = e.NewSize.Width < 340;
+            bool narrow = e.NewSize.Width < 276;
+            bool compact = !narrow && e.NewSize.Width < 390;
+            foreach (var chip in positions.Values)
+            {
+                chip.Padding = compact ? new Thickness(2, 0, 2, 0) : new Thickness(7, 3, 7, 3);
+                chip.Height = compact ? 40 : 36;
+                chip.FontSize = compact ? 12 : 13;
+            }
             centerCell.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
             grid.Columns = !narrow ? 3 : e.NewSize.Width >= 230 ? 2 : 1;
         };
 
-        var placementHeader = new DockPanel { Margin = new Thickness(2, 0, 0, 8) };
-        var placementSummaryPill = CreatePill(previewSize, new Thickness(8, 0, 0, 0));
-        DockPanel.SetDock(placementSummaryPill, Dock.Right);
-        placementHeader.Children.Add(placementSummaryPill);
-        placementHeader.Children.Add(new TextBlock
-        {
-            Text = "Placering på huvudskärmen",
-            FontSize = 13.5,
-            FontWeight = FontWeights.SemiBold,
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center
-        });
+        var placementHeader = SoftKeySettingsDesign.Heading("Placering på huvudskärmen");
+        placementHeader.FontSize = 15;
+        grid.Margin = new Thickness(-3, 10, -3, 0);
 
         var placementCard = new Border
         {
@@ -192,7 +135,6 @@ sealed class EdgeLaunchSettingsPage : StackPanel
                 Children =
                 {
                     monitorStage,
-                    SoftKeyPopupDesign.Separator(new Thickness(0, 10, 0, 10)),
                     grid
                 }
             }
@@ -200,14 +142,11 @@ sealed class EdgeLaunchSettingsPage : StackPanel
 
         Children.Add(placementHeader);
         Children.Add(placementCard);
-        Children.Add(SoftKeySettingsDesign.Heading("Aktivering"));
-        Children.Add(BuildActivationCard());
-        var icon = SoftKeySettingsDesign.Icon("M 2,8 H 6 L 11,4 V 16 L 6,12 H 2 Z M 14,7 Q 17,10 14,13 M 16.5,4.5 Q 22,10 16.5,15.5");
-        icon.Background = SoftKeyKeyDesign.ModifierFace;
-        ((Path)icon.Child).Stroke = SoftKeyPopupDesign.SecondaryText;
         sound = SoftKeySettingsDesign.CheckOption("Ljud vid kantstart",
-            "Spela ett kort ljud när nedräkningen når noll.", icon, inline: true);
-        Children.Add(BuildSoundCard(previewSound ?? EdgeLaunchSound.Play));
+            "Spela ett kort ljud när nedräkningen når noll.",
+            RowIcon("M 2,8 H 6 L 11,4 V 16 L 6,12 H 2 Z M 14,7 Q 17,10 14,13 M 16.5,4.5 Q 22,10 16.5,15.5"), inline: true);
+        Children.Add(ActivationHeader());
+        Children.Add(BuildActivationCard(previewSound ?? EdgeLaunchSound.Play));
         Load(EdgeLaunchSettings.Default);
 
         areaSize.ValueChanged += (_, _) =>
@@ -291,7 +230,7 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         RefreshPreview();
     }
 
-    void RefreshPreview()
+    void RefreshPreview(bool animate = false)
     {
         if (!WindowPositioning.TryPrimaryWorkArea(out var area))
             area = new Native.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
@@ -302,82 +241,36 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         int zoneHeight = Math.Max(1, zone.Bottom - zone.Top);
         string label = PositionLabel(settings.Position);
 
-        previewSize.Text = $"{label} · {zoneWidth} × {zoneHeight} px";
-        AutomationProperties.SetName(simulator, previewSize.Text);
+        previewSize.Text = $"{zoneWidth} × {zoneHeight} px";
+        AutomationProperties.SetName(simulator, $"{label} · {previewSize.Text}");
 
-        double stageWidth = monitorStage.ActualWidth > 0 ? monitorStage.ActualWidth : 400;
-        double maxScreenHeight = MonitorHeight;
-        double maxScreenWidth = Math.Max(180, stageWidth - 24);
-        double areaWidth = Math.Max(1, area.Right - area.Left);
-        double areaHeight = Math.Max(1, area.Bottom - area.Top);
-        double scale = Math.Min(maxScreenWidth / areaWidth, maxScreenHeight / areaHeight);
-        double screenWidth = Math.Round(areaWidth * scale);
-        double screenHeight = Math.Round(areaHeight * scale);
+        double width = monitorStage.ActualWidth;
+        if (width <= 0) return;
+        diagram.Width = width;
+        diagram.Update(width, area, zone, animate);
+        var screen = diagram.Screen;
+        Canvas.SetLeft(simulator, screen.X);
+        Canvas.SetTop(simulator, screen.Y);
+        simulator.Width = screen.Width;
+        simulator.Height = screen.Height;
+        PlaceHitZones(screen.Width, screen.Height);
 
-        simulator.Width = screenWidth;
-        simulator.Height = screenHeight;
-
-        Canvas.SetLeft(taskbarStrip, 0);
-        Canvas.SetTop(taskbarStrip, Math.Max(0, screenHeight - 5));
-        taskbarStrip.Width = screenWidth;
-        taskbarStrip.Height = 5;
-
-        DrawGuideTicks(screenWidth, screenHeight);
-        PlaceHitZones(screenWidth, screenHeight);
-
-        // Startbrickan i skärmmodellen har exakt samma skalenliga mått som aktiveringsytan.
-        double brickW = Math.Max(3, zoneWidth * scale);
-        double brickH = Math.Max(3, zoneHeight * scale);
-        double brickLeft = (zone.Left - area.Left) * scale;
-        double brickTop = (zone.Top - area.Top) * scale;
-        if (brickLeft + brickW > screenWidth) brickLeft = Math.Max(0, screenWidth - brickW);
-        if (brickTop + brickH > screenHeight) brickTop = Math.Max(0, screenHeight - brickH);
-        Canvas.SetLeft(target, brickLeft);
-        Canvas.SetTop(target, brickTop);
-        target.Width = brickW;
-        target.Height = brickH;
-        targetProgressBar.Visibility = brickW >= 14 && brickH >= 9 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    void DrawGuideTicks(double width, double height)
-    {
-        guideTicks.Children.Clear();
-        const double inset = 5;
-        const double arm = 9;
-        const double edgeLen = 14;
-
-        void AddTick(string pathData) => guideTicks.Children.Add(new Path
-        {
-            Data = Geometry.Parse(pathData),
-            Stroke = GuideTickBrush,
-            StrokeThickness = 1.15,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round
-        });
-
-        string F(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-        AddTick($"M {F(inset)},{F(inset + arm)} V {F(inset)} H {F(inset + arm)}");
-        AddTick($"M {F(width - inset - arm)},{F(inset)} H {F(width - inset)} V {F(inset + arm)}");
-        AddTick($"M {F(inset)},{F(height - inset - arm - 3)} V {F(height - inset - 3)} H {F(inset + arm)}");
-        AddTick($"M {F(width - inset - arm)},{F(height - inset - 3)} H {F(width - inset)} V {F(height - inset - arm - 3)}");
-        AddTick($"M {F((width - edgeLen) / 2)},{F(inset)} H {F((width + edgeLen) / 2)}");
-        AddTick($"M {F((width - edgeLen) / 2)},{F(height - inset - 3)} H {F((width + edgeLen) / 2)}");
-        AddTick($"M {F(inset)},{F((height - edgeLen) / 2)} V {F((height + edgeLen) / 2)}");
-        AddTick($"M {F(width - inset)},{F((height - edgeLen) / 2)} V {F((height + edgeLen) / 2)}");
+        previewSize.Width = 2 * Math.Min(diagram.Lens.X, width - diagram.Lens.X);
+        Canvas.SetLeft(previewSize, diagram.Lens.X - previewSize.Width / 2);
+        Canvas.SetTop(previewSize, diagram.Lens.Y + diagram.Radius + 9);
     }
 
     void PlaceHitZones(double width, double height)
     {
-        double cw = Math.Max(26, width * 0.24);
-        double ch = Math.Max(22, height * 0.28);
+        double cw = Math.Min(width / 3, Math.Max(26, width * 0.24));
+        double ch = Math.Min(height / 3, Math.Max(22, height * 0.28));
         void SetZone(EdgeLaunchPosition pos, double x, double y, double w, double h)
         {
             var zone = screenHitZones[pos];
             Canvas.SetLeft(zone, x);
             Canvas.SetTop(zone, y);
-            zone.Width = Math.Max(8, w);
-            zone.Height = Math.Max(8, h);
+            zone.Width = w;
+            zone.Height = h;
         }
         SetZone(EdgeLaunchPosition.TopLeft, 0, 0, cw, ch);
         SetZone(EdgeLaunchPosition.Top, cw, 0, width - cw * 2, ch);
@@ -389,59 +282,57 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         SetZone(EdgeLaunchPosition.BottomRight, width - cw, height - ch, cw, ch);
     }
 
-    Border BuildActivationCard()
+    static Border RowIcon(string geometry)
     {
-        var size = SoftKeySettingsDesign.SliderRow("Aktiveringsyta", areaSize, EdgeLaunchSettings.Default.SizePercent,
-            EdgeLaunchSettings.MinSize, EdgeLaunchSettings.MaxSize, 1, "%");
-        var time = SoftKeySettingsDesign.SliderRow("Tid före start", holdTime, EdgeLaunchSettings.Default.HoldMilliseconds,
-            EdgeLaunchSettings.MinHold, EdgeLaunchSettings.MaxHold, EdgeLaunchSettings.HoldStep, "s",
-            formatValue: EdgeLaunchSettings.Seconds);
-        const double halfGap = 13, minColumnWidth = 200;
-        areaSize.Margin = holdTime.Margin = new Thickness(14, 0, 14, 0);
-        size.Margin = time.Margin = new Thickness(halfGap, 0, halfGap, 0);
-        var sliders = new UniformGrid
-        {
-            Columns = 2, Margin = new Thickness(-halfGap, 0, -halfGap, 0), Children = { size, time }
-        };
-        sliders.SizeChanged += (_, e) =>
-        {
-            if (!e.WidthChanged) return;
-            bool narrow = e.NewSize.Width / 2 - 2 * halfGap < minColumnWidth;
-            sliders.Columns = narrow ? 1 : 2;
-            time.Margin = new Thickness(halfGap, narrow ? 12 : 0, halfGap, 0);
-        };
-        tolerance.Focusable = play.Focusable = false;
-        AutomationProperties.SetName(tolerance, "Tolerans för små rörelser");
-        tolerance.Padding = new Thickness(6, 6, 6, 6);
-        tolerance.Margin = new Thickness(-6, 0, -6, 8);
-        SetPlaybackLabel(false);
-        play.Width = double.NaN;
-        play.Margin = new Thickness(0);
-        play.FontWeight = FontWeights.SemiBold;
-        play.Foreground = SoftKeyPopupDesign.ActionText;
-        AutomationProperties.SetHelpText(play, "Visa nedräkningen vid den valda kanten utan att starta SoftKey.");
-
-        return new Border
-        {
-            Background = SoftKeyPopupDesign.CardSurface,
-            BorderBrush = SoftKeyPopupDesign.CardBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(SoftKeyPopupDesign.CardCornerRadius),
-            Padding = new Thickness(13, 11, 13, 12),
-            Child = new StackPanel { Children = { sliders, SoftKeyPopupDesign.Separator(new Thickness(0, 8, 0, 8)), tolerance, play } }
-        };
+        var icon = SoftKeySettingsDesign.Icon(geometry);
+        icon.Background = Brushes.Transparent;
+        icon.Padding = new Thickness(0);
+        icon.MinWidth = 24;
+        icon.Height = 28;
+        ((Path)icon.Child).Stroke = SoftKeyPopupDesign.PrimaryText;
+        return icon;
     }
 
-    Border BuildSoundCard(Action previewSound)
+    DockPanel ActivationHeader()
     {
-        sound.Focusable = listen.Focusable = false;
-        sound.MinHeight = 50;
-        sound.Margin = new Thickness(-6, -4, -6, 12);
-        sound.Padding = new Thickness(6, 5, 6, 5);
-        listen.HorizontalAlignment = HorizontalAlignment.Left;
-        listen.Width = 156;
+        var heading = SoftKeySettingsDesign.Heading("Aktivering");
+        heading.FontSize = 15;
+        heading.VerticalAlignment = VerticalAlignment.Center;
+        heading.Margin = new Thickness(2, 0, 0, 0);
+        SetPlaybackLabel(false);
+        play.Width = 154;
+        play.Margin = new Thickness(0);
+        play.FontWeight = FontWeights.SemiBold;
+        play.Focusable = false;
+        AutomationProperties.SetHelpText(play, "Visa nedräkningen vid den valda kanten utan att starta SoftKey.");
+        DockPanel.SetDock(play, Dock.Right);
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8), Children = { play, heading } };
+        header.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            bool narrow = e.NewSize.Width < 260;
+            DockPanel.SetDock(play, narrow ? Dock.Bottom : Dock.Right);
+            play.Margin = new Thickness(0, narrow ? 6 : 0, 0, 0);
+        };
+        return header;
+    }
+
+    Border BuildActivationCard(Action previewSound)
+    {
+        var size = SoftKeySettingsDesign.SliderRow("Aktiveringsyta", areaSize, EdgeLaunchSettings.Default.SizePercent,
+            EdgeLaunchSettings.MinSize, EdgeLaunchSettings.MaxSize, 1, "%",
+            rowIcon: RowIcon("M 2,7 V 2 H 7 M 13,2 H 18 V 7 M 18,13 V 18 H 13 M 7,18 H 2 V 13 M 2,10 h 0.3 M 18,10 h -0.3 M 10,2 v 0.3 M 10,18 v -0.3"));
+        var time = SoftKeySettingsDesign.SliderRow("Tid före start", holdTime, EdgeLaunchSettings.Default.HoldMilliseconds,
+            EdgeLaunchSettings.MinHold, EdgeLaunchSettings.MaxHold, EdgeLaunchSettings.HoldStep, "s",
+            formatValue: EdgeLaunchSettings.Seconds,
+            rowIcon: RowIcon("M 17.5,11.5 A 7.5,7.5 0 1 1 2.5,11.5 A 7.5,7.5 0 1 1 17.5,11.5 M 10,11.5 V 7 M 10,4 V 1 M 7.5,1 H 12.5 M 15.5,6 L 17.5,4"));
+        areaSize.Margin = holdTime.Margin = new Thickness(14, 0, 14, 0);
+        tolerance.Focusable = sound.Focusable = listen.Focusable = false;
+        tolerance.MinHeight = sound.MinHeight = 54;
+        tolerance.Padding = sound.Padding = new Thickness(5, 6, 5, 6);
+        tolerance.Margin = sound.Margin = new Thickness(-6, 0, -6, 0);
+        listen.Width = 140;
         listen.Height = 38;
-        listen.Margin = new Thickness(0);
         listen.FontWeight = FontWeights.SemiBold;
         listen.Content = new StackPanel
         {
@@ -463,9 +354,32 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         AutomationProperties.SetHelpText(listen, "Spela startljudet en gång utan att ändra inställningen.");
         listen.Click += (_, _) => previewSound();
 
-        var card = SoftKeySettingsDesign.Card(new StackPanel { Children = { sound, listen } });
-        card.Padding = new Thickness(13, 12, 13, 12);
-        card.Margin = new Thickness(0, 12, 0, 0);
+        // Keep the preview independent of the switch, including for dwell clicks.
+        var soundRow = new Grid
+        {
+            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+            Children = { sound, listen }
+        };
+        void ArrangeSound(bool narrow)
+        {
+            Grid.SetRow(listen, narrow ? 1 : 0);
+            listen.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            listen.Margin = narrow ? new Thickness(0, 10, 0, 0) : new Thickness(0, 0, 60, 0);
+            ((FrameworkElement)sound.Content).Margin = new Thickness(0, 0, narrow ? 0 : listen.Width + 22, 0);
+        }
+        ArrangeSound(false);
+        soundRow.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeSound(e.NewSize.Width < 440); };
+        var rows = new StackPanel
+        {
+            Children =
+            {
+                size, SoftKeyPopupDesign.Separator(new Thickness(0, 10, 0, 10)),
+                time, SoftKeyPopupDesign.Separator(new Thickness(0, 10, 0, 3)),
+                tolerance, SoftKeyPopupDesign.Separator(new Thickness(0, 3, 0, 3)), soundRow
+            }
+        };
+        var card = SoftKeySettingsDesign.Card(rows);
+        card.Padding = new Thickness(13, 12, 13, 7);
         return card;
     }
 
@@ -482,12 +396,11 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         };
         return new Border
         {
-            Margin = new Thickness(3, 0, 3, 6),
+            Margin = new Thickness(1, 0, 1, 6),
             IsHitTestVisible = false,
             Opacity = 0.82,
-            Child = new StackPanel
+            Child = new DockPanel
             {
-                Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Children =
@@ -522,22 +435,20 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         var text = new TextBlock
         {
             Text = label,
-            FontSize = 12,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis
+            TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
         };
 
         var radio = new RadioButton
         {
             GroupName = "EdgeLaunchPosition",
             Template = ChipRadioTemplate,
-            Height = 34,
+            Height = 36, FontSize = 13,
             Padding = new Thickness(7, 3, 7, 3),
             Foreground = SoftKeyPopupDesign.PrimaryText,
             Focusable = false,
-            Content = new StackPanel
+            Content = new DockPanel
             {
-                Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Children = { glyph, text }
@@ -597,32 +508,6 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         return template;
     }
 
-    static Border CreatePill(UIElement child, Thickness margin) => new()
-    {
-        Background = SoftKeyPopupDesign.DialogFooter,
-        BorderBrush = SoftKeyPopupDesign.CardBorder,
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(10),
-        Padding = new Thickness(8, 1.5, 8, 2),
-        Margin = margin,
-        VerticalAlignment = VerticalAlignment.Center,
-        Child = child
-    };
-
     static string PositionLabel(EdgeLaunchPosition targetPosition) =>
         Array.Find(Placements, option => option.Position == targetPosition).Label;
-
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
-
-    static Brush FrozenArgb(byte a, byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 }
