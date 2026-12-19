@@ -13,6 +13,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Xml.Linq;
@@ -9107,17 +9108,61 @@ static partial class StartupChecks
                 Check(previewNameText.Text == pageOneFirstEntry.Name,
                     $"hovering an emoji updates the footer preview to its Swedish name ({previewNameText.Text})");
 
+                var tileGrid = Field<Grid>(pickerGrid, "grid");
+                var outgoing = Field<Image>(pickerGrid, "outgoingPage");
+                var incomingOffset = (TranslateTransform)tileGrid.RenderTransform;
+                var outgoingOffset = (TranslateTransform)outgoing.RenderTransform;
+                var fixedControls = new FrameworkElement[] { searchField, nextPageButton, pin, dragHeader };
+                var positions = fixedControls.Select(c => c.TranslatePoint(default, frame)).ToArray();
+                bool AtRest() => outgoing.Source == null && tileGrid.IsHitTestVisible
+                    && incomingOffset.X == 0 && tileGrid.Opacity == 1;
+                void CheckSlide(int direction)
+                {
+                    var slide = Field<Storyboard>(pickerGrid, "pageSlide");
+                    if (!SystemParameters.ClientAreaAnimation)
+                    {
+                        Check(slide == null && AtRest(), "disabled Windows animations switch pages immediately");
+                        return;
+                    }
+                    slide.Pause(pickerGrid);
+                    Pump();
+                    slide.SeekAlignedToLastTick(pickerGrid, TimeSpan.FromMilliseconds(150), TimeSeekOrigin.BeginTime);
+                    pickerWin.UpdateLayout();
+                    if (!string.IsNullOrWhiteSpace(previewDir))
+                        Render(pickerWin, Path.Combine(previewDir, $"emoji-slide-{direction}.png"));
+                    Check(Math.Abs(incomingOffset.X * direction - 168) <= 1
+                        && Math.Abs(outgoingOffset.X + incomingOffset.X) <= 1
+                        && outgoing.Source != null && !outgoing.IsHitTestVisible && !tileGrid.IsHitTestVisible
+                        && tileGrid.Opacity is > 0.75 and < 1 && outgoing.Opacity is > 0.75 and < 1
+                        && positions.SequenceEqual(fixedControls.Select(c => c.TranslatePoint(default, frame))),
+                        $"both emoji pages slide and fade in sync while controls stay still (direction {direction}, offsets {incomingOffset.X}/{outgoingOffset.X}, opacity {tileGrid.Opacity}/{outgoing.Opacity})");
+                    if (direction < 0) slide.Resume(pickerGrid);
+                }
+
                 nextPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Pump();
+                CheckSlide(1);
                 var pageTwoFirstEntry = (EmojiEntry)Field<Button[]>(pickerGrid, "cells")[0].Tag;
                 Check(PageText().StartsWith("Sida 2 av ", StringComparison.Ordinal)
                     && prevPageButton.IsEnabled
                     && pageTwoFirstEntry.Symbol != pageOneFirstEntry.Symbol,
                     $"clicking Nästa sida advances the emoji grid cleanly ({PageText()})");
+                var previousPosition = outgoingOffset.X;
                 prevPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Pump();
-                Check(PageText().StartsWith("Sida 1 av ", StringComparison.Ordinal),
-                    "clicking Föregående sida returns cleanly to page 1");
+                Check(Math.Abs(incomingOffset.X - previousPosition) <= 1,
+                    "reversing the slide brings the original page back from its current position");
+                CheckSlide(-1);
+                for (int attempt = 0; attempt < 50 && !AtRest(); attempt++) Pump(25);
+                Check(PageText().StartsWith("Sida 1 av ", StringComparison.Ordinal) && AtRest(),
+                    "the slide ends on page 1, releases the previous image and restores click targets");
+
+                void Wheel(int delta) => pickerGrid.Children[0].RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, delta)
+                    { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+                Wheel(-120);
+                Wheel(-120);
+                Wheel(120);
+                Check(PageText().StartsWith("Sida 2 av ", StringComparison.Ordinal)
+                    && (Field<Storyboard>(pickerGrid, "pageSlide") != null) == SystemParameters.ClientAreaAnimation,
+                    "rapid wheel input reaches the requested page without queuing stale animations");
 
                 void Category(string name) => Descendants<Button>(pickerWin).Single(b => AutomationProperties.GetName(b) == name)
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -9127,8 +9172,9 @@ static partial class StartupChecks
                     && !Descendants<TextBlock>(pickerWin).Any(t => t.Text == "Favoriter"),
                     "the picker has one grid with no duplicate favorite heading, shortcut row or add button");
                 Category("Favoriter");
-                Check(pickerGrid.TotalCount == 0 && Field<TextBlock>(pickerGrid, "emptyLabel").Text.Contains("Fäst"),
-                    "the empty star tab explains how to pin the first emoji");
+                Pump();
+                Check(AtRest() && pickerGrid.TotalCount == 0 && Field<TextBlock>(pickerGrid, "emptyLabel").Text.Contains("Fäst"),
+                    "opening the star tab cancels the slide and explains how to pin the first emoji");
                 Category("Fäst");
                 Check(pickerGrid.TotalCount == EmojiCatalog.All.Length, "adding from empty Favorites opens the catalog");
                 Category("Ansikten & känslor");

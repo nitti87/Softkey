@@ -8,6 +8,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 sealed class EmojiArrowGrid : Grid
@@ -23,7 +24,12 @@ sealed class EmojiArrowGrid : Grid
     readonly Action<EmojiEntry> onPick;
 
     readonly Grid grid;
+    readonly Grid viewport;
     readonly TranslateTransform gridSlide = new();
+    readonly Image outgoingPage;
+    readonly double pageStride;
+    static readonly TimeSpan SlideDuration = TimeSpan.FromMilliseconds(300);
+    Storyboard pageSlide;
     readonly Button[] cells;
     readonly DispatcherTimer[] flashTimers;
     readonly TextBlock emptyLabel;
@@ -143,7 +149,7 @@ sealed class EmojiArrowGrid : Grid
             Visibility = Visibility.Collapsed
         };
 
-        var viewport = new Grid
+        viewport = new Grid
         {
             MinWidth = viewportWidth,
             Height = viewportHeight,
@@ -151,6 +157,17 @@ sealed class EmojiArrowGrid : Grid
             UseLayoutRounding = true,
             Children = { grid, emptyLabel }
         };
+        if (wide)
+        {
+            pageStride = viewportWidth + cellGap;
+            outgoingPage = new Image
+            {
+                Width = viewportWidth, Height = viewportHeight, Stretch = Stretch.Fill,
+                IsHitTestVisible = false, RenderTransform = new TranslateTransform()
+            };
+            viewport.Children.Insert(0, outgoingPage);
+            Unloaded += (_, _) => EndPageSlide();
+        }
 
         var stage = new Border
         {
@@ -287,6 +304,23 @@ sealed class EmojiArrowGrid : Grid
 
     void RenderVisibleSlice(int slideDirection)
     {
+        bool animate = slideDirection != 0 && IsLoaded && SystemParameters.ClientAreaAnimation;
+        if (wide)
+        {
+            // Reverse at the current position. Capturing a mixed frame here would
+            // bring a second copy of the returning page in from the edge.
+            var startAt = TimeSpan.Zero;
+            if (animate && pageSlide != null && gridSlide.X * slideDirection < 0
+                && pageSlide.GetCurrentTime(this) is TimeSpan elapsed)
+            {
+                startAt = SlideDuration - elapsed;
+                pageSlide.SeekAlignedToLastTick(this, SlideDuration, TimeSeekOrigin.BeginTime);
+            }
+            var previous = animate && viewport.IsVisible ? CapturePage() : null;
+            EndPageSlide();
+            if (previous != null) BeginPageSlide(previous, slideDirection, startAt);
+        }
+
         bool hasItems = items.Count > 0;
         emptyLabel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
 
@@ -318,19 +352,13 @@ sealed class EmojiArrowGrid : Grid
             }
         }
 
-        if (slideDirection != 0 && IsLoaded && SystemParameters.ClientAreaAnimation)
+        if (!wide)
         {
-            double offset = slideDirection > 0 ? 14 : -14;
-            var anim = new DoubleAnimation(offset, 0, TimeSpan.FromMilliseconds(160))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            gridSlide.BeginAnimation(TranslateTransform.XProperty, anim);
-        }
-        else
-        {
-            gridSlide.BeginAnimation(TranslateTransform.XProperty, null);
-            gridSlide.X = 0;
+            gridSlide.BeginAnimation(TranslateTransform.XProperty, animate
+                ? new DoubleAnimation(slideDirection * 14, 0, TimeSpan.FromMilliseconds(160))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                } : null);
         }
 
         SetPagerState(prevButton, currentPage > 0);
@@ -356,8 +384,63 @@ sealed class EmojiArrowGrid : Grid
             RangeText = (wide ? "" : "Visar ") + $"{first}\u2013{last} av {items.Count}";
         }
 
-        HoveredEntryChanged?.Invoke(hoveredEntry);
+        HoveredEntryChanged?.Invoke(pageSlide == null ? hoveredEntry : null);
         RangeChanged?.Invoke();
+    }
+
+    BitmapSource CapturePage()
+    {
+        var dpi = VisualTreeHelper.GetDpi(viewport);
+        int width = (int)Math.Round(viewport.ActualWidth * dpi.DpiScaleX);
+        int height = (int)Math.Round(viewport.ActualHeight * dpi.DpiScaleY);
+        if (width <= 0 || height <= 0) return null;
+        var bitmap = new RenderTargetBitmap(width, height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        bitmap.Render(viewport);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    void BeginPageSlide(BitmapSource previous, int direction, TimeSpan startAt)
+    {
+        var slide = new Storyboard { Duration = SlideDuration };
+        void Animate(UIElement target, PropertyPath property, double from, double to)
+        {
+            var animation = new DoubleAnimation(from, to, slide.Duration)
+            {
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            };
+            Storyboard.SetTarget(animation, target);
+            Storyboard.SetTargetProperty(animation, property);
+            slide.Children.Add(animation);
+        }
+
+        // Only the tiles move. Keep the surrounding stage available for further wheel input.
+        grid.IsHitTestVisible = false;
+        outgoingPage.Source = previous;
+        double distance = direction * pageStride;
+        var offset = new PropertyPath("(0).(1)", RenderTransformProperty, TranslateTransform.XProperty);
+        var opacity = new PropertyPath(OpacityProperty);
+        Animate(outgoingPage, offset, 0, -distance);
+        Animate(grid, offset, distance, 0);
+        Animate(outgoingPage, opacity, 1, 0.76);
+        Animate(grid, opacity, 0.76, 1);
+        pageSlide = slide;
+        slide.Completed += (_, _) =>
+        {
+            if (pageSlide == slide) EndPageSlide();
+        };
+        slide.Begin(this, isControllable: true);
+        if (startAt > TimeSpan.Zero)
+            slide.SeekAlignedToLastTick(this, startAt, TimeSeekOrigin.BeginTime);
+    }
+
+    void EndPageSlide()
+    {
+        if (pageSlide == null) return;
+        pageSlide.Remove(this);
+        pageSlide = null;
+        outgoingPage.Source = null;
+        grid.IsHitTestVisible = true;
     }
 
     void HandleTileClick(int slotIndex)
