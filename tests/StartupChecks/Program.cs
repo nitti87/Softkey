@@ -9081,12 +9081,22 @@ static partial class StartupChecks
                     "the emoji picker has a draggable header, frameless close button and zero scrollbars");
                 var frame = (Border)pickerWin.Content;
                 double areaRatio = frame.ActualWidth * frame.ActualHeight / (420 * 500);
-                Check(Math.Abs(pageOneFirst.ActualWidth - 52) <= 1
-                    && Math.Abs(pageOneFirst.ActualHeight - 46) <= 1
+                var secondTile = Field<Button[]>(pickerGrid, "cells")[1];
+                double gap = secondTile.TranslatePoint(default, pageOneFirst).X - pageOneFirst.ActualWidth;
+                Check(Math.Abs(pageOneFirst.ActualWidth - 46) <= 1
+                    && Math.Abs(pageOneFirst.ActualHeight - 40) <= 1 && Math.Abs(gap - 10) <= 1
                     && areaRatio is >= 0.68 and <= 0.72
                     && Field<Button[]>(pickerGrid, "cells").Length == 12 && pageOneFirst.Margin == new Thickness(0),
                     $"compact picker ({frame.RenderSize} excluding shadow) uses {areaRatio:P1} of the original area with 12 tiles of size {pageOneFirst.RenderSize}");
-                Check(nextPageButton.ActualWidth >= 120 && nextPageButton.ActualHeight >= 41
+                var pin = Field<Button>(pickerWin, "pinButton");
+                var searchField = Field<Border>(pickerWin, "searchField");
+                Check(Math.Abs(searchField.ActualWidth - pickerGrid.ActualWidth) <= 1
+                    && Math.Abs(searchField.ActualHeight - 38) <= 1
+                    && Math.Abs(pin.ActualHeight - 34) <= 1 && Math.Abs(pin.ActualWidth - 78) <= 1
+                    && Math.Abs(pin.TranslatePoint(new Point(pin.ActualWidth, 0), pickerGrid).X - pickerGrid.ActualWidth) <= 1,
+                    "the search field, tile grid and compact footer button share the same right edge");
+                Check(Math.Abs(nextPageButton.ActualWidth - 110) <= 1 && Math.Abs(nextPageButton.ActualHeight - 34) <= 1
+                    && Math.Abs(prevPageButton.ActualWidth - nextPageButton.ActualWidth) <= 1
                     && !prevPageButton.IsEnabled && nextPageButton.IsEnabled,
                     $"only the next page is enabled at the start, button size {nextPageButton.RenderSize}");
                 Check(PageText().StartsWith("Sida 1 av ", StringComparison.Ordinal),
@@ -9167,6 +9177,9 @@ static partial class StartupChecks
                 nextPageButton.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
                 Pump(230);
                 var done = Field<Button>(pickerWin, "finishSearchButton");
+                Check(Math.Abs(done.ActualWidth - 68) <= 1 && Math.Abs(done.ActualHeight - 30) <= 1
+                    && Math.Abs(frame.ActualWidth - 366) <= 2 && Math.Abs(frame.ActualHeight - 402) <= 4,
+                    "opening search fits the smaller Klar button without shifting the picker");
                 Check(done.IsVisible && done.Foreground is SolidColorBrush doneInk && doneInk.Color == Colors.White
                     && done.Background is SolidColorBrush doneFace && doneFace.Color.R < 100
                     && Descendants<System.Windows.Shapes.Path>(done).Single().Stroke == done.Foreground,

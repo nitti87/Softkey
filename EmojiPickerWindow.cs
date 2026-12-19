@@ -29,18 +29,19 @@ sealed class EmojiPickerWindow : Window
     readonly Button clearSearchButton;
     readonly Button finishSearchButton;
     readonly TextBlock searchDisplayText;
-    readonly TextBlock searchTail = new() { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
+    const double SearchFontSize = 14;
+    readonly TextBlock searchTail = new() { FontSize = SearchFontSize, VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel searchRow;
     readonly TranslateTransform textOffset = new();
     readonly TextBlock searchPlaceholderText;
     readonly Border searchCaret;
     readonly DispatcherTimer caretTimer = new() { Interval = TimeSpan.FromMilliseconds(530) };
     readonly Dictionary<EmojiCategory, (Button Button, ContentControl IconHost, Border Indicator)> categoryTabs = new();
-    readonly TextBlock categoryTitle = new() { FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText };
-    readonly TextBlock rangeText = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 14, Foreground = SoftKeyPopupDesign.SecondaryText };
+    readonly TextBlock categoryTitle = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText };
+    readonly TextBlock rangeText = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText };
     readonly EmojiArrowGrid emojiGrid;
     const int Columns = 6;
-    const double TileHeight = 46, TileGap = 6, SideInset = 11;
+    const double TileHeight = 40, TileGap = 10, SideInset = 19;
     readonly Border previewChip;
     readonly ContentControl previewChipIconHost = new() { IsHitTestVisible = false };
     readonly TextBlock previewNameText;
@@ -108,9 +109,9 @@ sealed class EmojiPickerWindow : Window
             Stretch = Stretch.Uniform,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
-            Width = 19,
-            Height = 19,
-            Margin = new Thickness(10, 0, 8, 0),
+            Width = 16,
+            Height = 16,
+            Margin = new Thickness(8, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false
         };
@@ -120,7 +121,7 @@ sealed class EmojiPickerWindow : Window
 
         searchDisplayText = new TextBlock
         {
-            FontSize = 16,
+            FontSize = SearchFontSize,
             Foreground = SoftKeyPopupDesign.PrimaryText,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.NoWrap
@@ -128,7 +129,7 @@ sealed class EmojiPickerWindow : Window
         searchCaret = new Border
         {
             Width = 1.6,
-            Height = 16,
+            Height = SearchFontSize,
             CornerRadius = new CornerRadius(0.8),
             Background = SoftKeyPopupDesign.Accent,
             Margin = new Thickness(1, 0, 0, 0),
@@ -138,7 +139,7 @@ sealed class EmojiPickerWindow : Window
         };
         searchPlaceholderText = new TextBlock
         {
-            FontSize = 16,
+            FontSize = SearchFontSize,
             Foreground = SoftKeyPopupDesign.SecondaryText,
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false
@@ -175,7 +176,7 @@ sealed class EmojiPickerWindow : Window
         searchButton.Click += (_, _) => SetSearchMode(true);
 
         finishSearchButton = EmojiArrowGrid.CreatePill("Klar", "M2,8 L7,13 L18,2", primary: true);
-        finishSearchButton.Width = 82;
+        finishSearchButton.Width = 68;
         finishSearchButton.Margin = new Thickness(0, 0, 3, 0);
         finishSearchButton.Click += (_, _) => SetSearchMode(false);
         AutomationProperties.SetHelpText(finishSearchButton, "Lämna sökningen och skriv i ditt program igen.");
@@ -183,21 +184,20 @@ sealed class EmojiPickerWindow : Window
         var fieldDock = new DockPanel { Children = { finishSearchButton, clearSearchButton, searchButton } };
         searchField = new Border
         {
-            Height = 44,
+            Height = 38,
             Background = SoftKeyPopupDesign.CardSurface,
             BorderBrush = SoftKeyPopupDesign.ControlOutline,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(9),
+            CornerRadius = new CornerRadius(8),
             Child = fieldDock
         };
 
         var headerIcon = SoftKeyPopupDesign.TitleIcon(KeyboardWindow.EmojiMenuIcon);
-        headerIcon.Width = 19;
-        headerIcon.Height = 19;
+        headerIcon.Width = headerIcon.Height = 16;
         var headerLabel = new TextBlock
         {
             Text = Title,
-            FontSize = 15,
+            FontSize = SoftKeyPopupDesign.TitleFontSize,
             FontWeight = FontWeights.SemiBold,
             Foreground = SoftKeyPopupDesign.PrimaryText,
             VerticalAlignment = VerticalAlignment.Center,
@@ -214,8 +214,8 @@ sealed class EmojiPickerWindow : Window
 
         dragGripPill = new Border
         {
-            Width = 38,
-            Height = 4,
+            Width = 32,
+            Height = 3,
             CornerRadius = new CornerRadius(2),
             Background = DragGripBrush,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -234,12 +234,12 @@ sealed class EmojiPickerWindow : Window
         };
         dragHeader = new Border
         {
-            Height = 40,
+            Height = 38,
             Background = SoftKeyPopupDesign.TitleBarSurface,
             BorderBrush = SoftKeyKeyDesign.MutedDivider,
             BorderThickness = new Thickness(0, 0, 0, 1),
             CornerRadius = new CornerRadius(10, 10, 0, 0),
-            Padding = new Thickness(12, 0, 4, 0),
+            Padding = new Thickness(SideInset, 0, 9, 0),
             Cursor = Cursors.SizeAll,
             ToolTip = "Dra för att flytta",
             SnapsToDevicePixels = true,
@@ -292,31 +292,31 @@ sealed class EmojiPickerWindow : Window
             Background = Brushes.Transparent,
             BorderBrush = SoftKeyPopupDesign.CardBorder,
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(0, 2, 0, 2),
+            Padding = new Thickness(0, 4, 0, 4),
             Margin = new Thickness(0, 8, 0, 0),
             SnapsToDevicePixels = true,
             UseLayoutRounding = true,
             Child = categoryGrid
         };
 
-        var metaRow = new DockPanel { LastChildFill = false, Height = 36, Margin = new Thickness(1, 0, 1, 0) };
+        var metaRow = new DockPanel { LastChildFill = false, Height = 40, Margin = new Thickness(1, 0, 1, 0) };
         categoryTitle.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(categoryTitle, Dock.Left);
         DockPanel.SetDock(rangeText, Dock.Right);
         metaRow.Children.Add(categoryTitle);
         metaRow.Children.Add(rangeText);
 
-        emojiGrid = new EmojiArrowGrid(Columns, 2, TileHeight, TileGap, 9, true, PickEmoji, colorEnabled, wide: true);
+        emojiGrid = new EmojiArrowGrid(Columns, 2, TileHeight, TileGap, 8, true, PickEmoji, colorEnabled, wide: true);
         emojiGrid.RangeChanged += () => rangeText.Text = emojiGrid.RangeText;
         emojiGrid.HoveredEntryChanged += UpdateHoverPreview;
 
         previewChip = new Border
         {
-            Width = 36,
-            Height = 36,
+            Width = 28,
+            Height = 28,
             CornerRadius = new CornerRadius(6),
             Background = Brushes.Transparent,
-            Margin = new Thickness(0, 0, 10, 0),
+            Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
             SnapsToDevicePixels = true,
@@ -324,7 +324,7 @@ sealed class EmojiPickerWindow : Window
         };
         previewNameText = new TextBlock
         {
-            FontSize = 15,
+            FontSize = 13,
             Foreground = SoftKeyPopupDesign.SecondaryText,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -336,8 +336,7 @@ sealed class EmojiPickerWindow : Window
         previewDock.Children.Add(previewNameText);
 
         pinButton = SoftKeyButtonDesign.Action("Fäst");
-        pinButton.Width = 92;
-        pinButton.Height = 40;
+        pinButton.Width = 78;
         pinButton.Margin = new Thickness(12, 0, 0, 0);
         pinButton.Focusable = false;
         pinButton.Click += (_, _) =>
@@ -353,7 +352,7 @@ sealed class EmojiPickerWindow : Window
             BorderBrush = FooterBorderBrush,
             BorderThickness = new Thickness(0, 1, 0, 0),
             CornerRadius = new CornerRadius(0, 0, 10, 10),
-            Padding = new Thickness(12, 5, 12, 5),
+            Padding = new Thickness(SideInset, 10, SideInset, 10),
             SnapsToDevicePixels = true,
             Child = new DockPanel
             {
@@ -363,7 +362,7 @@ sealed class EmojiPickerWindow : Window
 
         var mainBody = new StackPanel
         {
-            Width = emojiGrid.Width, Margin = new Thickness(SideInset, 10, SideInset, 8),
+            Width = emojiGrid.Width, Margin = new Thickness(SideInset, 14, SideInset, 14),
             Children = { searchField, categoryTray, metaRow, emojiGrid, emojiGrid.PagerControl }
         };
         var shell = new StackPanel { Width = emojiGrid.Width + 2 * SideInset, Children = { dragHeader, mainBody, footerBar } };
@@ -454,8 +453,8 @@ sealed class EmojiPickerWindow : Window
         };
         var icon = new System.Windows.Shapes.Path
         {
-            Data = Geometry.Parse(shape), Width = 22, Height = 22, Stretch = Stretch.Uniform,
-            StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
+            Data = Geometry.Parse(shape), Width = 18, Height = 18, Stretch = Stretch.Uniform,
+            StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center
         };
         icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Foreground))
@@ -483,8 +482,8 @@ sealed class EmojiPickerWindow : Window
         var label = choosing ? "Avbryt" : CanUnpin ? "Lossa" : "Fäst";
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         if (!choosing) row.Children.Add(CategoryIcon(EmojiCategory.Favorites));
-        row.Children.Add(new TextBlock { Text = label, FontSize = 15, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(choosing ? 0 : 8, 0, 0, 0) });
+        row.Children.Add(new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(choosing ? 0 : 6, 0, 0, 0) });
         pinButton.Content = row;
         AutomationProperties.SetName(pinButton, label);
     }
@@ -663,7 +662,7 @@ sealed class EmojiPickerWindow : Window
             return;
         }
 
-        previewChipIconHost.Content = EmojiRenderer.CreateVisual(entry.Symbol, 32, CurrentDpiScale(), colorEnabled);
+        previewChipIconHost.Content = EmojiRenderer.CreateVisual(entry.Symbol, 26, CurrentDpiScale(), colorEnabled);
         previewChip.Visibility = Visibility.Visible;
         previewNameText.Text = entry.Name;
         previewNameText.FontWeight = FontWeights.SemiBold;
@@ -740,8 +739,8 @@ sealed class EmojiPickerWindow : Window
     {
         var button = new Button
         {
-            Width = 38,
-            Height = 38,
+            Width = 34,
+            Height = 34,
             Margin = new Thickness(2, 0, 4, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Background = Brushes.Transparent,
@@ -781,8 +780,8 @@ sealed class EmojiPickerWindow : Window
         var icon = new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse("M 3,3 L 13,13 M 13,3 L 3,13"),
-            Width = 12,
-            Height = 12,
+            Width = 10,
+            Height = 10,
             Stretch = Stretch.Uniform,
             StrokeThickness = 1.75,
             StrokeStartLineCap = PenLineCap.Round,
@@ -796,8 +795,8 @@ sealed class EmojiPickerWindow : Window
 
         var button = new Button
         {
-            Width = 42,
-            Height = 40,
+            Width = 36,
+            Height = 36,
             Margin = new Thickness(0),
             Cursor = Cursors.Arrow,
             Background = Brushes.Transparent,
@@ -836,8 +835,8 @@ sealed class EmojiPickerWindow : Window
         };
         var indicator = new Border
         {
-            Width = 24,
-            Height = 3,
+            Width = 20,
+            Height = 2,
             CornerRadius = new CornerRadius(1.25),
             Background = SoftKeyPopupDesign.Accent,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -848,11 +847,11 @@ sealed class EmojiPickerWindow : Window
         };
         var content = new Grid
         {
-            Height = 38, Width = 32, Children = { iconHost, indicator }
+            Height = 34, Width = 30, Children = { iconHost, indicator }
         };
         var button = new Button
         {
-            Height = 40,
+            Height = 36,
             Margin = new Thickness(1, 0, 1, 0),
             Padding = new Thickness(0),
             Background = Brushes.Transparent,

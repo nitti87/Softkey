@@ -133,7 +133,7 @@ sealed class EmojiArrowGrid : Grid
 
         emptyLabel = new TextBlock
         {
-            FontSize = wide ? 14 : 12,
+            FontSize = wide ? 13 : 12,
             Foreground = SoftKeyPopupDesign.SecondaryText,
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
@@ -190,9 +190,9 @@ sealed class EmojiArrowGrid : Grid
         {
             var pager = new Grid();
             pager.ColumnDefinitions.Add(new ColumnDefinition());
-            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(94) });
+            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(98) });
             pager.ColumnDefinitions.Add(new ColumnDefinition());
-            pageLabel.FontSize = 14;
+            pageLabel.FontSize = 13;
             pageLabel.Margin = new Thickness(0);
             pageLabel.FontWeight = FontWeights.Normal;
             pageLabel.Foreground = SoftKeyPopupDesign.PrimaryText;
@@ -203,8 +203,8 @@ sealed class EmojiArrowGrid : Grid
             pager.Children.Add(nextButton);
             PagerControl = new Border
             {
-                Child = pager, Margin = new Thickness(0, 10, 0, 0),
-                Padding = new Thickness(3), CornerRadius = new CornerRadius(25),
+                Child = pager, Margin = new Thickness(0, 16, 0, 0),
+                Padding = new Thickness(3), CornerRadius = new CornerRadius(21),
                 Background = SoftKeyPopupDesign.TitleBarSurface,
                 BorderBrush = FrozenBrush(0xD6, 0xD1, 0xCA), BorderThickness = new Thickness(1)
             };
@@ -291,7 +291,7 @@ sealed class EmojiArrowGrid : Grid
         emptyLabel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
 
         renderedDpiScale = CurrentDpiScale();
-        double iconDip = Math.Round(cellSize * (wide ? 0.76 : 0.60));
+        double iconDip = Math.Round(cellSize * (wide ? 0.72 : 0.60));
         int startIndex = currentPage * PageSize;
         EmojiEntry hoveredEntry = null;
         for (int i = 0; i < cells.Length; i++)
@@ -466,24 +466,24 @@ sealed class EmojiArrowGrid : Grid
     {
         var icon = new System.Windows.Shapes.Path
         {
-            Data = Geometry.Parse(geometry), Width = primary ? 18 : 12, Height = 14,
-            Stretch = Stretch.Uniform, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round,
+            Data = Geometry.Parse(geometry), Width = primary ? 15 : 10, Height = 12,
+            Stretch = Stretch.Uniform, StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(iconRight ? 8 : 0, 0, iconRight ? 0 : 8, 0)
+            Margin = new Thickness(iconRight ? 6 : 0, 0, iconRight ? 0 : 6, 0)
         };
         var offset = new TranslateTransform();
         var row = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false, RenderTransform = offset };
         if (!iconRight) row.Children.Add(icon);
-        row.Children.Add(new TextBlock { Text = label, FontSize = 15, FontWeight = FontWeights.SemiBold });
+        row.Children.Add(new TextBlock { Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold });
         if (iconRight) row.Children.Add(icon);
         var button = new Button
         {
-            Content = row, Focusable = false, Padding = new Thickness(0), Height = primary ? 36 : 42,
+            Content = row, Focusable = false, Padding = new Thickness(0), Height = primary ? 30 : 34,
             Foreground = primary ? Brushes.White : SoftKeyPopupDesign.PrimaryText,
             Background = primary ? Graphite : SoftKeyPopupDesign.CardSurface,
             BorderThickness = new Thickness(0),
-            Template = SoftKeyButtonDesign.ButtonTemplate(22)
+            Template = SoftKeyButtonDesign.ButtonTemplate(primary ? 15 : 17)
         };
         icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Button.Foreground)) { Source = button });
         AutomationProperties.SetName(button, label);
