@@ -8192,22 +8192,55 @@ static partial class StartupChecks
                     "the existing Arkiv row gains the Ny badge and background polling continues");
                 Call(keyboard, "CloseMenu");
 
+                // The keyboard constrains its position to the work area, even in ShowOffscreen.
+                // A stationary pointer must not switch headers while the test resizes them.
+                menu.IsHitTestVisible = false;
+                var openPopup = Field<System.Windows.Controls.Primitives.Popup>(keyboard, "menuPopup");
+                var openPanel = Field<Border>(keyboard, "menuPanel");
                 var baselineHeaders = headers.Select(h => (X: h.TranslatePoint(default, menu).X, Width: h.ActualWidth)).ToArray();
                 double baselineMenuWidth = menu.ActualWidth;
                 var renderedMenuNames = new[] { "menu-arkiv.png", "menu-tangentbord.png", "menu-visa.png", "menu-mus.png" };
+
+                void WaitForMenuLayout(bool visible)
+                {
+                    // Font changes queue another measurement at Loaded priority. The popup
+                    // has its own presentation source and can finish layout a frame later.
+                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                    do
+                    {
+                        Pump(10);
+                        if (Field<bool>(keyboard, "menuSizeQueued") || !menu.IsMeasureValid || !menu.IsArrangeValid)
+                            continue;
+                        if (!visible)
+                        {
+                            if (!openPopup.IsOpen && !openPanel.IsVisible && !openPanel.IsLoaded) return;
+                        }
+                        else if (openPopup.IsOpen && openPanel.IsLoaded && openPanel.IsVisible && openPanel.IsMeasureValid
+                            && openPanel.IsArrangeValid && PresentationSource.FromVisual(openPanel) != null) return;
+                    } while (elapsed.ElapsedMilliseconds < 2000);
+                    throw new Exception($"Menu layout timed out: expected visible={visible}, active={Field<int>(keyboard, "openMenu")}, " +
+                        $"open={openPopup.IsOpen}, loaded={openPanel.IsLoaded}, visible={openPanel.IsVisible}, " +
+                        $"queued={Field<bool>(keyboard, "menuSizeQueued")}, menu={menu.RenderSize}, panel={openPanel.RenderSize}");
+                }
+
+                void CheckOpenMenu(int index)
+                {
+                    WaitForMenuLayout(visible: true);
+                    var header = headers[index];
+                    string name = renderedMenuNames[index];
+                    int active = Field<int>(keyboard, "openMenu");
+                    Check(active == index && openPopup.IsOpen && openPanel.IsVisible,
+                        $"{name}: expected menu {index}, active={active}, open={openPopup.IsOpen}, visible={openPanel.IsVisible}");
+                    Check(header.FontWeight == FontWeights.SemiBold, $"{name}: expected SemiBold, got {header.FontWeight}");
+                    Check(header.Background == SoftKeyKeyDesign.KeyHeld, $"{name}: expected background {SoftKeyKeyDesign.KeyHeld}, got {header.Background}");
+                    Check(header.BorderBrush == SoftKeyKeyDesign.SlateOutline, $"{name}: expected border {SoftKeyKeyDesign.SlateOutline}, got {header.BorderBrush}");
+                    Check(header.Foreground == SoftKeyKeyDesign.SlateAccentText, $"{name}: expected text {SoftKeyKeyDesign.SlateAccentText}, got {header.Foreground}");
+                }
+
                 for (int menuIndex = 0; menuIndex < renderedMenuNames.Length; menuIndex++)
                 {
                     headers[menuIndex].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Pump(30);
-                    var openPopup = Field<System.Windows.Controls.Primitives.Popup>(keyboard, "menuPopup");
-                    var openPanel = Field<Border>(keyboard, "menuPanel");
-                    var activeHeader = headers[menuIndex];
-                    Check(openPopup.IsOpen && openPanel.IsVisible
-                        && activeHeader.FontWeight == FontWeights.SemiBold
-                        && activeHeader.Background == SoftKeyKeyDesign.KeyHeld
-                        && activeHeader.BorderBrush == SoftKeyKeyDesign.SlateOutline
-                        && activeHeader.Foreground == SoftKeyKeyDesign.SlateAccentText,
-                        renderedMenuNames[menuIndex] + ": opening a top menu opens the rounded dropdown and highlights its header pill without changing font weight");
+                    CheckOpenMenu(menuIndex);
                     Check(Math.Abs(menu.ActualWidth - baselineMenuWidth) <= 0.1
                         && Enumerable.Range(0, headers.Length).All(j =>
                             Math.Abs(headers[j].TranslatePoint(default, menu).X - baselineHeaders[j].X) <= 0.1
@@ -8242,7 +8275,7 @@ static partial class StartupChecks
                         foreach (int percent in new[] { Settings.MinKeyFontSizePercent, 85, Settings.MaxKeyFontSizePercent })
                         {
                             Call(keyboard, "ChangeKeyboardLayout", layout with { FontSizePercent = percent });
-                            Pump();
+                            WaitForMenuLayout(visible: true);
                             Check((percent < 100 ? letter.FontSize < original : letter.FontSize > original)
                                 && headers.All(h => MatchesMenuTypography(h, letter) && h.ActualHeight >= h.FontSize)
                                 && Field<TextBlock>(keyboard, "archiveLabel").FontSize == headers[0].FontSize
@@ -8254,25 +8287,26 @@ static partial class StartupChecks
                                 Path.Combine(output, $"menu-tangentbord-{percent}.png"));
                         }
                         Call(keyboard, "ChangeKeyboardLayout", layout);
-                        Pump();
+                        WaitForMenuLayout(visible: true);
+                        Check(Math.Abs(letter.FontSize - original) < 0.001 && rows.All(MatchesLetter),
+                            "restoring the original font size completes before opening Visa");
                     }
                     Call(keyboard, "CloseMenu");
+                    WaitForMenuLayout(visible: false);
                 }
 
-                var openMenuByIndex = typeof(KeyboardWindow).GetMethod("OpenMenu", Fields, null, new[] { typeof(int) }, null);
-                openMenuByIndex.Invoke(keyboard, new object[] { 0 });
-                Pump(30);
-                openMenuByIndex.Invoke(keyboard, new object[] { 2 });
-                Pump(30);
-                Check(Field<System.Windows.Controls.Primitives.Popup>(keyboard, "menuPopup").IsOpen
-                    && Field<Border>(keyboard, "menuPanel").IsVisible
-                    && headers[2].Background == SoftKeyKeyDesign.KeyHeld
-                    && headers[0].Background == SoftKeyKeyDesign.WindowSurface
+                headers[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                CheckOpenMenu(0);
+                headers[2].RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+                CheckOpenMenu(2);
+                Check(headers[0].Background == SoftKeyKeyDesign.WindowSurface
                     && Enumerable.Range(0, headers.Length).All(j =>
                         Math.Abs(headers[j].TranslatePoint(default, menu).X - baselineHeaders[j].X) <= 0.1
                         && Math.Abs(headers[j].ActualWidth - baselineHeaders[j].Width) <= 0.1),
                     "switching directly from one open menu to another updates the popup cleanly with zero header shift");
                 Call(keyboard, "CloseMenu");
+                WaitForMenuLayout(visible: false);
+                menu.ClearValue(UIElement.IsHitTestVisibleProperty);
 
                 feed.Json = JsonForBuild(41);
                 RunScheduledCheck();
