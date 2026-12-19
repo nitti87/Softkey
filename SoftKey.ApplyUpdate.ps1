@@ -151,6 +151,10 @@ try {
         if ($wait.Elapsed.TotalSeconds -ge 8) { throw 'SoftKey is still active. The update will wait for a new attempt from the desktop.' }
         Start-Sleep -Milliseconds 150
     }
+    if (!(Test-Path -LiteralPath (Join-Path $main 'DesktopReserve\generations.json'))) {
+        try { Invoke-UpdateProbe $brokerPath @('--prepare-desktop-reserve') 0 }
+        catch { Write-Warning 'Den tidigare versionen kunde inte sparas som reserv.' }
+    }
     foreach ($file in $files) {
         $number = $replaced.Count + 1
         Show-SoftKeyInstallStep $display (72 + 21 * $number / $files.Count) 'Installerar programfiler' "$($file.Name)  ·  $number av $($files.Count)"

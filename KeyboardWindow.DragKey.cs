@@ -181,8 +181,9 @@ partial class KeyboardWindow
                 DragKeyPlacement.Bottom => "Släpp för att docka · Nedtill",
                 _ => dragKeyWin?.StatusText
             };
-            dragKeyStatus.Text = status ?? "";
-            dragKeyStatus.Visibility = status == null ? Visibility.Collapsed : Visibility.Visible;
+            if (dragKeyStatus.Text != (status ?? "")) dragKeyStatus.Text = status ?? "";
+            var visibility = status == null ? Visibility.Collapsed : Visibility.Visible;
+            if (dragKeyStatus.Visibility != visibility) dragKeyStatus.Visibility = visibility;
         }
     }
 

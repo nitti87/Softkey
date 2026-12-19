@@ -137,7 +137,7 @@ static partial class StartupChecks
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
                 var output = Directory.CreateTempSubdirectory("SoftKey-dragkey-ui-");
-                try { DragKeySettings(output.FullName); }
+                try { DragKeySettings(output.FullName); DragKeyRefreshChecks(); }
                 finally { app.Shutdown(); output.Delete(true); }
                 Console.WriteLine($"All {checks} DragKey checks passed.");
                 return 0;
@@ -154,12 +154,22 @@ static partial class StartupChecks
                 Console.WriteLine($"All {checks} Autoclick checks passed.");
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--emoji")
+            {
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                EmojiFeatureChecks();
+                app.Shutdown();
+                Console.WriteLine($"All {checks} emoji checks passed.");
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--word-list")
             {
                 ProfileBackupRoundTrip();
                 SavedTextReplicaRecovery();
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 WordListRowActions();
+                ResponsiveWordFeedback();
                 WordListScrollChecks();
                 SuggestionHeight();
                 WordSuggestionPlacementChecks();
@@ -1347,10 +1357,18 @@ static partial class StartupChecks
             for (int time = 0; time <= 1600; time += 100) fallbackDialog.ObserveDwell(fallback, point, time, 800, 25);
             Check(fallbackRequests == 1, "an initially resting pointer cannot open the fallback");
             fallbackDialog.ObserveDwell(null, new Native.POINT { X = 70, Y = 40 }, 1700, 800, 25);
-            for (int time = 1800; time < 3300; time += 100) fallbackDialog.ObserveDwell(fallback, point, time, 800, 25);
+            fallbackDialog.ObserveDwell(fallback, point, 1750, 800, 25);
+            fallbackDialog.ObserveDwell(fallback, point, 1850, 800, 25);
+            var bar = Field<ProgressBar>(fallbackDialog, "dwellBar");
+            Check(bar.Value > 0 && (!SystemParameters.ClientAreaAnimation || bar.HasAnimatedProperties),
+                "the confirmation bar follows the Windows animation preference");
+            fallbackDialog.ObserveDwell(null, new Native.POINT { X = 70, Y = 40 }, 1900, 800, 25);
+            Check(bar.Value == 0 && !bar.HasAnimatedProperties && fallbackRequests == 1,
+                "leaving the target immediately clears the animation without confirming");
+            for (int time = 2000; time < 3500; time += 100) fallbackDialog.ObserveDwell(fallback, point, time, 800, 25);
             Check(fallbackRequests == 1 && Field<ProgressBar>(fallbackDialog, "dwellBar").Value > 0,
                 "re-entering the fallback requires the complete confirmation dwell");
-            fallbackDialog.ObserveDwell(fallback, point, 3300, 800, 25);
+            fallbackDialog.ObserveDwell(fallback, point, 3500, 800, 25);
         });
         Check(answer != true && fallbackDialog.OpenedWindowsKeyboard && restartRequests == 2,
             "opening the reserve keyboard closes the prompt without terminating SoftKey");
@@ -1424,8 +1442,53 @@ static partial class StartupChecks
             "a pause during the final target check cancels a ready dwell");
     }
 
+    static void DragKeyRefreshChecks()
+    {
+        var toolbar = new DragKeyWindow(() => { }, () => { }, () => { }, () => { });
+        try
+        {
+            var toggle = Field<Button>(toolbar, "keyboardToggle");
+            toolbar.Refresh(true, MouseAction.Left, false, true);
+            string help = AutomationProperties.GetHelpText(toggle);
+            for (int i = 0; i < 100; i++) toolbar.Refresh(true, MouseAction.Left, false, true);
+            Check(help.Length > 0 && ReferenceEquals(help, AutomationProperties.GetHelpText(toggle)),
+                "unchanged DragKey refreshes reuse the existing accessibility description");
+            toolbar.SetDockLayout(true, false);
+            toolbar.Refresh(true, MouseAction.Left, false, true);
+            Check(Field<Button>(toolbar, "undock").IsEnabled, "docking alone refreshes the undock action");
+            toolbar.Refresh(true, MouseAction.Left, false, true, keyboardHidden: true);
+            Check(AutomationProperties.GetName(toggle) == "Visa tangentbordet" && !Field<Button>(toolbar, "headerToggle").IsEnabled,
+                "hiding the keyboard still updates labels and button availability");
+            toolbar.Refresh(true, MouseAction.Right, false, true);
+            Check(toolbar.StatusText == "Högerklick valt", "a new mouse action still refreshes the status");
+        }
+        finally { toolbar.Close(); }
+    }
+
     static void DwellClickState()
     {
+        static bool SingleClickAt(Func<int, int> offset, int expected)
+        {
+            var tracker = new DwellTracker();
+            tracker.SetMotionFilter(DwellMotionFilter.Off);
+            var clicks = new List<int>();
+            for (int ms = 0; ms <= 3200; ms += 16)
+            {
+                int x = 200 + offset(ms);
+                tracker.ObserveMovement(x, 100, 25, ms);
+                if (!tracker.Update(x, 100, DwellTarget.External, ms, 750, 25, false, "same target")) continue;
+                clicks.Add(ms);
+                tracker.Complete(ms, false);
+            }
+            return clicks.SequenceEqual(new[] { expected });
+        }
+        Check(SingleClickAt(_ => 0, 752), "750 ms dwell fires once at the first 16 ms sample after the threshold");
+        Check(SingleClickAt(ms => (int)Math.Round(4 * Math.Sin(2 * Math.PI * ms / 256)), 752),
+            "small cyclic motion preserves click time and does not repeat");
+        Check(SingleClickAt(ms => (int)Math.Round(20 * Math.Min(ms, 752) / 752d), 752),
+            "gradual motion inside the 25 pixel tolerance preserves the first dwell");
+        Check(SingleClickAt(ms => ms < 752 ? 0 : 26, 1504),
+            "crossing the 25 pixel boundary restarts a full dwell without repeating");
         PointerSamplingGap();
         DwellMovementState();
         var tracker = new DwellTracker();
@@ -1685,6 +1748,40 @@ static partial class StartupChecks
             Pump();
             Check(sent[^1] == "t" && status.Text == "Redo",
                 "a provider timeout cannot hold up input or restore a late word");
+            var stalled = new TaskCompletionSource<(DesktopWordField, string)>();
+            var check = DesktopWordFieldReader.AwaitField(stalled.Task, 150);
+            bool responsive = false;
+            keyboard.Dispatcher.BeginInvoke(new Action(() => responsive = !check.IsCompleted));
+            Pump(25);
+            Check(responsive, "a delayed insertion field check leaves the dispatcher available");
+            Pump(200);
+            stalled.SetResult((text, null));
+            Check(check.IsCompletedSuccessfully && check.Result == null, "late insertion field results cannot authorize input");
+            Check(DesktopWordFieldReader.AwaitField(Task.FromResult((password, (string)null)), 150).Result == password,
+                "a timely check preserves the password field identity");
+            Set("wordField", text);
+            Set("currentWord", "dummytest");
+            read = new();
+            Call(keyboard, "SaveWord", "dummytest");
+            read.SetResult((password, null));
+            Pump();
+            Check(!Field<Dictionary<string, int>>(keyboard, "words").ContainsKey("dummytest")
+                && Field<string>(keyboard, "currentWord") == "", "changing to a password field within one window blocks saving the word");
+            Set("wordField", text);
+            Set("currentWord", "dummytest");
+            read = new();
+            Call(keyboard, "SaveWord", "dummytest");
+            Set("currentWord", "changed");
+            read.SetResult((text, null));
+            Pump();
+            Check(!Field<Dictionary<string, int>>(keyboard, "words").ContainsKey("dummytest")
+                && Field<string>(keyboard, "currentWord") == "changed", "a newer word survives a stale save result");
+            read = new();
+            Call(keyboard, "SaveWord", "changed");
+            read.SetResult((text, null));
+            Pump();
+            Check(Field<Dictionary<string, int>>(keyboard, "words").ContainsKey("changed"),
+                "an unchanged word and field still permit saving");
         }
         finally
         {
@@ -5172,7 +5269,7 @@ static partial class StartupChecks
             Check(Descendants<Button>(menuPanel).Select(MenuLabel).SequenceEqual(new[] { "Inställningar…", "Ordlista…", "Emojis…" }),
                 "the keyboard menu offers settings, the combined word list and emojis");
             MenuItem("Ordlista…").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var wordBook = Field<TabbedWordListWindow>(keyboard, "wordListWin");
+            var wordBook = WaitForWordList(keyboard);
             var tabs = Field<TabControl>(wordBook, "tabs");
             Check(wordBook.IsVisible && wordBook.Owner == keyboard && !popup.IsOpen && !wordBook.IsSpecific
                 && tabs.Items.Cast<TabItem>().Select(tab => tab.Header).SequenceEqual(new object[] { "Vanliga ord", "Specifika förslag" }),
@@ -5190,6 +5287,13 @@ static partial class StartupChecks
             Native.AdditionalInputGuard = previousGuard;
             Directory.Delete(folder, true);
         }
+    }
+
+    static TabbedWordListWindow WaitForWordList(KeyboardWindow keyboard)
+    {
+        for (int i = 0; i < 100 && Field<bool>(keyboard, "openingWordList"); i++) Pump(10);
+        return Field<TabbedWordListWindow>(keyboard, "wordListWin")
+            ?? throw new Exception("The word list did not open after checking the insertion target.");
     }
 
     static void CheckDragKeyHover(DragKeyWindow toolbar, DragKeyButton button, string output)
@@ -5582,7 +5686,15 @@ static partial class StartupChecks
                 Call(keyboard, "ReleaseHeldModifiers");
                 var foreground = Native.ForegroundWindow;
                 var wordMenu = (StackPanel)Call(keyboard, "BuildMenuPanel", 4);
+                var previousReader = Field<Func<(IntPtr, IntPtr), Task<(DesktopWordField, string)>>>(keyboard, "beginDesktopWordFieldRead");
+                var previousTarget = Field<Func<(IntPtr, IntPtr)>>(keyboard, "readDesktopTypingTarget");
+                keyboard.GetType().GetField("beginDesktopWordFieldRead", Fields).SetValue(keyboard,
+                    (Func<(IntPtr, IntPtr), Task<(DesktopWordField, string)>>)(_ => Task.FromResult((field, (string)null))));
+                keyboard.GetType().GetField("readDesktopTypingTarget", Fields).SetValue(keyboard,
+                    (Func<(IntPtr, IntPtr)>)(() => (field.Active, field.Focus)));
                 ((Button)wordMenu.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                keyboard.GetType().GetField("beginDesktopWordFieldRead", Fields).SetValue(keyboard, previousReader);
+                keyboard.GetType().GetField("readDesktopTypingTarget", Fields).SetValue(keyboard, previousTarget);
                 Check(storage.Load("words.json", new Dictionary<string, int>()).ContainsKey("provord")
                     && Native.ForegroundWindow == foreground, "the existing word menu saves the current word without taking focus");
 
@@ -6286,7 +6398,7 @@ static partial class StartupChecks
             {
                 blocked.IsPending(600);
                 Check(SpinWait.SpinUntil(() => Volatile.Read(ref calls) == 3, 2000) && blocked.IsPending(15600)
-                    && label.Text == "Starten dröjer" && !blocked.IsPending(18400) && calls == 3,
+                    && label.Text == "Starten dröjer" && !blocked.IsPending(18400) && blocked.Exhausted && calls == 3,
                     "an outstanding system call cannot spawn concurrent startup attempts");
             }
             flyout.UpdateCountdown(0);
@@ -6394,6 +6506,7 @@ static partial class StartupChecks
                 EmojiColorEnabled = false,
                 EmojiKeySymbol = "🎉",
                 RecentEmojis = new[] { "🎉", "☕" },
+                FavoriteEmojis = new[] { "❤️", "👍" },
                 WordSuggestionPlacement = WordSuggestionPlacement.Top
             };
             ProfileBackup.Create(ProfileBackupParts.KeyboardAndDragKey, emojiSettings, new StartupChoices(false, false, false),
@@ -6404,8 +6517,9 @@ static partial class StartupChecks
             Check(appliedEmojiTarget.EmojiKeyEnabled && !appliedEmojiTarget.EmojiColorEnabled
                 && appliedEmojiTarget.EmojiKeySymbol == "🎉"
                 && appliedEmojiTarget.RecentEmojis.SequenceEqual(new[] { "🎉", "☕" })
+                && appliedEmojiTarget.FavoriteEmojis.SequenceEqual(new[] { "❤️", "👍" })
                 && appliedEmojiTarget.WordSuggestionPlacement == WordSuggestionPlacement.Top,
-                "profile backup round-trips emoji enablement, color mode, button emoji, recent emojis and word suggestion placement");
+                "profile backup round-trips emoji enablement, color mode, button emoji, recent emojis, favorites and word suggestion placement");
             File.WriteAllText(path, """{"Schema":99,"Settings":{},"Words":{"fönster":1}}""");
             bool rejected = false;
             try { ProfileBackup.Read(path); } catch (InvalidDataException) { rejected = true; }
@@ -6878,7 +6992,7 @@ static partial class StartupChecks
             menu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Descendants<Button>(Field<Border>(keyboard, "menuPanel")).Single(button => Equals(button.Content, "Ordlista…"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var editor = Field<TabbedWordListWindow>(keyboard, "wordListWin");
+            var editor = WaitForWordList(keyboard);
             Check(editor is { IsVisible: true, IsSpecific: false }, "the real keyboard menu opens the ordinary word list");
             var list = (ListBox)typeof(WordListWindow).GetField("wordList", Fields).GetValue(editor);
             WordListItem Word(string text) => list.Items.Cast<WordListItem>().Single(item => item.Word == text);
@@ -7843,6 +7957,10 @@ static partial class StartupChecks
             && SoftKeyDriftStatus.HasWarning(warningSnapshot) && SoftKeyDriftStatus.WarningCount(warningSnapshot) == 3,
             "driftstatus warning aggregation counts all failing areas");
         string reportText = SoftKeyDriftStatus.FormatReport(warningSnapshot);
+        var missingCopy = healthySnapshot with { ReserveCopy = new("Saknas", "Ingen reservkopia", Warning: true) };
+        Check(SoftKeyDriftStatus.WarningCount(missingCopy) == 1
+            && SoftKeyDriftStatus.FormatReport(missingCopy).Contains("Reservkopia av SoftKey: Saknas"),
+            "the archive warning and report include a missing desktop reserve");
         Check(reportText.Contains("SoftKey Driftstatus", StringComparison.Ordinal)
             && reportText.Contains("Bygge: 77", StringComparison.Ordinal)
             && reportText.Contains("Föregående version återställd.", StringComparison.Ordinal)
@@ -8896,12 +9014,13 @@ static partial class StartupChecks
                     && !pickerWin.IsMoveAreaAt(closeScreen)
                     && closeButton.BorderThickness == new Thickness(0)
                     && Equals(closeButton.Background, Brushes.Transparent)
-                    && Math.Abs(pageOneFirst.ActualWidth - 46) < 0.5
-                    && Math.Abs(pageOneFirst.ActualHeight - 46) < 0.5
+                    && Math.Abs(pageOneFirst.ActualWidth - 68) < 0.5
+                    && Math.Abs(pageOneFirst.ActualHeight - 58) < 0.5
                     && pageOneFirst.Margin == new Thickness(0)
-                    && pageLabel.Text.StartsWith("1 / ", StringComparison.Ordinal)
+                    && pageLabel.Text.StartsWith("Sida 1 av ", StringComparison.Ordinal)
+                    && nextPageButton.ActualWidth >= 120 && nextPageButton.ActualHeight >= 42
                     && !Descendants<ScrollViewer>(pickerWin).Any(),
-                    "EmojiPickerWindow uses a clean drag grip header, Alternativ C unclipped 46x46 tiles, compact pager controls, frameless × close button, and zero scrollbars");
+                    "the emoji picker has a draggable header, 68x58 tiles, large pager buttons, frameless close button and zero scrollbars");
 
                 pageOneFirst.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
                 Pump();
@@ -8911,14 +9030,33 @@ static partial class StartupChecks
                 nextPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
                 var pageTwoFirstEntry = (EmojiEntry)Field<Button[]>(pickerGrid, "cells")[0].Tag;
-                Check(pageLabel.Text.StartsWith("2 / ", StringComparison.Ordinal)
+                Check(pageLabel.Text.StartsWith("Sida 2 av ", StringComparison.Ordinal)
                     && prevPageButton.IsEnabled
                     && pageTwoFirstEntry.Symbol != pageOneFirstEntry.Symbol,
                     $"clicking Nästa sida advances the emoji grid cleanly ({pageLabel.Text})");
                 prevPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
-                Check(pageLabel.Text.StartsWith("1 / ", StringComparison.Ordinal),
+                Check(pageLabel.Text.StartsWith("Sida 1 av ", StringComparison.Ordinal),
                     "clicking Föregående sida returns cleanly to page 1");
+
+                void Category(string name) => Descendants<Button>(pickerWin).Single(b => AutomationProperties.GetName(b) == name)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Category("Ansikten & känslor");
+                var face = Field<Button[]>(pickerGrid, "cells")[17];
+                face.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+                Pump(220);
+                if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-picker.png"));
+                Category("Fäst");
+                face.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Category("Favoriter");
+                Check(pageOneFirst.Tag is EmojiEntry { Symbol: "🥰" } && inserted.Count == 0,
+                    "pinning a favorite leaves the foreground document untouched");
+                Category("Lossa");
+                pageOneFirst.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(pickerGrid.TotalCount == 0 && inserted.Count == 0, "unpinning leaves the document untouched");
+                Category("Senast använda");
+                Check(pageOneFirst.Tag is EmojiEntry { Symbol: "☕" }, "recent emoji history stays independent of favorites");
+                Category("Alla emojis");
 
                 searchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
@@ -8929,16 +9067,69 @@ static partial class StartupChecks
                 int externalKeySends = 0;
                 var keyInputField = typeof(KeyboardWindow).GetField("keyInput", Fields);
                 var originalKeyInput = keyInputField.GetValue(desktop);
+                var modifierField = typeof(KeyboardWindow).GetField("modifierInput", Fields);
+                var originalModifiers = modifierField.GetValue(desktop);
+                int modifierSends = 0;
+                modifierField.SetValue(desktop, (Func<KeyDef, bool, bool>)((_, _) => { modifierSends++; return true; }));
                 keyInputField.SetValue(desktop, (Func<KeyDef, bool>)(_ => { externalKeySends++; return true; }));
                 try
                 {
                     var keyMap = Field<Dictionary<KeyDef, Button>>(desktop, "btn");
                     KeyDef FindLetter(string letter) => keyMap.First(p => string.Equals(p.Value.Content as string, letter, StringComparison.OrdinalIgnoreCase)).Key;
+                    void PressEmojiKey(string label) => Call(desktop, "Press", keyMap.Keys.First(k => k.Label == label));
+                    bool capsBefore = Field<bool>(desktop, "capsLockOn");
+                    if (capsBefore) PressEmojiKey("Cap");
+                    PressEmojiKey("Sft");
+                    PressEmojiKey("a");
+                    PressEmojiKey("b");
+                    PressEmojiKey("Cap");
+                    PressEmojiKey("c");
+                    PressEmojiKey("Sft");
+                    PressEmojiKey("d");
+                    Check(pickerWin.SearchQuery == "AbCd" && modifierSends == 0 && externalKeySends == 0,
+                        "one-shot Shift and Caps Lock combine locally without leaking keys to Windows");
+                    PressEmojiKey("Hme");
+                    PressEmojiKey("Del");
+                    PressEmojiKey("x");
+                    PressEmojiKey("End");
+                    PressEmojiKey("BkSp");
+                    Check(pickerWin.SearchQuery == "XbC" && pickerWin.Editor.Caret == 3,
+                        "Home, Delete, insertion, End and Backspace edit at the caret");
+                    PressEmojiKey("Sft");
+                    PressEmojiKey("Hme");
+                    Check(pickerWin.Editor.Start == 0 && pickerWin.Editor.End == 3 && pickerWin.Editor.Caret == 0,
+                        "Shift Home selects back to the start");
+                    if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-selection.png"));
+                    PressEmojiKey("x");
+                    PressEmojiKey("Hme");
+                    PressEmojiKey("Sft");
+                    PressEmojiKey("End");
+                    PressEmojiKey("BkSp");
+                    Check(pickerWin.SearchQuery.Length == 0, "Shift End selects to the end and Backspace removes the selection");
+                    PressEmojiKey("Sft");
+                    PressEmojiKey("Sft");
+                    PressEmojiKey("b");
+                    PressEmojiKey("a");
+                    PressEmojiKey("Sft");
+                    Check(pickerWin.SearchQuery == "ba" && !pickerWin.Editor.IsHeld("Sft"), "double Shift locks until the third press");
+                    PressEmojiKey("Ctl");
+                    PressEmojiKey("a");
+                    PressEmojiKey("Del");
+                    PressEmojiKey("Enter");
+                    Check(!pickerWin.IsSearchModeActive && !pickerWin.Editor.CapsInverted && pickerWin.SearchQuery.Length == 0
+                        && Field<bool>(desktop, "capsLockOn") == capsBefore && externalKeySends == 0 && modifierSends == 0,
+                        "Ctrl+A clears the selection with Delete and Enter restores the previous keyboard mode");
+                    searchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     foreach (string ch in new[] { "k", "a", "f", "f", "e" })
                         Call(desktop, "Press", FindLetter(ch));
                     Pump();
                     Check(pickerWin.SearchQuery.Equals("kaffe", StringComparison.OrdinalIgnoreCase) && externalKeySends == 0,
                         "typing on SoftKey while emoji search is active updates the emoji query without sending keys to the background window");
+                    if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-search.png"));
+                    Category("Klar");
+                    Check(!pickerWin.IsSearchModeActive && pickerWin.IsVisible && pickerWin.SearchQuery.Length == 5,
+                        "Klar resumes regular typing without closing the picker or losing results");
+                    searchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
                     var visibleTiles = Field<Button[]>(pickerGrid, "cells").Where(b => b.Visibility == Visibility.Visible).ToArray();
                     Check(visibleTiles.Any(t => t.Tag is EmojiEntry { Symbol: "☕" }),
@@ -8947,6 +9138,13 @@ static partial class StartupChecks
                     Pump();
                     Check(inserted.Count == 1 && !pickerWin.IsSearchModeActive && pickerWin.IsVisible,
                         "clicking an emoji inserts it, exits search mode so normal typing resumes, and keeps the emoji picker open");
+                    PressEmojiKey("Sft");
+                    PressEmojiKey("Hme");
+                    PressEmojiKey("End");
+                    PressEmojiKey("Cap");
+                    PressEmojiKey("Cap");
+                    Check(externalKeySends == 4 && modifierSends == 2 && pickerWin.IsVisible,
+                        "the visible picker leaves normal Shift Home, End and Caps Lock routing available outside search");
 
                     var escKey = keyMap.Keys.First(k => k.Label == "Esc");
                     Call(desktop, "Press", escKey);
@@ -8956,6 +9154,7 @@ static partial class StartupChecks
                 finally
                 {
                     keyInputField.SetValue(desktop, originalKeyInput);
+                    modifierField.SetValue(desktop, originalModifiers);
                     typeof(KeyboardWindow).GetField("emojiPickerWin", Fields).SetValue(desktop, null);
                 }
             }
@@ -8966,6 +9165,12 @@ static partial class StartupChecks
             {
                 Pump();
                 var livePicker = Field<EmojiPickerWindow>(desktop, "emojiPickerWin");
+                Field<Button>(livePicker, "pinButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var firstTile = Field<Button[]>(Field<EmojiArrowGrid>(livePicker, "emojiGrid"), "cells")[0];
+                var favorite = ((EmojiEntry)firstTile.Tag).Symbol;
+                firstTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(storage.Load("settings.json", new Settings()).FavoriteEmojis?.Single() == favorite,
+                    "the live picker saves pinned symbols to the isolated profile");
                 var liveHandle = new WindowInteropHelper(livePicker).Handle;
                 Native.GetWindowRect(liveHandle, out var defaultBounds);
                 WindowPositioning.TryWorkArea(defaultBounds, out var workArea);
@@ -8988,6 +9193,10 @@ static partial class StartupChecks
                 Call(desktop, "OpenEmojiPicker");
                 Pump();
                 var reopenedPicker = Field<EmojiPickerWindow>(desktop, "emojiPickerWin");
+                Descendants<Button>(reopenedPicker).Single(b => AutomationProperties.GetName(b) == "Favoriter")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(Field<EmojiArrowGrid>(reopenedPicker, "emojiGrid").TotalCount == 1,
+                    "the reopened picker retains pinned favorites");
                 Native.GetWindowRect(new WindowInteropHelper(reopenedPicker).Handle, out var reopenedBounds);
                 Check(!reopenedPicker.HasManualPosition
                     && reopenedBounds.Left == defaultBounds.Left

@@ -65,6 +65,7 @@ class Settings
     public bool EmojiColorEnabled { get; set; } = true;
     public string EmojiKeySymbol { get; set; } = DefaultEmojiKeySymbol;
     public string[] RecentEmojis { get; set; }
+    public string[] FavoriteEmojis { get; set; }
     public KeyboardAreaSize? KeyboardArea { get; set; }
     public WindowPosition KeyboardPosition { get; set; }
     public WindowPosition DragKeyPosition { get; set; } // Position of the floating toolbar, independent of docking.
@@ -101,6 +102,7 @@ class Settings
         if (DragKeyResizeReference is { IsValid: false }) DragKeyResizeReference = null;
         EmojiKeySymbol = EmojiCatalog.NormalizeSymbol(EmojiKeySymbol);
         RecentEmojis = EmojiCatalog.NormalizeRecent(RecentEmojis);
+        FavoriteEmojis = EmojiCatalog.NormalizeFavorites(FavoriteEmojis);
     }
 
     static double NormalizeDockPosition(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;

@@ -4,7 +4,9 @@
 
 Om SoftKey inte går att öppna efter en krasch, en automatisk start eller ett avslutat försök med Kantstart kan **SoftKey · Starthjälp** visas mitt på det upplåsta skrivbordet. Startprogrammet driver rutan och dess viloklick oberoende av tangentbordet. Flera samtidiga fel delar på en ruta. En normal stängning av SoftKey utlöser ingen starthjälp.
 
-Flytta först pekaren utanför knapparna. Vila sedan på ditt val i minst 1,5 sekunder eller längre om din inställda vilotid är längre. Stapeln visar tiden. Du kan också klicka direkt.
+Flytta först pekaren utanför knapparna. Vila sedan på ditt val i minst 1,5 sekunder eller längre om din inställda vilotid är längre. Stapeln fylls mjukt mellan mätningarna om animeringar är aktiverade i Windows. Bara en ny mätning av pekaren kan slutföra viloklicket. Du kan också klicka direkt.
+
+Om Kantstarts anrop till Windows fastnar väntar SoftKey högst 15 sekunder på det ordinarie försöket eller 30 sekunder på ett felsäkert försök. Efter ett kort meddelande visas Starthjälp om tangentbordet fortfarande saknas och skrivbordet är upplåst. Ett pågående anrop får ingen parallell automatisk start.
 
 - **Försök starta SoftKey igen** försöker öppna det vanliga tangentbordet och därefter vid behov det felsäkra. Försöket får inte tvångsavsluta en levande process eller fylla på antalet automatiska omstarter. Om starten dröjer kan du fortfarande välja Windows skärmtangentbord. Rutan slutar vänta på försöket efter 50 sekunder.
 - **Öppna Windows skärmtangentbord** ber Windows att öppna sitt eget tangentbord. Välj **Alternativ → Hovra över tangenter** i det om du behöver skriva utan klick. Starthjälpens viloklick fungerar endast i den egna rutan.
@@ -26,7 +28,11 @@ När Kantstarts ordinarie försök tar slut, vid misslyckad automatisk skrivbord
 
 ### Reservversioner och reparation
 
-Den signerade installationen med Startup och uppdateraren förbereder `DesktopReserve` i programmappen. Varje generation har fyra programfiler för skrivbordet och fyra för Startup. SoftKey verifierar signaturer och filinnehåll och provbygger det felsäkra tangentbordet före publicering. Första gången skapas en kopia av den aktuella versionen. Nästa installation med ändrade programfiler ger även en tidigare version. En ominstallation med identiska filer ska behålla det tidigare alternativet. Äldre numrerade uppdateringskopior har ett annat format.
+Det felsäkra tangentbordet har också en bevakare. Om det slutar svara får du välja mellan Windows skärmtangentbord och att stänga det låsta SoftKey och öppna Starthjälp. Om det kraschar får ett pågående reservförsök först tid att slutföras. Om inget tangentbord är redo går bevakaren vidare till Starthjälp utan att börja om med automatiska omstarter. Vid normal stängning visas ingen fråga.
+
+Den signerade installationen med Startup och uppdateraren förbereder `DesktopReserve` i programmappen. Saknas en förteckning försöker installationsprogrammet först spara den befintliga versionen innan filerna byts. Det kräver en version som stöder reservstart. Efter installationen kontrolleras den nya kopian. Varje generation har fyra programfiler för skrivbordet och fyra för Startup. SoftKey kontrollerar signaturer och filinnehåll både före och efter provstarten av det felsäkra tangentbordet. En ominstallation med identiska filer behåller den tidigare avvikande versionen om den är hel.
+
+Under **Driftstatus → Reservkopia av SoftKey** ser du om den aktuella kopian stämmer med installationen och om en äldre kopia finns. En saknad, inaktuell eller skadad kopia ger en varning. Äldre numrerade uppdateringskopior och personliga säkerhetskopior är separata.
 
 - Om filerna är hela försöker SoftKey först med felsäkert läge i ordinarie mapp, därefter med föregående verifierade generation om den första processen inte längre körs.
 - Om programfiler saknas eller avviker från motsvarande kopia försöker SoftKey i stället öppna den verifierade kopian av aktuell version. När tangentbordet bekräftat start kan Windows be om administratörsgodkännande för reparation. Nekad behörighet lämnar reservtangentbordet öppet.

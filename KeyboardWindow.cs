@@ -328,16 +328,16 @@ partial class KeyboardWindow : Window
         bool isHovered = hovered ?? button.IsMouseOver;
         bool isPressed = pressed ?? button.IsPressed;
         bool isEnter = key.Label == "Enter";
-        bool isHeld = held.Contains(key);
-        bool isLocked = isHeld && lockedModifiers.Contains(key);
+        bool isHeld = DisplayModifier(key);
+        bool isLocked = isHeld && (EmojiSearch?.IsLocked(key) ?? lockedModifiers.Contains(key));
         bool isSelected = isHeld || mouseWin?.IsChordModifierSelected(key) == true;
         bool isFlashing = flashingKeys.Contains(key);
-        bool capsActive = key.Label == "Cap" && capsLockOn;
+        bool capsActive = key.Label == "Cap" && DisplayCaps;
         bool isDepressed = capsActive || isFlashing || (isHovered && isPressed);
         bool isDark = isEnter || isLocked;
         var style = keyBaseStyle[key];
         Brush background = style.Background;
-        Brush foreground = held.Any(m => m.Label == "AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
+        Brush foreground = DisplayModifier("AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
             ? AltGrValueColor : style.Foreground;
         Brush border = isEnter ? SoftKeyKeyDesign.EnterBorder : KeyBorder;
         Brush indicator = null;
@@ -369,7 +369,7 @@ partial class KeyboardWindow : Window
         {
             background = isEnter ? EnterKeyHover : KeyHover;
             foreground = isEnter ? Brushes.White
-                : held.Any(m => m.Label == "AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
+                : DisplayModifier("AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
                     ? AltGrValueColor : SoftKeyKeyDesign.SlateAccentText;
             border = isEnter ? SoftKeyKeyDesign.EnterBorder : SoftKeyKeyDesign.HoverBorder;
         }
@@ -401,9 +401,10 @@ partial class KeyboardWindow : Window
     {
         RefreshModifierStatus();
         if (secureMode) RefreshSignInGripVisual();
-        bool shift = held.Any(k => k.Label == "Sft");
-        bool altGr = held.Any(k => k.Label == "AltGr");
-        int layer = (shift ? 1 : 0) | (altGr ? 2 : 0) | (capsLockOn ? 4 : 0);
+        bool shift = DisplayModifier("Sft");
+        bool altGr = DisplayModifier("AltGr");
+        bool caps = DisplayCaps;
+        int layer = (shift ? 1 : 0) | (altGr ? 2 : 0) | (caps ? 4 : 0);
         // A missing target must not replace a previously observed layout.
         IntPtr keyboardLayout = observedLayout;
         if (keyboardLayout == IntPtr.Zero)
@@ -429,11 +430,11 @@ partial class KeyboardWindow : Window
         {
             if (key.Label == "Cap") { UpdateKeyVisual(key); continue; }
             if (key.Mod || !KeyboardLayout.IsPrintable(key)) continue;
-            string value = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, shift, altGr, capsLockOn);
+            string value = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, shift, altGr, caps);
             string ordinaryValue = null;
             if (altGr)
             {
-                ordinaryValue = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, shift, false, capsLockOn);
+                ordinaryValue = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, shift, false, caps);
                 btn[key].Content = !string.IsNullOrEmpty(value)
                     && !string.Equals(value, ordinaryValue, StringComparison.Ordinal)
                     ? value
@@ -1031,13 +1032,13 @@ partial class KeyboardWindow : Window
     {
         if (modifierStatus == null) return;
         var active = new List<string>(6);
-        bool Active(string label) => held.Any(k => k.Label == label)
+        bool Active(string label) => DisplayModifier(label)
             || (mouseWin != null && btn.Keys.Any(k => k.Label == label && mouseWin.IsChordModifierSelected(k)));
         if (Active("Sft")) active.Add("Shift");
         if (Active("Alt")) active.Add("Alt");
         if (Active("Ctl")) active.Add("Ctrl");
         if (Active("Win")) active.Add("Win");
-        if (capsLockOn) active.Add("Caps Lock");
+        if (DisplayCaps) active.Add("Caps Lock");
         if (Active("AltGr")) active.Add("AltGr");
         modifierStatus.Text = string.Join("  ·  ", active);
     }

@@ -45,7 +45,34 @@ static class SoftKeyDriftStatus
         DateTimeOffset? CheckedAtUtc = null,
         Item EdgeLaunch = null,
         Item DesktopRecovery = null,
-        Item SigningCertificate = null);
+        Item SigningCertificate = null,
+        Item ReserveCopy = null);
+
+    internal static Item ReserveItem(DesktopReserveStore store)
+    {
+        if (!store.HasCatalog)
+            return new("Saknas", "Installera om SoftKey för att skapa en separat reservkopia.", Warning: true);
+        try
+        {
+            var catalog = store.Read();
+            store.Verified(catalog.Current);
+            if (!store.IsCurrent(catalog.Current))
+                return new("Äldre version", "En äldre kopia finns men den kan inte reparera den här versionen.", Warning: true);
+            if (store.Damaged(catalog.Current).Count != 0)
+                return new("Avvikelse", "Reservkopian och de installerade programfilerna skiljer sig åt.", Warning: true);
+            if (catalog.Previous == null) return new("Klar", "Den aktuella versionens reservkopia är kontrollerad.", Good: true);
+            try { store.Verified(catalog.Previous); }
+            catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+            {
+                return new("En kopia klar", "Den aktuella kopian fungerar. Den äldre kunde inte verifieras.", Warning: true);
+            }
+            return new("Klar", "Både den aktuella och den föregående reservkopian är kontrollerade.", Good: true);
+        }
+        catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+        {
+            return new("Ej verifierad", "Reservkopian kunde inte kontrolleras. Installera om SoftKey för att skapa en ny.", Warning: true);
+        }
+    }
 
     internal static void RecordDesktopRecovery(DesktopRecoveryState state) =>
         UserStorage.Save(DesktopRecoveryFile, new DesktopRecoveryActivity(state, DateTimeOffset.UtcNow, CurrentLogonId()));
@@ -181,8 +208,13 @@ static class SoftKeyDriftStatus
         var activity = SoftKeyUpdates.CanInstall ? UserStorage.Load<DesktopRecoveryActivity>(DesktopRecoveryFile, null) : null;
         var recovery = activity?.State is DesktopRecoveryState.WaitingForDesktop or DesktopRecoveryState.Restarting
             && (activity.LogonId == null || activity.LogonId != CurrentLogonId()) ? null : DesktopRecoveryItem(activity);
+        var reserve = SoftKeyUpdates.CanInstall && !pending && !File.Exists(Path.Combine(main, ".install.lock"))
+            ? ReserveItem(new DesktopReserveStore(main, StartupTrust.ProtectedDirectory, path =>
+            {
+                if (!VerifyBinarySignature(path)) throw new InvalidDataException();
+            })) : null;
         return new(build, update, unlock, signIn, autoclick, DateTimeOffset.UtcNow, edgeLaunch, recovery,
-            SoftKeyUpdates.CanInstall ? SigningCertificateWarning() : null);
+            SoftKeyUpdates.CanInstall ? SigningCertificateWarning() : null, reserve);
     }
 
     static Item SigningCertificateWarning()
@@ -295,6 +327,7 @@ static class SoftKeyDriftStatus
         if (snapshot.AutoclickAndPrivilege?.Warning == true) count++;
         if (snapshot.EdgeLaunch?.Warning == true) count++;
         if (snapshot.DesktopRecovery?.Warning == true) count++;
+        if (snapshot.ReserveCopy?.Warning == true) count++;
         if (snapshot.SigningCertificate?.Warning == true) count++;
         return count;
     }
@@ -329,6 +362,8 @@ static class SoftKeyDriftStatus
             sb.AppendLine($"Reservstart med mus: {snapshot.EdgeLaunch.State} – {snapshot.EdgeLaunch.Detail}");
         if (snapshot.SigningCertificate != null)
             sb.AppendLine($"Signeringscertifikat: {snapshot.SigningCertificate.State} – {snapshot.SigningCertificate.Detail}");
+        if (snapshot.ReserveCopy != null)
+            sb.AppendLine($"Reservkopia av SoftKey: {snapshot.ReserveCopy.State} – {snapshot.ReserveCopy.Detail}");
         if (snapshot.DesktopRecovery != null)
             sb.AppendLine($"Återstart efter krasch: {snapshot.DesktopRecovery.State} – {snapshot.DesktopRecovery.Detail}");
         if (snapshot.Update != null)

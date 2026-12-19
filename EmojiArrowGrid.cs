@@ -17,6 +17,7 @@ sealed class EmojiArrowGrid : Grid
     readonly int visibleRows;
     readonly double cellSize;
     readonly bool flashOnClick;
+    readonly bool wide;
     readonly Action<EmojiEntry> onPick;
 
     readonly Grid grid;
@@ -56,7 +57,7 @@ sealed class EmojiArrowGrid : Grid
         double tileCornerRadius,
         bool flashOnClick,
         Action<EmojiEntry> onPick,
-        bool colorEnabled = true)
+        bool colorEnabled = true, bool wide = false)
     {
         this.columns = columns;
         this.visibleRows = visibleRows;
@@ -64,9 +65,12 @@ sealed class EmojiArrowGrid : Grid
         this.flashOnClick = flashOnClick;
         this.onPick = onPick;
         this.colorEnabled = colorEnabled;
+        this.wide = wide;
 
         double viewportHeight = visibleRows * cellSize + (visibleRows - 1) * cellGap;
-        double viewportWidth = columns * cellSize + (columns - 1) * cellGap;
+        double cellWidth = wide ? cellSize + 10 : cellSize;
+        double viewportWidth = columns * cellWidth + (columns - 1) * cellGap;
+        if (wide) Width = viewportWidth;
 
         grid = new Grid
         {
@@ -78,7 +82,7 @@ sealed class EmojiArrowGrid : Grid
         for (int c = 0; c < columns; c++)
         {
             if (c > 0) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(cellGap) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(cellSize) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(cellWidth) });
         }
         for (int r = 0; r < visibleRows; r++)
         {
@@ -95,7 +99,7 @@ sealed class EmojiArrowGrid : Grid
             int slotIndex = i;
             var tile = new Button
             {
-                Width = cellSize,
+                Width = cellWidth,
                 Height = cellSize,
                 Margin = new Thickness(0),
                 Padding = new Thickness(0),
@@ -148,11 +152,11 @@ sealed class EmojiArrowGrid : Grid
 
         var stage = new Border
         {
-            Background = StageSurface,
+            Background = wide ? Brushes.Transparent : StageSurface,
             BorderBrush = TileBorderIdle,
-            BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(wide ? 0 : 1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(8),
+            Padding = new Thickness(wide ? 0 : 8),
             SnapsToDevicePixels = true,
             UseLayoutRounding = true,
             Child = viewport
@@ -175,7 +179,22 @@ sealed class EmojiArrowGrid : Grid
             Text = "1 / 1"
         };
 
-        PagerControl = new Border
+        if (wide)
+        {
+            var pager = new Grid();
+            pager.ColumnDefinitions.Add(new ColumnDefinition());
+            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(138) });
+            pager.ColumnDefinitions.Add(new ColumnDefinition());
+            pageLabel.FontSize = 15;
+            pageLabel.Foreground = SoftKeyPopupDesign.PrimaryText;
+            SetColumn(pageLabel, 1);
+            SetColumn(nextButton, 2);
+            pager.Children.Add(prevButton);
+            pager.Children.Add(pageLabel);
+            pager.Children.Add(nextButton);
+            PagerControl = new Border { Child = pager, Margin = new Thickness(0, 12, 0, 0) };
+        }
+        else PagerControl = new Border
         {
             Background = SoftKeyPopupDesign.CardSurface,
             BorderBrush = SoftKeyPopupDesign.CardBorder,
@@ -247,7 +266,7 @@ sealed class EmojiArrowGrid : Grid
         e.Handled = true;
     }
 
-    void StepPage(int delta)
+    public void StepPage(int delta)
     {
         int next = Math.Clamp(currentPage + delta, 0, totalPages - 1);
         if (next == currentPage) return;
@@ -262,7 +281,7 @@ sealed class EmojiArrowGrid : Grid
         emptyLabel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
 
         renderedDpiScale = CurrentDpiScale();
-        double iconDip = Math.Round(cellSize * 0.60);
+        double iconDip = Math.Round(cellSize * (wide ? 0.70 : 0.60));
         int startIndex = currentPage * PageSize;
         EmojiEntry hoveredEntry = null;
         for (int i = 0; i < cells.Length; i++)
@@ -306,7 +325,7 @@ sealed class EmojiArrowGrid : Grid
 
         SetPagerState(prevButton, currentPage > 0);
         SetPagerState(nextButton, currentPage < totalPages - 1);
-        pageLabel.Text = $"{currentPage + 1} / {totalPages}";
+        pageLabel.Text = wide ? $"Sida {currentPage + 1} av {totalPages}" : $"{currentPage + 1} / {totalPages}";
 
         if (!hasItems)
         {
@@ -316,7 +335,7 @@ sealed class EmojiArrowGrid : Grid
         {
             int first = startIndex + 1;
             int last = Math.Min(items.Count, startIndex + PageSize);
-            RangeText = $"Visar {first}\u2013{last} av {items.Count}";
+            RangeText = (wide ? "" : "Visar ") + $"{first}\u2013{last} av {items.Count}";
         }
 
         HoveredEntryChanged?.Invoke(hoveredEntry);
@@ -366,13 +385,13 @@ sealed class EmojiArrowGrid : Grid
         {
             button.BorderThickness = new Thickness(hovered ? 1.5 : 1);
             SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty,
-                hovered ? SoftKeyPopupDesign.CardHoverSurface : SoftKeyPopupDesign.CardSurface, animate: IsLoaded);
+                hovered ? (wide ? SoftKeyPopupDesign.FieldSelected : SoftKeyPopupDesign.CardHoverSurface) : SoftKeyPopupDesign.CardSurface, animate: IsLoaded);
             SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty,
                 hovered ? SoftKeyPopupDesign.CardHoverBorder : TileBorderIdle, animate: IsLoaded);
         }
     }
 
-    static Button CreatePagerButton(string label, string iconData, Action onClick)
+    Button CreatePagerButton(string label, string iconData, Action onClick)
     {
         var button = new Button
         {
@@ -399,6 +418,24 @@ sealed class EmojiArrowGrid : Grid
                 IsHitTestVisible = false
             }
         };
+        if (wide)
+        {
+            bool previous = label == "Föregående sida";
+            var arrow = (FrameworkElement)button.Content;
+            button.Content = null;
+            arrow.Margin = new Thickness(previous ? 0 : 10, 0, previous ? 10 : 0, 0);
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            if (previous) row.Children.Add(arrow);
+            row.Children.Add(new TextBlock { Text = previous ? "Föregående" : "Nästa", FontSize = 15, FontWeight = FontWeights.SemiBold });
+            if (!previous) row.Children.Add(arrow);
+            button.Content = row;
+            button.Width = double.NaN;
+            button.Height = 44;
+            button.BorderThickness = new Thickness(1);
+            button.BorderBrush = TileBorderIdle;
+            button.Background = SoftKeyPopupDesign.CardSurface;
+            button.Template = SoftKeyButtonDesign.ButtonTemplate(9);
+        }
         AutomationProperties.SetName(button, label);
         button.MouseEnter += (_, _) =>
         {
@@ -407,7 +444,7 @@ sealed class EmojiArrowGrid : Grid
         };
         button.MouseLeave += (_, _) =>
         {
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, Brushes.Transparent);
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, wide ? SoftKeyPopupDesign.CardSurface : Brushes.Transparent);
         };
         button.Click += (_, _) => onClick();
         return button;

@@ -12,6 +12,15 @@ static partial class StartupChecks
     static void DesktopReserveChecks(string output)
     {
         EmergencyDialogChecks(output);
+        Check(DesktopCrashRecovery.OnExit(0, true) == DesktopCrashRecovery.ExitAction.Close
+            && DesktopCrashRecovery.OnExit(1, true) == DesktopCrashRecovery.ExitAction.Emergency
+            && DesktopCrashRecovery.OnExit(1, false) == DesktopCrashRecovery.ExitAction.Recover,
+            "a safe keyboard closes normally or goes directly to Starthjälp on failure without restarting");
+        Check(DesktopCrashRecovery.TryWatchMode(DesktopCrashRecovery.WatchMode(2, true), out int attemptNumber, out bool safe)
+            && safe && attemptNumber == 0, "safe mode survives the guard and watcher command line without a restart budget");
+        Check(DesktopCrashRecovery.TryWatchMode(DesktopCrashRecovery.WatchMode(2, false), out attemptNumber, out safe)
+            && !safe && attemptNumber == 2 && !DesktopCrashRecovery.TryWatchMode("safe 1", out _, out _)
+            && !DesktopCrashRecovery.TryWatchMode("3", out _, out _), "only bounded desktop attempts and the exact safe mode are accepted");
         int runs = 0;
         var pauses = new List<int>();
         Check(DesktopCrashRecovery.SuperviseWatcher(() => runs < 2, () => false,
@@ -44,6 +53,8 @@ static partial class StartupChecks
             Check(SpinWait.SpinUntil(() => Volatile.Read(ref rescue) == 1, 2000)
                 && attempt.IsPending(3500) && Field<TextBlock>(flyout, "label").Text == "Felsäkert läge"
                 && calls == 3 && sounds == 1 && !attempt.Exhausted, "only one rescue and chime after the initial launch and two failures");
+            Check(attempt.IsPending(33000) && !attempt.IsPending(36000) && attempt.Exhausted && rescue == 1,
+                "a rescue that never becomes ready hands off to Starthjälp once");
             attempt.Dispose();
             using var failed = new EdgeLaunchAttempt(flyout, 0, false, () => sounds++,
                 (_, _) => { Interlocked.Increment(ref calls); return false; },
@@ -92,10 +103,17 @@ static partial class StartupChecks
                 "only desktop and helper files are eligible");
             File.WriteAllText(PathOf("settings.json"), "untouched");
             Install(11);
+            Check(SoftKeyDriftStatus.ReserveItem(store) is { Warning: true, State: "Saknas" },
+                "status flags an installation made by an older updater without a reserve");
             store.Publish(_ => { });
             var first = store.Read();
-            Check(verified == 4 && first.Previous == null, "first generation checks all four executable signatures");
+            Check(verified == 8 && first.Previous == null && SoftKeyDriftStatus.ReserveItem(store).Good,
+                "first generation checks all four executable signatures before and after the probe");
             Install(12);
+            Check(SoftKeyDriftStatus.ReserveItem(store) is { Warning: true, State: "Äldre version" },
+                "the previous build alone is not reported as a matching repair copy");
+            Reject(() => store.Publish(path => File.WriteAllText(Path.Combine(path, "SoftKey.dll"), "damage")),
+                "a modified payload after the probe is not promoted");
             Reject(() => store.Publish(_ => throw new InvalidDataException()), "failed startup probe prevents promotion");
             Check(store.Read().Current.Id == first.Current.Id, "failed probe keeps the previously usable generation");
             File.WriteAllText(PathOf("SoftKey.dll"), "unsigned");
@@ -104,6 +122,7 @@ static partial class StartupChecks
             store.Publish(_ => { });
             store.Publish(_ => { });
             var second = store.Read();
+            Check(SoftKeyDriftStatus.ReserveItem(store).Good, "the current and previous signed copies are both verified");
             string previous = store.Verified(second.Previous);
             Check(File.ReadAllText(Path.Combine(previous, "SoftKey.dll")) == "11-SoftKey.dll"
                 && File.Exists(Path.Combine(previous, "SoftKey.runtimeconfig.json")), "a repeated install preserves the distinct previous desktop payload");
@@ -129,6 +148,7 @@ static partial class StartupChecks
             Install(12);
             File.WriteAllText(PathOf("SoftKey.exe"), "original damage");
             File.WriteAllText(Path.Combine(current, "SoftKey.Startup.runtimeconfig.json"), "damage");
+            Check(SoftKeyDriftStatus.ReserveItem(store).Warning, "a damaged reserve triggers a visible warning");
             attempts.Clear();
             Check(DesktopReserve.TryCandidates(store, second, root, () => true, Run, _ => repaired++)
                 && attempts.SequenceEqual(new[] { previous }) && repaired == 1,
@@ -140,6 +160,11 @@ static partial class StartupChecks
             Install(13);
             store.Publish(_ => { });
             Check(store.Read().Previous.Id == first.Current.Id, "a damaged current copy never evicts the last intact reserve");
+            File.WriteAllText(PathOf("DesktopReserve/generations.json"), "{");
+            Check(SoftKeyDriftStatus.ReserveItem(store).Warning, "a malformed catalog cannot report success");
+            store.Publish(_ => { });
+            Check(SoftKeyDriftStatus.ReserveItem(store).Good && Directory.Exists(previous),
+                "a fresh verified copy replaces a malformed catalog without removing unknown directories");
         }
         finally { directory.Delete(recursive: true); }
 

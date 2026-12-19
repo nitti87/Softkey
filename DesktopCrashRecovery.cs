@@ -19,6 +19,9 @@ static class DesktopCrashRecovery
     public const string WatchArgument = "--watch-desktop";
     internal const string GuardArgument = "--guard-desktop-watcher";
     internal const int MaxRestarts = 2;
+    internal enum ExitAction { Close, Recover, Emergency }
+    internal static ExitAction OnExit(uint code, bool safe) =>
+        code == 0 ? ExitAction.Close : safe ? ExitAction.Emergency : ExitAction.Recover;
     const long StableRunMs = 60_000;
     const long RecoveryPromptIntervalMs = 60_000;
     const uint WaitTimeout = 258;
@@ -41,7 +44,17 @@ static class DesktopCrashRecovery
         return attempted < MaxRestarts ? attempted + 1 : null;
     }
 
-    public static EventWaitHandle StartWatching(int attempted)
+    internal static string WatchMode(int attempted, bool safe) =>
+        safe ? "safe" : attempted.ToString(CultureInfo.InvariantCulture);
+
+    internal static bool TryWatchMode(string value, out int attempted, out bool safe)
+    {
+        attempted = 0;
+        safe = value == "safe";
+        return safe || value == "0" || TryReadAttempt(value, out attempted);
+    }
+
+    public static EventWaitHandle StartWatching(int attempted, bool safe = false)
     {
         if (!KeyboardLayoutSettings.IsInstalled) return null;
         using var current = Process.GetCurrentProcess();
@@ -67,7 +80,7 @@ static class DesktopCrashRecovery
                 start.ArgumentList.Add(GuardArgument);
                 start.ArgumentList.Add(processId.ToString(CultureInfo.InvariantCulture));
                 start.ArgumentList.Add(creationTime.ToString(CultureInfo.InvariantCulture));
-                start.ArgumentList.Add(attempted.ToString(CultureInfo.InvariantCulture));
+                start.ArgumentList.Add(WatchMode(attempted, safe));
                 using var watcher = Process.Start(start);
             }
             catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException
@@ -81,7 +94,7 @@ static class DesktopCrashRecovery
 
     // Independent of the keyboard dispatcher. Never restart a desktop on a watcher's exit.
     // The watcher alone owns restart decisions, even when the keyboard exits during a retry.
-    internal static int Guard(int processId, long creationTime, int attempted)
+    internal static int Guard(int processId, long creationTime, int attempted, bool safe = false)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (identity.IsSystem || DesktopContext.CurrentName != "Default") return 2;
@@ -96,15 +109,16 @@ static class DesktopCrashRecovery
         using var desktop = OpenObservedProcess(processId, creationTime, current.SessionId, sid, installation.MainExecutable);
         if (desktop == null) return 2;
 
+        string installRoot = safe ? SoftKeyUpdateInstaller.ExpectedMainDirectory() : root;
         return SuperviseWatcher(() => WaitForSingleObject(desktop, 0) == WaitTimeout,
-            () => File.Exists(Path.Combine(root, ".install.lock")) || SoftKeyUpdateInstaller.HasPendingRecovery(),
+            () => File.Exists(Path.Combine(installRoot, ".install.lock")) || SoftKeyUpdateInstaller.HasPendingRecovery(),
             () =>
             {
                 installation.Validate(false, false);
                 var info = new ProcessStartInfo(installation.HelperExecutable)
                 {
                     WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
-                    Arguments = FormattableString.Invariant($"{WatchArgument} {processId} {creationTime} {attempted}")
+                    Arguments = FormattableString.Invariant($"{WatchArgument} {processId} {creationTime} {WatchMode(attempted, safe)}")
                 };
                 using var watcher = Process.Start(info) ?? throw new InvalidOperationException();
                 watcher.WaitForExit();
@@ -127,7 +141,7 @@ static class DesktopCrashRecovery
         return false;
     }
 
-    public static int Watch(int processId, long creationTime, int attempted)
+    public static int Watch(int processId, long creationTime, int attempted, bool safe = false)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (identity.IsSystem || DesktopContext.CurrentName != "Default") return 2;
@@ -147,12 +161,26 @@ static class DesktopCrashRecovery
         bool userRequested = false;
         if (heartbeat != null)
         {
-            try { userRequested = WatchForUnresponsiveDesktop(observed, heartbeat, processId, creationTime, process.SessionId, sid, installation, attempted, run, monitor); }
+            try { userRequested = WatchForUnresponsiveDesktop(observed, heartbeat, processId, creationTime, process.SessionId, sid, installation, attempted, run, monitor, safe); }
             catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
             { Trace.TraceWarning("SoftKeys reservdialog kunde inte visas ({0}).", ex.GetType().Name); }
         }
         if (WaitForExit(observed) is not uint exitCode) return 1;
-        if (exitCode == 0) return 0;
+        var action = OnExit(exitCode, safe);
+        if (action == ExitAction.Close) return 0;
+        if (action == ExitAction.Emergency)
+        {
+            // The original launcher may still be trying the next verified copy.
+            // Never recurse into another automatic recovery cycle from safe mode.
+            using (var launch = new SingleInstance(StartupLauncher.LaunchMutex(sid), waitMilliseconds: 30000))
+            {
+                if (DesktopStartupReady.IsSet(sid)) return 0;
+            }
+            string main = SoftKeyUpdateInstaller.ExpectedMainDirectory();
+            LogonDiagnostics.Record("desktop-recovery-safe-failed");
+            StartupLauncher.OfferEmergency(new StartupInstallation(main, main), sid);
+            return 0;
+        }
         if (NextAttempt(exitCode, attempted, monitor.ResponsiveLifetime(), userRequested) is not int next)
         {
             if (DesktopReserve.TryStart(sid))
@@ -220,7 +248,7 @@ static class DesktopCrashRecovery
     }
 
     static bool WatchForUnresponsiveDesktop(SafeProcessHandle observed, EventWaitHandle heartbeat, int processId,
-        long creationTime, int sessionId, string sid, StartupInstallation installation, int attempted, Stopwatch run, DesktopHangMonitor monitor)
+        long creationTime, int sessionId, string sid, StartupInstallation installation, int attempted, Stopwatch run, DesktopHangMonitor monitor, bool safe)
     {
         long nextOffer = 0;
         bool Unresponsive()
@@ -246,9 +274,9 @@ static class DesktopCrashRecovery
             LogonDiagnostics.Record("desktop-recovery-unresponsive");
             var timing = SoftKeyStorage.Default.Load("settings.json", new Settings());
             timing.Normalize();
-            bool limitReached = !NextAttempt(RestartUnresponsiveExitCode, attempted, monitor.ResponsiveLifetime()).HasValue;
+            bool limitReached = safe || !NextAttempt(RestartUnresponsiveExitCode, attempted, monitor.ResponsiveLifetime()).HasValue;
             var dialog = new DesktopRecoveryWindow(Unresponsive, ConfirmRestart, timing.DwellMs, timing.JitterPx,
-                limitReached ? OpenWindowsKeyboard : null);
+                limitReached ? OpenWindowsKeyboard : null, safe);
             if (dialog.ShowDialog() == true) return true;
             if (Unresponsive())
                 nextOffer = dialog.OpenedWindowsKeyboard ? long.MaxValue : run.ElapsedMilliseconds + RecoveryPromptIntervalMs;

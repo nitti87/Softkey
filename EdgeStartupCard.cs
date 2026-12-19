@@ -15,8 +15,7 @@ sealed class EdgeStartupCard : Grid
     static readonly Brush Amber = SoftKeyKeyDesign.FrozenBrush(0x99, 0x58, 0x10);
     static readonly Brush Warm = SoftKeyKeyDesign.FrozenBrush(0xFB, 0xEF, 0xDB);
     readonly Image keyboard = new() { Width = 32, Height = 32, Source = DragKeySymbols.KeyboardImage(32, SoftKeyPopupDesign.PrimaryText) };
-    readonly Viewbox retryIcon = SoftKeyPopupDesign.TitleIcon(Geometry.Parse(
-        "M 3.5,10 A 6.5,6.5 0 1 1 10,16.5 M 3.5,5.5 V 10 H 8"));
+    readonly Viewbox retryIcon = SoftKeyPopupDesign.TitleIcon(Geometry.Parse(SoftKeyPopupDesign.RetryOutline));
     readonly Border tile = new() { CornerRadius = new CornerRadius(11) };
     readonly TextBlock detail = new() { FontSize = 15, Foreground = SoftKeyPopupDesign.SecondaryText };
     readonly TextBlock phase = new() { FontSize = 14, Foreground = SoftKeyPopupDesign.SecondaryText };

@@ -103,6 +103,14 @@ partial class KeyboardWindow
         if (inputRecoveryPending || desktopSessionSuspended || (secureMode && !inputDesktopActive())) return;
         if (!secureMode && mainWindowActionsLocked && !btn[k].IsEnabled) return;
         if (emojiPickerWin?.IsVisible == true && k.Label == "Esc") { CloseEmojiPicker(); return; }
+        if (EmojiSearch != null && !mainWindowActionsLocked && passwordVerification == null)
+        {
+            if (!k.Mod) FlashKey(k);
+            RefreshKeyboardLabels();
+            emojiPickerWin.HandleVirtualKey(k, KeyboardLayout.IsPrintable(k) ? btn[k].Content as string : null);
+            RefreshEmojiModifiers();
+            return;
+        }
         bool verifyingPassword = passwordVerification != null;
         var pinWindow = verifyingPassword ? Native.WindowsHelloInputWindow() : IntPtr.Zero;
         if (verifyingPassword && (!EnteringWindowsHello || !IsPasswordPromptKey(k) || pinWindow == IntPtr.Zero)) return;
@@ -118,15 +126,6 @@ partial class KeyboardWindow
         KeepSoftKeyOnTop();
         if (mouseWin != null && mouseWin.TryType(k, RequestSecureAttention)) return;
         if (emojiSettingsWin != null && !emojiSettingsWin.FocusSearchInput()) return;
-        if (emojiPickerWin?.IsSearchModeActive == true)
-        {
-            if (!k.Mod)
-            {
-                string searchKeyText = KeyboardLayout.IsPrintable(k) ? btn[k].Content as string : null;
-                emojiPickerWin.HandleVirtualKey(k, searchKeyText);
-            }
-            return;
-        }
         if (!verifyingPassword && wordListWin != null && !wordListWin.FocusInputFromKeyboard()) return;
         if (phoneNumberWindow != null && !phoneNumberWindow.FocusSearchInput()) return;
         if (!verifyingPassword && passwordPicker != null && !passwordPicker.FocusSearchInput()) return;
@@ -215,10 +214,7 @@ partial class KeyboardWindow
 
     async Task ReadPendingWordKeys(PendingWordKeys batch)
     {
-        using var delayCancel = new System.Threading.CancellationTokenSource();
-        bool completedInTime = await Task.WhenAny(batch.Check, Task.Delay(DesktopWordFieldReader.WordCheckTimeoutMs, delayCancel.Token)) == batch.Check;
-        delayCancel.Cancel();
-        var field = completedInTime ? (await batch.Check).Field : null;
+        var field = await DesktopWordFieldReader.AwaitField(batch.Check, DesktopWordFieldReader.WordCheckTimeoutMs);
         ApplyPendingWordKeys(batch, field);
     }
 
@@ -304,9 +300,9 @@ partial class KeyboardWindow
         if (!wordSaveTimer.IsEnabled) wordSaveTimer.Start();
     }
 
-    void SaveWord(string word)
+    async void SaveWord(string word)
     {
-        if (!CanSaveCurrentWord || word != currentWord || !WordFieldStillMatches()) return;
+        if (!CanSaveCurrentWord || word != currentWord || !await WordFieldStillMatches() || !CanSaveCurrentWord) return;
         string error = AddWord(word);
         if (error != null) ShowStatusMessage(error);
     }
@@ -373,9 +369,20 @@ partial class KeyboardWindow
         RefreshWordFeedback();
     }
 
-    bool WordFieldStillMatches()
+    async Task<bool> WordFieldStillMatches()
     {
-        if (wordField != null && wordField == readDesktopWordField()) return true;
+        if (wordField == null || pendingWordKeys != null) return false;
+        var field = wordField;
+        string word = currentWord;
+        int version = focusVersion, focusEvent = typingFocusEventVersion;
+        var target = (field.Active, field.Focus);
+        var check = beginDesktopWordFieldRead(target);
+        if (check == null) return false;
+        var result = await DesktopWordFieldReader.AwaitField(check, DesktopWordFieldReader.WordCheckTimeoutMs);
+        if (desktopSessionSuspended || mainWindowActionsLocked || version != focusVersion || pendingWordKeys != null
+            || currentWord != word || field != wordField || desktopSessionClosing || closeConfirmed
+            || focusEvent != typingFocusEventVersion || Dispatcher.HasShutdownStarted) return false;
+        if (field == result && readDesktopTypingTarget() == target) return true;
         ClearWordBuffer();
         return false;
     }
@@ -569,7 +576,7 @@ partial class KeyboardWindow
     }
 
     // Ett klick på ett förslag: ta bort det påbörjade ordet och skriv hela ordet + mellanslag.
-    void PickWord(int n)
+    async void PickWord(int n)
     {
         if (secureMode || mainWindowActionsLocked) return;
         if (ShowingEmailSuggestions) { PickEmail(n); return; }
@@ -586,7 +593,8 @@ partial class KeyboardWindow
             ShowStatusMessage("Släpp aktiva tangenter för att välja ordförslag");
             return;
         }
-        if (currentWord.Length == 0 || !WordFieldStillMatches()) return;
+        if (currentWord.Length == 0 || !await WordFieldStillMatches() || Native.ModifierDown
+            || lockedModifiers.Count > 0 || !Equals(sugg[n].DataContext, w) || !Native.CanSendInput()) return;
         if (ReportInputResult(Native.ReplaceWord(currentWord.Length, w))) LearnWord(w.ToLower());
         ClearWordBuffer();
     }

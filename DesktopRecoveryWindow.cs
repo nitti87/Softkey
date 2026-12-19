@@ -2,12 +2,14 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 // Runs in the signed startup helper and remains usable with a stalled keyboard dispatcher.
 sealed partial class DesktopRecoveryWindow : Window
 {
-    const string RestartOutline = "M 3.5,10 A 6.5,6.5 0 1 1 10,16.5 M 3.5,5.5 V 10 H 8";
+    const string RestartOutline = SoftKeyPopupDesign.RetryOutline;
+    const int SampleMs = 120;
     readonly DwellTracker dwell = new();
     readonly ProgressBar dwellBar = new()
     {
@@ -20,9 +22,9 @@ sealed partial class DesktopRecoveryWindow : Window
     internal bool OpenedWindowsKeyboard { get; private set; }
 
     public DesktopRecoveryWindow(Func<bool> stillUnresponsive, Func<bool> restart, int dwellMs, int jitterPx,
-        Func<bool> openWindowsKeyboard = null)
+        Func<bool> openWindowsKeyboard = null, bool safe = false)
     {
-        Title = "Starta om SoftKey?";
+        Title = safe ? "Öppna Starthjälp?" : "Starta om SoftKey?";
         SoftKeyPopupDesign.ConfigureWindow(this);
         ShowInTaskbar = false;
         Topmost = true;
@@ -34,7 +36,9 @@ sealed partial class DesktopRecoveryWindow : Window
             Foreground = SoftKeyPopupDesign.PrimaryText, TextWrapping = TextWrapping.Wrap
         };
         var description = SoftKeyPopupDesign.PromptCard(SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.Accent,
-            RestartOutline, heading, openWindowsKeyboard == null
+            RestartOutline, heading, safe
+                ? "Det felsäkra tangentbordet svarar inte. Öppna Windows skärmtangentbord eller välj OK för att stänga SoftKey och öppna Starthjälp."
+                : openWindowsKeyboard == null
                 ? "Vila pekaren på OK för att starta om. Osparade ändringar i SoftKey kan försvinna."
                 : "SoftKey har låst sig igen. Öppna Windows skärmtangentbord eller välj OK för att starta om SoftKey. Vid omstart kan osparade ändringar försvinna.");
         var error = new TextBlock
@@ -72,7 +76,7 @@ sealed partial class DesktopRecoveryWindow : Window
         {
             if (!stillUnresponsive()) { Close(); return; }
             if (restart()) DialogResult = true;
-            else ShowError("SoftKey kunde inte startas om. Försök igen.");
+            else ShowError(safe ? "SoftKey kunde inte stängas. Försök igen." : "SoftKey kunde inte startas om. Försök igen.");
         }
 
         void OpenFallback()
@@ -80,7 +84,8 @@ sealed partial class DesktopRecoveryWindow : Window
             if (!stillUnresponsive()) { Close(); return; }
             OpenedWindowsKeyboard = openWindowsKeyboard();
             if (OpenedWindowsKeyboard) Close();
-            else ShowError("Windows skärmtangentbord kunde inte öppnas. Försök igen eller välj OK för att starta om SoftKey.");
+            else ShowError(safe ? "Windows skärmtangentbord kunde inte öppnas. Försök igen eller välj OK för Starthjälp."
+                : "Windows skärmtangentbord kunde inte öppnas. Försök igen eller välj OK för att starta om SoftKey.");
         }
 
         void ShowError(string message)
@@ -94,7 +99,18 @@ sealed partial class DesktopRecoveryWindow : Window
     {
         armed = false;
         dwell.Reset();
-        dwellBar.Value = 0;
+        DisplayProgress(0);
+    }
+
+    // Interpolate only the painted bar. Only a fresh pointer sample can confirm a choice.
+    void DisplayProgress(double value, int durationMs = 0)
+    {
+        if (dwellBar.HasAnimatedProperties) dwellBar.BeginAnimation(ProgressBar.ValueProperty, null);
+        dwellBar.Value = value;
+        if (value is <= 0 or >= 0.99 || durationMs <= 0 || !SystemParameters.ClientAreaAnimation) return;
+        var next = Math.Min(0.99, value + (double)SampleMs / durationMs);
+        dwellBar.BeginAnimation(ProgressBar.ValueProperty,
+            new DoubleAnimation(value, next, TimeSpan.FromMilliseconds(SampleMs)));
     }
 
     void MonitorButtons(Func<bool> needed, int dwellMs, int jitterPx, params Button[] buttons)
@@ -105,7 +121,7 @@ sealed partial class DesktopRecoveryWindow : Window
             if (resilience.TryRecover(args.Exception)) args.Handled = true;
         }
 
-        var timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(120) };
+        var timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(SampleMs) };
         timer.Tick += (_, _) =>
         {
             try
@@ -150,17 +166,17 @@ sealed partial class DesktopRecoveryWindow : Window
             armed = true;
             dwell.ObserveMovement(point.X, point.Y, jitterPx, now);
             dwell.Reset();
-            dwellBar.Value = 0;
+            DisplayProgress(0);
             return;
         }
         if (!armed || !over.IsEnabled || !over.IsVisible) return;
         int requiredDwellMs = Math.Max(1500, dwellMs);
         if (!dwell.Update(point.X, point.Y, DwellTarget.SoftKeyControl, now, requiredDwellMs, jitterPx, false, over))
         {
-            dwellBar.Value = dwell.Progress(now, requiredDwellMs);
+            DisplayProgress(dwell.Progress(now, requiredDwellMs), requiredDwellMs);
             return;
         }
-        dwellBar.Value = 1;
+        DisplayProgress(1);
         dwell.Complete(now, false);
         over.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }

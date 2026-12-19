@@ -45,11 +45,10 @@ static class StartupProgram
             {
                 if (!int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out int watched) || watched <= 0
                     || !long.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out long creationTime) || creationTime <= 0) return 2;
-                int attempted = 0;
-                if (args[3] != "0" && !DesktopCrashRecovery.TryReadAttempt(args[3], out attempted)) return 2;
+                if (!DesktopCrashRecovery.TryWatchMode(args[3], out int attempted, out bool safe)) return 2;
                 return args[0] == DesktopCrashRecovery.GuardArgument
-                    ? DesktopCrashRecovery.Guard(watched, creationTime, attempted)
-                    : DesktopCrashRecovery.Watch(watched, creationTime, attempted);
+                    ? DesktopCrashRecovery.Guard(watched, creationTime, attempted, safe)
+                    : DesktopCrashRecovery.Watch(watched, creationTime, attempted, safe);
             }
             if (args.Length == 2 && (args[0] == "--upgrade-autostart" || args[0] == "--enable-automatic"))
             {

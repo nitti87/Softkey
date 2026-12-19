@@ -89,12 +89,21 @@ sealed class DesktopReserveStore
 
     internal bool IsCurrent(Generation copy) => copy.Build == Build();
 
+    internal bool HasCatalog => File.Exists(index);
+
     internal void Publish(Action<string> probe)
     {
         checkDirectory(main);
         Directory.CreateDirectory(root);
         checkDirectory(root);
-        Catalog old = File.Exists(index) ? Read() : null;
+        Catalog old = null;
+        if (HasCatalog)
+        {
+            Regular(index);
+            try { old = Read(); }
+            // Never use paths from a malformed catalog, even for cleanup.
+            catch (Exception ex) when (ex is JsonException or InvalidDataException) { }
+        }
         string id = Guid.NewGuid().ToString("N");
         string path = Path.Combine(root, id);
         Directory.CreateDirectory(path);
@@ -112,6 +121,7 @@ sealed class DesktopReserveStore
             }
             var copy = new Generation(id, Build(), hashes);
             probe(Verified(copy));
+            Verified(copy);
             Generation previous = null;
             if (old != null)
             {
@@ -129,6 +139,9 @@ sealed class DesktopReserveStore
             }
             File.Move(temporary, index, overwrite: true);
             committed = true;
+            var installed = Read().Current;
+            if (installed.Id != id || !IsCurrent(installed) || Damaged(installed).Count != 0)
+                throw new InvalidDataException("Reservkopian stämmer inte med installationen.");
             if (old != null)
                 foreach (var obsolete in new[] { old.Current, old.Previous })
                     if (obsolete != null && obsolete.Id != previous?.Id) RemoveCopy(obsolete.Id);

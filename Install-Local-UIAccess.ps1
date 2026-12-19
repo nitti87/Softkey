@@ -311,6 +311,18 @@ try {
             }
         }
     }
+    if ($IncludeStartup -and (Test-Path -LiteralPath (Join-Path $targetDir 'SoftKey.Startup.exe')) -and
+        !(Test-Path -LiteralPath (Join-Path $targetDir 'DesktopReserve\generations.json'))) {
+        try {
+            foreach ($binary in @('SoftKey.Startup.exe','SoftKey.Startup.dll','SoftKey.exe','SoftKey.dll')) {
+                Assert-Signature (Get-AuthenticodeSignature -LiteralPath (Join-Path $targetDir $binary)) $binary
+            }
+            $seed = Start-Process -FilePath (Join-Path $targetDir 'SoftKey.Startup.exe') `
+                -ArgumentList '--prepare-desktop-reserve' -WorkingDirectory $targetDir -WindowStyle Hidden -Wait -PassThru
+            if ($seed.ExitCode -ne 0) { throw 'Reserve preparation failed.' }
+        }
+        catch { Write-Warning 'Den tidigare versionen kunde inte sparas som reserv. Den nya kontrolleras efter installationen.' }
+    }
     foreach ($name in $files) {
         $stagedFile = Join-Path $stage $name
         $installedFile = Join-Path $targetDir $name

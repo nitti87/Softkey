@@ -135,7 +135,9 @@ sealed class EdgeLaunchAttempt : IDisposable
             return true;
         }
         cancel.Cancel();
-        Exhausted = rescuing && state == Result.Failed;
+        // A blocked Explorer request cannot safely be retried in parallel.
+        // Hand control to Starthjälp if no keyboard has appeared after the notice.
+        Exhausted = true;
         noticeAt = now;
         panel.ShowLaunchProblem(timedOut);
         return true;

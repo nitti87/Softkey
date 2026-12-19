@@ -140,6 +140,7 @@ sealed class SoftKeyDriftStatusWindow : Window
         && Equals(a.SignIn, b.SignIn) && Equals(a.AutoclickAndPrivilege, b.AutoclickAndPrivilege)
         && Equals(a.EdgeLaunch, b.EdgeLaunch)
         && Equals(a.DesktopRecovery, b.DesktopRecovery)
+        && Equals(a.ReserveCopy, b.ReserveCopy)
         && Equals(a.SigningCertificate, b.SigningCertificate);
 
     async Task RefreshSilentlyAsync()
@@ -235,6 +236,8 @@ sealed class SoftKeyDriftStatusWindow : Window
                 preferSlateTile: !snapshot.EdgeLaunch.Warning);
         if (snapshot.SigningCertificate != null)
             AddCard(SignInWindows, "Signeringscertifikat", snapshot.SigningCertificate);
+        if (snapshot.ReserveCopy != null)
+            AddCard(CornerRescue, "Reservkopia av SoftKey", snapshot.ReserveCopy, preferSlateTile: !snapshot.ReserveCopy.Warning);
         if (snapshot.DesktopRecovery != null)
             AddCard(CornerRescue, "Återstart efter krasch", snapshot.DesktopRecovery, preferSlateTile: !snapshot.DesktopRecovery.Warning);
     }

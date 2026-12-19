@@ -14,6 +14,8 @@ using System.Windows.Threading;
 // Reusable visual language for compact SoftKey popup/settings windows.
 static class SoftKeyPopupDesign
 {
+    // Let a straight diagonal shaft bisect the arrowhead before the circular arc begins.
+    internal const string RetryOutline = "M 2.3,7.9 L 5.5,4.7 A 7.5,7.5 0 1 1 3.75,12.57 M 2.3,2.7 V 7.9 H 7.5";
     public static readonly Brush DialogSurface = SoftKeyKeyDesign.WindowSurface;
     public static readonly Brush TitleBarSurface = SoftKeyKeyDesign.FunctionFace;
     public static readonly Brush DialogFooter = SoftKeyKeyDesign.FunctionFace;

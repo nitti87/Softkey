@@ -248,9 +248,16 @@ sealed class DragKeyWindow : Window
     static readonly Brush PausedFace = Brush(0xE4, 0xE1, 0xDA), PausedEdge = Brush(0xCC, 0xC8, 0xBE),
         PausedText = Brush(0x8C, 0x88, 0x80);
 
+    readonly record struct VisualState(bool Enabled, MouseAction Selected, bool Dragging, bool ActionsAvailable,
+        string MovingWindow, bool Resizing, bool KeyboardHidden, bool HeaderHidden, bool Docked, bool MovesToTop);
+    VisualState? renderedState;
+
     public void Refresh(bool enabled, MouseAction selected, bool dragging, bool actionsAvailable, string movingWindow = null,
         bool resizing = false, bool keyboardHidden = false, bool headerHidden = false)
     {
+        var state = new VisualState(enabled, selected, dragging, actionsAvailable, movingWindow, resizing,
+            keyboardHidden, headerHidden, isDocked, keyboardMovesToTop);
+        if (renderedState == state) return;
         System.Windows.Automation.AutomationProperties.SetItemStatus(autoClick, enabled ? "På" : "Av");
         autoClick.ChangeSymbol(enabled ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused);
         autoClick.Foreground = SoftKeyKeyDesign.SlateAccentText;
@@ -309,6 +316,7 @@ sealed class DragKeyWindow : Window
             : selected != MouseAction.Left ? ClickEdge : SoftKeyKeyDesign.SlateAccent;
         System.Windows.Automation.AutomationProperties.SetName(autoClick, enabled ? "AutoClick på" : "AutoClick av");
         System.Windows.Automation.AutomationProperties.SetName(rightClick, rightArmed && rightClick.IsEnabled ? "Högerklick valt – välj mål" : "Högerklick");
+        renderedState = state;
     }
 
     public void SetKeyboardMoveDestination(bool toTop)

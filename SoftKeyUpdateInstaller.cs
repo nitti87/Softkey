@@ -319,6 +319,12 @@ static class SoftKeyUpdateInstaller
 
                 setStep("prepare-recovery");
                 report(71, "Förbereder återställning", "Sparar den fungerande versionen innan programfilerna byts.");
+                // An older updater may have installed a reserve-capable build without creating its first copy.
+                try { DesktopReserve.SeedMissing(main); }
+                catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+                {
+                    LogonDiagnostics.Record("desktop-reserve-seed-failed");
+                }
                 journal = SoftKeyUpdateRecovery.Prepare(main, logon, stage, separateLogon,
                     files.Select(file => (file.Name, file.SignIn)), guardSignIn: logonEnabled);
                 SoftKeyUpdateRecovery.RegisterTask(runner);
@@ -377,7 +383,11 @@ static class SoftKeyUpdateInstaller
                 }, finishSignIn: () => SoftKeyUpdateRecovery.SetSignInReserve(main, logon, journal, active: false));
                 completed = true;
                 // A failed reserve refresh must not roll back an already committed update.
-                try { DesktopReserve.PublishInstalled(main); }
+                try
+                {
+                    report(98, "Kontrollerar reservkopian", "Provar det felsäkra tangentbordet.");
+                    DesktopReserve.PublishInstalled(main);
+                }
                 catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
                 {
                     LogonDiagnostics.Record("desktop-reserve-publish-failed");

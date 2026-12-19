@@ -54,7 +54,7 @@ static class Program
             if (!instance.IsOwner) { SingleInstance.NotifyExisting(); return; }
             using var identity = WindowsIdentity.GetCurrent();
             using var ready = DesktopStartupReady.Create(identity.User.Value);
-            using var heartbeat = safe ? null : DesktopCrashRecovery.StartWatching(recoveryAttempt);
+            using var heartbeat = DesktopCrashRecovery.StartWatching(recoveryAttempt, safe);
             using var appShutdown = new CancellationTokenSource();
             var pulse = heartbeat == null ? null : new DispatcherTimer(DispatcherPriority.Background)
                 { Interval = TimeSpan.FromSeconds(1) };
@@ -72,7 +72,12 @@ static class Program
                 try
                 {
                     window = KeyboardWindow.CreateSafeDesktop();
-                    window.EnableDesktopSessionTracking(startupReady: () => ready?.Set());
+                    window.EnableDesktopSessionTracking(startupReady: () =>
+                    {
+                        ready?.Set();
+                        heartbeat?.Set();
+                        pulse?.Start();
+                    });
                     app.ShutdownMode = ShutdownMode.OnMainWindowClose;
                     Environment.ExitCode = app.Run(window);
                 }

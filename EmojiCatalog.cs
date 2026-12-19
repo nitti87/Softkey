@@ -12,7 +12,8 @@ enum EmojiCategory
     Hearts,
     Nature,
     Food,
-    Everyday
+    Everyday,
+    Favorites
 }
 
 sealed record EmojiEntry(string Symbol, string Name, string Keywords, EmojiCategory Category);
@@ -27,6 +28,7 @@ static class EmojiCatalog
     public static readonly EmojiCategoryInfo[] Categories =
     {
         new(EmojiCategory.All, "🌐", "Alla emojis"),
+        new(EmojiCategory.Favorites, "⭐", "Favoriter"),
         new(EmojiCategory.Recent, "🕒", "Senast använda"),
         new(EmojiCategory.Smileys, "😊", "Ansikten & känslor"),
         new(EmojiCategory.Hands, "👍", "Händer & människor"),
@@ -350,10 +352,10 @@ static class EmojiCatalog
         return trimmed;
     }
 
-    public static string[] NormalizeRecent(string[] recent)
+    public static string[] NormalizeRecent(string[] recent, int limit = MaxRecentEmojis)
     {
         if (recent == null || recent.Length == 0) return null;
-        var unique = new List<string>(Math.Min(recent.Length, MaxRecentEmojis));
+        var unique = new List<string>(Math.Min(recent.Length, limit));
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (string item in recent)
         {
@@ -367,7 +369,7 @@ static class EmojiCatalog
             string trimmed = item.Trim();
             if (trimmed.Length == 0 || trimmed.Length > 16 || !seen.Add(trimmed)) continue;
             unique.Add(trimmed);
-            if (unique.Count == MaxRecentEmojis) break;
+            if (unique.Count == limit) break;
         }
         return unique.Count == 0 ? null : unique.ToArray();
     }
@@ -395,8 +397,12 @@ static class EmojiCatalog
             ?? new EmojiEntry(normalized, "Vald emoji", "", EmojiCategory.Smileys);
     }
 
-    public static EmojiEntry[] Filter(EmojiCategory category, string query, IReadOnlyList<string> recent)
+    public static string[] NormalizeFavorites(string[] symbols) => NormalizeRecent(symbols, All.Length);
+
+    public static EmojiEntry[] Filter(EmojiCategory category, string query, IReadOnlyList<string> recent,
+        IReadOnlyList<string> favorites = null)
     {
+        if (category == EmojiCategory.Favorites) { category = EmojiCategory.Recent; recent = favorites; }
         string trimmed = (query ?? "").Trim();
         if (trimmed.Length > 0)
         {

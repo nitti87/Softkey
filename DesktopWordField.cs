@@ -34,6 +34,21 @@ sealed class DesktopWordFieldReader
 
     public DesktopWordField ReadInsertionField() => ReadField(true);
 
+    public async Task<DesktopWordField> ReadInsertionFieldAsync()
+    {
+        var target = Native.InputTarget();
+        var field = await AwaitField(BeginRead(target, includePassword: true), 150);
+        return Native.InputTarget() == target ? field : null;
+    }
+
+    internal static async Task<DesktopWordField> AwaitField(
+        Task<(DesktopWordField Field, string EmailPrefix)> check, int timeoutMs)
+    {
+        if (check == null) return null;
+        try { return (await check.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs))).Field; }
+        catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex)) { return null; }
+    }
+
     DesktopWordField ReadField(bool includePassword)
     {
         var target = Native.InputTarget();

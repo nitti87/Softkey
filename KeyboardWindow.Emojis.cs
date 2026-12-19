@@ -217,7 +217,17 @@ partial class KeyboardWindow
         }
 
         CaptureExternalEmojiTarget();
-        var picker = new EmojiPickerWindow(cfg.RecentEmojis, cfg.AlwaysOnTop, cfg.EmojiColorEnabled, symbol => _ = InsertEmojiAsync(symbol))
+        bool SaveFavorites(string[] favorites)
+        {
+            if (secureMode || safeDesktop || desktopSessionSuspended || mainWindowActionsLocked) return false;
+            var before = cfg.FavoriteEmojis;
+            cfg.FavoriteEmojis = favorites;
+            if (SaveSettings()) return true;
+            cfg.FavoriteEmojis = before;
+            return false;
+        }
+        var picker = new EmojiPickerWindow(cfg.RecentEmojis, cfg.AlwaysOnTop, cfg.EmojiColorEnabled,
+            symbol => _ = InsertEmojiAsync(symbol), cfg.FavoriteEmojis, SaveFavorites)
         {
             Owner = this
         };
@@ -228,15 +238,15 @@ partial class KeyboardWindow
             CloseMenu();
             SuppressCurrentDwell();
         }
-        picker.SearchModeChanged += RefreshOutsideClickHook;
+        picker.SearchModeChanged += EmojiSearchChanged;
         picker.ManualMoveStarted += OnManualMoveStarted;
         picker.SizeChanged += (_, _) => PositionEmojiPicker();
         picker.Closed += (_, _) =>
         {
-            picker.SearchModeChanged -= RefreshOutsideClickHook;
+            picker.SearchModeChanged -= EmojiSearchChanged;
             picker.ManualMoveStarted -= OnManualMoveStarted;
             emojiPickerWin = null;
-            RefreshOutsideClickHook();
+            EmojiSearchChanged();
             RefreshEmojiKeyVisual();
             SuppressCurrentDwell();
         };
@@ -267,6 +277,24 @@ partial class KeyboardWindow
         if (restoreFocus && !desktopSessionSuspended && emojiExternalForeground != IntPtr.Zero
             && Native.OwnsWindow(Native.ForegroundWindow))
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Native.RestoreForegroundWindow(emojiExternalForeground)));
+    }
+
+    EmojiSearchEditor EmojiSearch => emojiPickerWin?.IsSearchModeActive == true ? emojiPickerWin.Editor : null;
+    bool DisplayCaps => capsLockOn ^ (EmojiSearch?.CapsInverted == true);
+    bool DisplayModifier(KeyDef key) => EmojiSearch?.IsHeld(key) ?? held.Contains(key);
+    bool DisplayModifier(string label) => EmojiSearch?.IsHeld(label) ?? held.Any(k => k.Label == label);
+
+    void RefreshEmojiModifiers()
+    {
+        foreach (var key in btn.Keys)
+            if (key.Mod || key.Label == "Cap") UpdateKeyVisual(key);
+        RefreshKeyboardLabels();
+    }
+
+    void EmojiSearchChanged()
+    {
+        RefreshOutsideClickHook();
+        RefreshEmojiModifiers();
     }
 
     void PositionEmojiPicker()

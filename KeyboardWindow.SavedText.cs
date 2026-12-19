@@ -8,15 +8,26 @@ partial class KeyboardWindow
     SavedTextStore savedTextStore;
     readonly DesktopWordFieldReader savedTextFieldReader = new();
 
-    void OpenWordList()
+    bool openingWordList;
+    async void OpenWordList()
     {
         if (secureMode || desktopSessionSuspended) return;
         if (wordListWin != null) { wordListWin.Activate(); return; }
-        if (mainWindowActionsLocked || !ReleaseHeldModifiers()) return;
+        if (mainWindowActionsLocked || openingWordList || !ReleaseHeldModifiers()) return;
         var previous = Native.ForegroundWindow;
         var target = Native.InputTarget();
-        var field = savedTextFieldReader.ReadInsertionField();
-        bool hasTarget = target.Focus != IntPtr.Zero && !Native.OwnsWindow(target.Focus);
+        DesktopWordField field;
+        openingWordList = true;
+        try { field = await savedTextFieldReader.ReadInsertionFieldAsync(); }
+        finally { openingWordList = false; }
+        if (!IsLoaded || desktopSessionSuspended || mainWindowActionsLocked || wordListWin != null) return;
+        // Word management is still available if the original insertion target disappeared.
+        if (Native.ForegroundWindow != previous || Native.InputTarget() != target)
+        {
+            previous = Native.ForegroundWindow;
+            field = null;
+        }
+        bool hasTarget = field is { CanInsertText: true } && target.Focus != IntPtr.Zero && !Native.OwnsWindow(target.Focus);
         var editor = new TabbedWordListWindow(() => words.Keys, AddWord, RemoveWord, RenameWord,
             savedTextStore, hasTarget, field?.IsPassword == true,
             entry => UseSavedText(entry, previous, target, field), cfg.SpecificSuggestionsEnabled, SaveSpecificSuggestionsEnabled)
@@ -70,7 +81,7 @@ partial class KeyboardWindow
         const string targetChanged = "Välj fältet i programmet och öppna ordlistan igen.";
         var editor = wordListWin;
         if (secureMode || !cfg.SpecificSuggestionsEnabled || desktopSessionSuspended || editor is not { IsVisible: true, IsSpecific: true }
-            || !SavedTextStore.IsSpecificKind(entry.Kind) || target.Focus == IntPtr.Zero
+            || field is not { CanInsertText: true } || !SavedTextStore.IsSpecificKind(entry.Kind) || target.Focus == IntPtr.Zero
             || Native.OwnsWindow(target.Focus) || (entry.Kind == SavedTextKind.Password && field?.IsPassword != true))
             return targetChanged;
         if (!ReleaseHeldModifiers() || Native.ModifierDown) return "Släpp de aktiva tangenterna och försök igen.";
@@ -84,8 +95,10 @@ partial class KeyboardWindow
         if (!Native.RestoreForegroundWindow(previous)) return targetChanged;
 
         await Dispatcher.Yield(DispatcherPriority.Background);
-        if (!cfg.SpecificSuggestionsEnabled || desktopSessionSuspended || wordListWin != editor || !editor.IsSpecific || Native.InputTarget() != target
-            || savedTextFieldReader.ReadInsertionField() != field)
+        if (desktopSessionSuspended || Native.InputTarget() != target
+            || await savedTextFieldReader.ReadInsertionFieldAsync() != field
+            || !cfg.SpecificSuggestionsEnabled || desktopSessionSuspended || wordListWin != editor
+            || !editor.IsVisible || !editor.IsSpecific || Native.InputTarget() != target || Native.ModifierDown || !Native.CanSendInput())
             return targetChanged;
 
         return InsertSavedText(entry, target);

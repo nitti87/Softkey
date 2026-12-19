@@ -25,6 +25,11 @@ static class DesktopReserve
     }
 
     // Called by the signed installer while it holds the installation lock.
+    internal static void SeedMissing(string main)
+    {
+        if (!Store(main).HasCatalog) PublishInstalled(main);
+    }
+
     internal static void PublishInstalled(string main)
     {
         if (!Same(main, MainDirectory) || !SoftKeyUpdateInstaller.IsAdministrator()

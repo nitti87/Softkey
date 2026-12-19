@@ -82,7 +82,8 @@ sealed record KeyboardBackupSection(
     bool SecondaryAltGrLegendsEnabled = true,
     bool SecondaryAltGrSlateColor = true,
     bool SecondaryKeyLegendsHighContrast = false,
-    bool ShareSecondaryKeyLegendsAtSignIn = true)
+    bool ShareSecondaryKeyLegendsAtSignIn = true,
+    string[] FavoriteEmojis = null)
 {
     public static KeyboardBackupSection From(Settings s) => new(
         s.HorizontalKeyGap,
@@ -119,7 +120,8 @@ sealed record KeyboardBackupSection(
         s.SecondaryAltGrLegendsEnabled,
         s.SecondaryAltGrSlateColor,
         s.SecondaryKeyLegendsHighContrast,
-        s.ShareSecondaryKeyLegendsAtSignIn);
+        s.ShareSecondaryKeyLegendsAtSignIn,
+        s.FavoriteEmojis?.ToArray());
 
     public void ApplyTo(Settings target)
     {
@@ -151,6 +153,7 @@ sealed record KeyboardBackupSection(
         target.EmojiKeyEnabled = EmojiKeyEnabled;
         target.EmojiKeySymbol = EmojiKeySymbol;
         target.RecentEmojis = RecentEmojis?.ToArray();
+        target.FavoriteEmojis = EmojiCatalog.NormalizeFavorites(FavoriteEmojis);
         target.EmojiColorEnabled = EmojiColorEnabled;
         target.WordSuggestionPlacement = WordSuggestionPlacement;
         target.SecondaryKeyLegendsEnabled = SecondaryKeyLegendsEnabled;

@@ -22,7 +22,10 @@ partial class KeyboardWindow
         if (secureMode || !cfg.SpecificSuggestionsEnabled || desktopSessionSuspended || mainWindowActionsLocked || passwordVerification != null || !Native.CanSendInput()
             || focusedSuggestionField is not { IsPassword: true } field || field == completedPasswordField) return;
         var previous = Native.ForegroundWindow;
-        if (savedTextFieldReader.ReadInsertionField() != field) return;
+        if (!field.CanInsertText || await savedTextFieldReader.ReadInsertionFieldAsync() != field
+            || !IsLoaded || !cfg.SpecificSuggestionsEnabled || desktopSessionSuspended || mainWindowActionsLocked
+            || passwordVerification != null || passwordPicker != null || Native.ForegroundWindow != previous
+            || focusedSuggestionField != field || field == completedPasswordField || !Native.CanSendInput()) return;
         if (!ReleaseHeldModifiers() || !CancelMouseAction()) return;
 
         var choices = savedTextStore.Read().Where(entry => entry.Kind == SavedTextKind.Password)
@@ -118,11 +121,13 @@ partial class KeyboardWindow
 
         var entry = savedTextStore.Read().FirstOrDefault(item => item.Id == id && item.Kind == SavedTextKind.Password);
         if (entry == null) return "Lösenordet finns inte längre bland sparade förslag.";
+        if (await savedTextFieldReader.ReadInsertionFieldAsync() != field || !cfg.SpecificSuggestionsEnabled
+            || desktopSessionSuspended || passwordPicker != picker || !picker.IsVisible || !picker.IsUnlocked
+            || !Native.CanSendInput() || Native.ModifierDown || Native.InputTarget() != target) return targetChanged;
         var value = SavedTextStore.Open(entry);
         if (value == null) return "Kunde inte öppna det sparade lösenordet.";
         try
         {
-            if (savedTextFieldReader.ReadInsertionField() != field) return targetChanged;
             if (!Native.InsertSavedText(value, target, replaceValue: true))
                 return "Windows kunde inte fylla i lösenordet.";
             completedPasswordField = field;
