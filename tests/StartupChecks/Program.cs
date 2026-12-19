@@ -6615,6 +6615,22 @@ static partial class StartupChecks
         finally { directory.Delete(true); }
     }
 
+    // Exercise SoftKey's hook without moving the pointer or sending Windows input.
+    static void SimulateMouseDown(KeyboardWindow keyboard, Native.POINT point)
+    {
+        var hookDataType = typeof(KeyboardWindow).GetNestedType("MouseHookData", BindingFlags.NonPublic);
+        IntPtr click = Marshal.AllocHGlobal(Marshal.SizeOf(hookDataType));
+        try
+        {
+            var data = Activator.CreateInstance(hookDataType);
+            hookDataType.GetField("Point").SetValue(data, point);
+            Marshal.StructureToPtr(data, click, false);
+            Call(keyboard, "OutsideClickHook", 0, (IntPtr)0x0201, click);
+            Pump();
+        }
+        finally { Marshal.FreeHGlobal(click); }
+    }
+
     static void SuggestionHeight(string output = null)
     {
         var profile = Directory.CreateTempSubdirectory("SoftKey-suggestion-height-");
@@ -6787,41 +6803,27 @@ static partial class StartupChecks
                 }));
             typeof(KeyboardWindow).GetField("typingTimerCompletedOneShot", Fields).SetValue(keyboard, true);
             var margin = status.PointToScreen(new Point(status.ActualWidth - 2, status.ActualHeight / 2));
-            var hookDataType = typeof(KeyboardWindow).GetNestedType("MouseHookData", BindingFlags.NonPublic);
-            IntPtr click = Marshal.AllocHGlobal(Marshal.SizeOf(hookDataType));
-            try
-            {
-                void MouseDown(Native.POINT point)
-                {
-                    var data = Activator.CreateInstance(hookDataType);
-                    hookDataType.GetField("Point").SetValue(data, point);
-                    Marshal.StructureToPtr(data, click, false);
-                    Call(keyboard, "OutsideClickHook", 0, (IntPtr)0x0201, click);
-                    Pump();
-                }
-                MouseDown(gap);
-                MouseDown(new Native.POINT { X = (int)margin.X, Y = (int)margin.Y });
-                var toolbar = Field<DragKeyWindow>(keyboard, "dragKeyWin").Surface;
-                var toolbarPoint = toolbar.PointToScreen(new Point(toolbar.ActualWidth / 2, toolbar.ActualHeight / 2));
-                MouseDown(new Native.POINT { X = (int)toolbarPoint.X, Y = (int)toolbarPoint.Y });
-                Check(status.Text == "prov" && Visible().SequenceEqual(compact),
-                    "clicking between letters, on the blank status area or on DragKey preserves the word and suggestions");
-                MouseDown(new Native.POINT { X = -32000, Y = -32000 });
-                Check(status.Text == "Redo" && Visible().Length == 0
-                    && Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
-                    "the outside-click handler clears the word, suggestions and mouse hook after an external click");
-                Check(PumpUntil(() => focusReadStarted && !FocusReadBusy()) && !phoneKey.IsVisible,
-                    "the phone shortcut stays hidden until the asynchronous focus sample verifies the text field");
-                focusRead.SetResult((field, null));
-                Check(PumpUntil(() => phoneKey.IsVisible) && status.Text == "Redo" && Visible().Length == 0,
-                    "clicking in the same external field restores the phone shortcut after a slow sample without restoring the cleared word");
-                phoneKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                var picker = Field<PhoneNumberWindow>(keyboard, "phoneNumberWindow");
-                Check(picker is { IsVisible: true }, "the recovered phone shortcut opens the number picker");
-                picker.Close();
-                Check(PumpUntil(() => phoneKey.IsVisible), "closing the picker restores the shortcut in the same writable field");
-            }
-            finally { Marshal.FreeHGlobal(click); }
+            SimulateMouseDown(keyboard, gap);
+            SimulateMouseDown(keyboard, new Native.POINT { X = (int)margin.X, Y = (int)margin.Y });
+            var toolbar = Field<DragKeyWindow>(keyboard, "dragKeyWin").Surface;
+            var toolbarPoint = toolbar.PointToScreen(new Point(toolbar.ActualWidth / 2, toolbar.ActualHeight / 2));
+            SimulateMouseDown(keyboard, new Native.POINT { X = (int)toolbarPoint.X, Y = (int)toolbarPoint.Y });
+            Check(status.Text == "prov" && Visible().SequenceEqual(compact),
+                "clicking between letters, on the blank status area or on DragKey preserves the word and suggestions");
+            SimulateMouseDown(keyboard, new Native.POINT { X = -32000, Y = -32000 });
+            Check(status.Text == "Redo" && Visible().Length == 0
+                && Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
+                "the outside-click handler clears the word, suggestions and mouse hook after an external click");
+            Check(PumpUntil(() => focusReadStarted && !FocusReadBusy()) && !phoneKey.IsVisible,
+                "the phone shortcut stays hidden until the asynchronous focus sample verifies the text field");
+            focusRead.SetResult((field, null));
+            Check(PumpUntil(() => phoneKey.IsVisible) && status.Text == "Redo" && Visible().Length == 0,
+                "clicking in the same external field restores the phone shortcut after a slow sample without restoring the cleared word");
+            phoneKey.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var picker = Field<PhoneNumberWindow>(keyboard, "phoneNumberWindow");
+            Check(picker is { IsVisible: true }, "the recovered phone shortcut opens the number picker");
+            picker.Close();
+            Check(PumpUntil(() => phoneKey.IsVisible), "closing the picker restores the shortcut in the same writable field");
 
             var staleRead = new TaskCompletionSource<(DesktopWordField, string)>();
             var freshRead = new TaskCompletionSource<(DesktopWordField, string)>();
@@ -7855,6 +7857,18 @@ static partial class StartupChecks
         }
     }
 
+    static void ShowUpdateTestKeyboard(KeyboardWindow keyboard)
+    {
+        var dwell = Field<DispatcherTimer>(keyboard, "dwellTimer");
+        dwell.Stop();
+        // KeyboardWindow.Loaded opens DragKey, which reapplies settings and starts
+        // the timer again. Stop it in the same event, before the next input tick.
+        keyboard.Loaded += (_, _) => dwell.Stop();
+        ShowOffscreen(keyboard);
+        Check(keyboard.IsLoaded && Field<DragKeyWindow>(keyboard, "dragKeyWin") != null && !dwell.IsEnabled,
+            "the update UI test keyboard cannot autoclick after DragKey loads");
+    }
+
     static void DriftStatus(string output)
     {
         var started = new UpdateActivity(78, DateTimeOffset.UtcNow, UpdateStage.Installation, UpdateOutcome.Running);
@@ -8035,10 +8049,9 @@ static partial class StartupChecks
         try
         {
             var keyboard = new KeyboardWindow(new JsonFileStorage(kbFolder));
-            Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
             try
             {
-                ShowOffscreen(keyboard);
+                ShowUpdateTestKeyboard(keyboard);
                 var current = warningSnapshot;
                 keyboard.EnableDriftStatusChecks(_ => current);
                 Check(Field<Func<Settings, SoftKeyDriftStatus.Snapshot>>(keyboard, "readDriftStatus") != null,
@@ -8089,14 +8102,15 @@ static partial class StartupChecks
     static void UpdateUiChecks(string output)
     {
         string folder = Path.Combine(Path.GetTempPath(), "SoftKey-update-ui-" + Guid.NewGuid().ToString("N"));
+        var previousGuard = Native.AdditionalInputGuard;
+        Native.AdditionalInputGuard = () => false;
         try
         {
             var storage = new JsonFileStorage(folder);
             var keyboard = new KeyboardWindow(storage);
-            Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
             try
             {
-                ShowOffscreen(keyboard);
+                ShowUpdateTestKeyboard(keyboard);
                 var indicator = Field<Border>(keyboard, "updateIndicator");
                 var headers = Field<Button[]>(keyboard, "menuHeaders");
                 var menu = Field<StackPanel>(keyboard, "menuLayer");
@@ -8225,9 +8239,15 @@ static partial class StartupChecks
 
                 void CheckOpenMenu(int index)
                 {
+                    // This test drives the actual WPF handlers directly. Don't let
+                    // unrelated desktop clicks dismiss the popup during layout.
+                    Call(keyboard, "DisposeMenuDismissHook");
                     WaitForMenuLayout(visible: true);
                     var header = headers[index];
                     string name = renderedMenuNames[index];
+                    Check(!Field<DispatcherTimer>(keyboard, "dwellTimer").IsEnabled && !Native.CanSendInput()
+                        && Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
+                        $"{name}: layout checks are isolated from real mouse input");
                     int active = Field<int>(keyboard, "openMenu");
                     Check(active == index && openPopup.IsOpen && openPanel.IsVisible,
                         $"{name}: expected menu {index}, active={active}, open={openPopup.IsOpen}, visible={openPanel.IsVisible}");
@@ -8304,8 +8324,14 @@ static partial class StartupChecks
                         Math.Abs(headers[j].TranslatePoint(default, menu).X - baselineHeaders[j].X) <= 0.1
                         && Math.Abs(headers[j].ActualWidth - baselineHeaders[j].Width) <= 0.1),
                     "switching directly from one open menu to another updates the popup cleanly with zero header shift");
-                Call(keyboard, "CloseMenu");
+                var inside = openPanel.PointToScreen(new Point(openPanel.ActualWidth / 2, openPanel.ActualHeight / 2));
+                SimulateMouseDown(keyboard, new Native.POINT { X = (int)inside.X, Y = (int)inside.Y });
+                Check(Field<int>(keyboard, "openMenu") == 2 && openPopup.IsOpen && openPanel.IsVisible,
+                    "a mouse press inside Visa does not trigger outside-click dismissal");
+                SimulateMouseDown(keyboard, new Native.POINT { X = -32000, Y = -32000 });
                 WaitForMenuLayout(visible: false);
+                Check(Field<int>(keyboard, "openMenu") == -1 && !openPopup.IsOpen && !openPanel.IsVisible,
+                    "an outside click dismisses Visa after switching from Arkiv");
                 menu.ClearValue(UIElement.IsHitTestVisibleProperty);
 
                 feed.Json = JsonForBuild(41);
@@ -8611,6 +8637,7 @@ static partial class StartupChecks
         }
         finally
         {
+            Native.AdditionalInputGuard = previousGuard;
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         }
     }
