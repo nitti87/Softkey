@@ -565,6 +565,7 @@ partial class KeyboardWindow
     void RememberDesktopKeyboardArea()
     {
         if (secureMode || !useInstalledLayout || !positionTrackingReady || desktopSessionSuspended || keyboardHidden
+            || bottomPreview != null || changingDragKeyDock
             || WindowState != WindowState.Normal || CurrentKeyboardArea() is not { } measured || cfg.KeyboardArea == measured) return;
         cfg.KeyboardArea = measured;
         positionSaveTimer.Stop();

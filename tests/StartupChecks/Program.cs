@@ -138,7 +138,7 @@ static partial class StartupChecks
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
                 var output = Directory.CreateTempSubdirectory("SoftKey-dragkey-ui-");
-                try { DragKeySettings(output.FullName); DragKeyRefreshChecks(); }
+                try { BottomDockProportions(); DragKeySettings(output.FullName); DragKeyRefreshChecks(); }
                 finally { app.Shutdown(); output.Delete(true); }
                 Console.WriteLine($"All {checks} DragKey checks passed.");
                 return 0;
@@ -4923,6 +4923,144 @@ static partial class StartupChecks
             Call(window, "FilterMainWindowCommands", args);
             Check((bool)args[4] && Native.GetWindowRect(handle, out var after) && after.Equals(bounds)
                 && window.PointToScreen(default) == origin, $"{mode}: frame message {message:X} ({value}) keeps the titleless bounds and client origin");
+        }
+    }
+
+    static void BottomDockProportions()
+    {
+        var folder = Directory.CreateTempSubdirectory("SoftKey-bottom-dock-");
+        var storage = new JsonFileStorage(folder.FullName);
+        var previousGuard = Native.AdditionalInputGuard;
+        Native.AdditionalInputGuard = () => false;
+        KeyboardWindow keyboard = null;
+        try
+        {
+            foreach (bool small in new[] { false, true })
+            {
+                storage.Save("settings.json", new Settings
+                {
+                    AutoClick = false, AlwaysOnTop = false, DragKeyPlacement = DragKeyPlacement.Floating,
+                    SmallDragKeyIcons = small, WindowWidth = 860, WindowHeight = 330,
+                    HideKeyboardTitleBar = small
+                });
+                KeyboardWindow Open()
+                {
+                    var window = new KeyboardWindow(storage) { ShowInTaskbar = false };
+                    window.EnablePreviewClose();
+                    window.Show();
+                    Pump();
+                    return window;
+                }
+                keyboard = Open();
+                Native.RECT Frame()
+                {
+                    if (!Native.GetWindowRect(new WindowInteropHelper(keyboard).Handle, out var bounds))
+                        throw new Exception("Cannot read keyboard frame");
+                    return bounds;
+                }
+                var layout = Field<Grid>(keyboard, "dragKeyLayout");
+                var cfg = Field<Settings>(keyboard, "cfg");
+                var letter = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").First(p => p.Key.Label == "a").Value;
+                var keys = Field<Grid>(keyboard, "keyboardKeyGrid");
+                var original = Frame();
+                var originalSize = keys.RenderSize;
+                var originalLetter = letter.RenderSize;
+                var originalFont = letter.FontSize;
+                var savedHeight = cfg.WindowHeight;
+                if (!WindowPositioning.TryWorkArea(original, out var area)) throw new Exception("Missing work area");
+                bool enoughSpace = area.Bottom - area.Top >= original.Bottom - original.Top + 60 * VisualTreeHelper.GetDpi(keyboard).DpiScaleY;
+                bool Preserved() => Math.Abs(keys.ActualWidth - originalSize.Width) <= 1
+                    && Math.Abs(keys.ActualHeight - originalSize.Height) <= 1
+                    && Math.Abs(letter.ActualHeight - originalLetter.Height) <= 1
+                    && Math.Abs(letter.FontSize - originalFont) < 0.2;
+                var target = layout.PointToScreen(new Point(layout.ActualWidth / 2, layout.ActualHeight - 8));
+                void Preview()
+                {
+                    Call(keyboard, "PreviewDragKeyBounds", new Rect(target, new Size(45, 28)));
+                    Pump();
+                }
+                keyboard.GetType().GetField("manualDragKeyMove", Fields).SetValue(keyboard, true);
+                Preview();
+                var expanded = Frame();
+                Check(Field<DragKeyPlacement>(keyboard, "dragKeyPreviewPlacement") == DragKeyPlacement.Bottom
+                    && Math.Abs(expanded.Bottom - original.Bottom) <= 1 && expanded.Top >= area.Top
+                    && cfg.WindowHeight == savedHeight && (!enoughSpace || (expanded.Top < original.Top && Preserved())),
+                    $"bottom preview grows upward without shrinking keys or saving the frame (small {small}, deck {originalSize} to {keys.RenderSize}, A {originalLetter} to {letter.RenderSize})");
+                Preview();
+                Check(Frame().Equals(expanded), "a stationary bottom drag does not repeatedly grow the preview");
+                Call(keyboard, "ClearDragKeyDockPreview");
+                Pump();
+                Check(Frame().Equals(original) && Preserved(), "canceling the bottom preview restores the exact frame and key size");
+                Preview();
+                keyboard.GetType().GetField("manualDragKeyMove", Fields).SetValue(keyboard, false);
+                Call(keyboard, "SetDragKeyPlacementAt", DragKeyPlacement.Bottom, 0.5, null);
+                Pump();
+                Check(Frame().Equals(expanded) && (!enoughSpace || Preserved()),
+                    $"committing the bottom preview keeps its frame and deck ({keys.RenderSize})");
+                Call(keyboard, "SetDragKeyPlacement", DragKeyPlacement.Floating);
+                Pump();
+                Check(Frame().Equals(original) && Preserved(), "undocking restores the original floating layout");
+                Call(keyboard, "ApplyDragKeyPlacementFromSettings", DragKeyPlacement.Top);
+                Pump();
+                var topSize = keys.RenderSize;
+                Call(keyboard, "ApplyDragKeyPlacementFromSettings", DragKeyPlacement.Bottom);
+                Pump();
+                Check(!enoughSpace || Math.Abs(keys.ActualHeight - topSize.Height) <= 1,
+                    $"moving from the menu band to the bottom preserves the deck ({topSize} to {keys.RenderSize})");
+                cfg.SmallDragKeyIcons = !small;
+                Call(keyboard, "ApplyDragKeyPlacementFromSettings", DragKeyPlacement.Bottom);
+                Pump();
+                Check(!enoughSpace || Math.Abs(keys.ActualHeight - topSize.Height) <= 1,
+                    "switching the bottom toolbar size accounts for its new row height");
+                var docked = Frame();
+                var dockedSize = keys.RenderSize;
+                keyboard.CloseForDesktopTransition();
+                keyboard = Open();
+                var restored = Field<Grid>(keyboard, "keyboardKeyGrid");
+                Check(Math.Abs(restored.ActualHeight - dockedSize.Height) <= 1 && Frame().Equals(docked),
+                    $"a bottom dock survives restart without growth (small {small}, deck {dockedSize} to {restored.RenderSize})");
+                Call(keyboard, "ApplyDragKeyPlacementFromSettings", DragKeyPlacement.Floating);
+                Pump();
+                Check(!enoughSpace || Math.Abs(restored.ActualHeight - dockedSize.Height) <= 1,
+                    "undocking after restart preserves the restored key height");
+
+                var handle = new WindowInteropHelper(keyboard).Handle;
+                Native.MoveWithoutActivation(handle, original.Left, area.Top);
+                Pump();
+                var atTop = Frame();
+                layout = Field<Grid>(keyboard, "dragKeyLayout");
+                target = layout.PointToScreen(new Point(layout.ActualWidth / 2, layout.ActualHeight - 8));
+                keyboard.GetType().GetField("manualDragKeyMove", Fields).SetValue(keyboard, true);
+                Preview();
+                target = layout.PointToScreen(new Point(layout.ActualWidth / 2, layout.ActualHeight - 8));
+                Preview();
+                Check(Frame().Top == area.Top && Frame().Bottom <= area.Bottom
+                    && Field<DragKeyPlacement>(keyboard, "dragKeyPreviewPlacement") == DragKeyPlacement.Bottom
+                    && (!enoughSpace || Frame().Bottom > atTop.Bottom),
+                    "at the upper edge the preview grows downward and also accepts the new bottom row");
+                keyboard.GetType().GetField("manualDragKeyMove", Fields).SetValue(keyboard, false);
+                Call(keyboard, "ClearDragKeyDockPreview");
+                Pump();
+                Check(Frame().Equals(atTop), "cancel at the upper edge restores the keyboard without drift");
+
+                Native.ResizeWithoutActivation(handle, original.Left, area.Top, original.Right - original.Left, area.Bottom - area.Top);
+                Pump();
+                var full = Frame();
+                Call(keyboard, "ApplyDragKeyPlacementFromSettings", DragKeyPlacement.Bottom);
+                Pump();
+                Check(Frame().Top >= area.Top && Frame().Bottom <= area.Bottom, "the bottom toolbar respects the work area when no extra height is available");
+                Call(keyboard, "ApplyDragKeyPlacementFromSettings", DragKeyPlacement.Floating);
+                Pump();
+                Check(Frame().Equals(full), "a constrained dock never subtracts height that was not added");
+                keyboard.CloseForDesktopTransition();
+                keyboard = null;
+            }
+        }
+        finally
+        {
+            keyboard?.CloseForDesktopTransition();
+            Native.AdditionalInputGuard = previousGuard;
+            folder.Delete(true);
         }
     }
 

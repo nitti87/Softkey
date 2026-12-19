@@ -14,6 +14,9 @@ partial class KeyboardWindow
     double dragKeyPreviewPosition;
     bool manualDragKeyMove;
     bool changingDragKeyDock;
+    readonly record struct DockFrame(Native.RECT Bounds, double KeyHeight, Point LayoutOrigin, Size LayoutSize);
+    DockFrame? bottomPreview;
+    (DragKeyPlacement Placement, Native.RECT Original, Native.RECT Docked)? bottomReturn;
     bool hasFloatingDragKeyPosition;
     (Size Body, double ToolbarWidth, int FontPercent, bool HorizontalSuggestions, bool Emoji)? separateTopRow;
 
@@ -148,6 +151,13 @@ partial class KeyboardWindow
         var placement = match.Placement;
         if (placement == dragKeyPreviewPlacement && Math.Abs(match.Position - dragKeyPreviewPosition) < 0.000001) return;
         bool changedEdge = dragKeyPreviewPlacement != placement;
+        if (changedEdge && bottomPreview != null) ClearDragKeyDockPreview();
+        if (changedEdge && placement == DragKeyPlacement.Bottom)
+        {
+            // A previous preview on another edge must not affect the measured key height.
+            dragKeyDockPreview.Visibility = Visibility.Collapsed;
+            bottomPreview = MeasureDockFrame();
+        }
         dragKeyPreviewPlacement = placement;
         if (changedEdge) RefreshDragKeyStatus();
         dragKeyPreviewPosition = match.Position;
@@ -160,6 +170,7 @@ partial class KeyboardWindow
         dragKeyDockPreview.SetPlacement(placement);
         dragKeyDockPreview.SetDockScale(ToolbarDockScale);
         dragKeyDockPreview.Visibility = Visibility.Visible;
+        if (changedEdge && bottomPreview is { } before) FitDockHeight(before);
     }
 
     void ClearDragKeyDockPreview()
@@ -168,6 +179,47 @@ partial class KeyboardWindow
         RefreshDragKeyStatus();
         dragKeyPreviewPosition = 0;
         if (dragKeyDockPreview != null) dragKeyDockPreview.Visibility = Visibility.Collapsed;
+        if (bottomPreview is { } before)
+        {
+            RestoreDockFrame(before.Bounds);
+            bottomPreview = null;
+        }
+    }
+
+    DockFrame? MeasureDockFrame()
+    {
+        if (secureMode || !IsVisible || WindowState != WindowState.Normal) return null;
+        UpdateLayout();
+        if (!Native.GetWindowRect(new WindowInteropHelper(this).Handle, out var bounds)) return null;
+        return new DockFrame(bounds, keyboardKeyGrid.ActualHeight, dragKeyLayout.PointToScreen(default), dragKeyLayout.RenderSize);
+    }
+
+    bool RestoreDockFrame(Native.RECT bounds)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (WindowState != WindowState.Normal || !Native.ResizeWithoutActivation(handle, bounds.Left, bounds.Top,
+                bounds.Right - bounds.Left, bounds.Bottom - bounds.Top)) return false;
+        UpdateLayout();
+        RefreshDragKeyScale();
+        UpdateLayout();
+        return true;
+    }
+
+    void FitDockHeight(DockFrame before)
+    {
+        // The menu can share the top row and its font follows the keys. Measure the
+        // actual deck after reflow instead of assuming a fixed toolbar height.
+        UpdateLayout();
+        var handle = new WindowInteropHelper(this).Handle;
+        var scale = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice.M22;
+        for (int pass = 0; pass < 4; pass++)
+        {
+            int change = (int)Math.Round((before.KeyHeight - keyboardKeyGrid.ActualHeight) * scale);
+            if (change == 0 || !Native.GetWindowRect(handle, out var current)) break;
+            change = Math.Max(change, (int)Math.Ceiling(MinHeight * scale) - (current.Bottom - current.Top));
+            var target = AdjustKeyboardHeight(current, change);
+            if (target.Equals(current) || !RestoreDockFrame(target)) break;
+        }
     }
 
     void SetDragKeyPlacement(DragKeyPlacement placement)
@@ -182,45 +234,53 @@ partial class KeyboardWindow
         _ => 0
     };
 
-    void SetDragKeyPlacementAt(DragKeyPlacement placement, double position, WindowPosition floatingOrigin = null)
+    bool SetDragKeyPlacementAt(DragKeyPlacement placement, double position, WindowPosition floatingOrigin = null)
     {
-        if (desktopSessionSuspended || !Enum.IsDefined(placement) || mainWindowActionsLocked || changingDragKeyDock) return;
+        if (desktopSessionSuspended || !Enum.IsDefined(placement) || mainWindowActionsLocked || changingDragKeyDock) return false;
         var returnPosition = dragKeyMoveStartPosition;
-        if (!CancelMouseAction()) return;
+        // Committing a bottom preview keeps its expanded frame through cancellation
+        // of the drag gesture. Other cancellations restore the original frame.
+        var preview = placement == DragKeyPlacement.Bottom ? bottomPreview : null;
+        if (preview != null) bottomPreview = null;
+        if (!CancelMouseAction())
+        {
+            if (preview != null) bottomPreview = preview;
+            return false;
+        }
         CloseMenu();
         var previous = cfg.DragKeyPlacement;
         CaptureWindowPositions();
         if (previous == DragKeyPlacement.Floating && placement != DragKeyPlacement.Floating && returnPosition != null)
             cfg.DragKeyPosition = returnPosition;
         position = double.IsFinite(position) ? Math.Clamp(position, 0, 1) : 0;
-        if (previous == placement && SavedDockPosition(placement) == position) { UpdateDragKeyPresentation(); return; }
-        bool undocking = previous != DragKeyPlacement.Floating && placement == DragKeyPlacement.Floating;
-        changingDragKeyDock = true;
-        try
-        {
-            cfg.DragKeyPlacement = placement;
-            if (secureMode) UpdateKeyboardMinimumSize();
-            if (undocking)
-                hasFloatingDragKeyPosition = false; // Restore the saved pre-drag position when undocking.
-            if (placement == DragKeyPlacement.Top) cfg.DragKeyTopPosition = position;
-            else if (placement == DragKeyPlacement.Bottom) cfg.DragKeyBottomPosition = position;
-            else if (placement == DragKeyPlacement.Left) cfg.DragKeyLeftPosition = position;
-            else if (placement == DragKeyPlacement.Right) cfg.DragKeyRightPosition = position;
-            // Reflow inside the existing frame, matching the live preview without a resize or jump.
-            UpdateDragKeyPresentation(floatingOrigin);
-            cfg.WindowWidth = Width - DockWidth(placement);
-            cfg.WindowHeight = Height + hiddenHeaderHeight - DockHeight(placement);
-        }
-        finally { changingDragKeyDock = false; }
+        if (previous == placement && SavedDockPosition(placement) == position) { UpdateDragKeyPresentation(); return true; }
+        if (placement == DragKeyPlacement.Top) cfg.DragKeyTopPosition = position;
+        else if (placement == DragKeyPlacement.Bottom) cfg.DragKeyBottomPosition = position;
+        else if (placement == DragKeyPlacement.Left) cfg.DragKeyLeftPosition = position;
+        else if (placement == DragKeyPlacement.Right) cfg.DragKeyRightPosition = position;
+        ChangeDragKeyPlacement(placement, floatingOrigin, preview, fromSettings: false);
         SavePositionInBackground();
         SuppressCurrentDwell();
+        return true;
     }
 
     void ApplyDragKeyPlacementFromSettings(DragKeyPlacement placement)
     {
-        if (desktopSessionSuspended || !Enum.IsDefined(placement) || changingDragKeyDock || cfg.DragKeyPlacement == placement) return;
+        if (desktopSessionSuspended || !Enum.IsDefined(placement) || changingDragKeyDock) return;
+        if (cfg.DragKeyPlacement == placement && placement != DragKeyPlacement.Bottom)
+        {
+            ApplyDragKeyButtons();
+            return;
+        }
+        if (cfg.DragKeyPlacement != placement) CaptureWindowPositions();
+        ChangeDragKeyPlacement(placement, null, null, fromSettings: true);
+    }
+
+    void ChangeDragKeyPlacement(DragKeyPlacement placement, WindowPosition floatingOrigin, DockFrame? preview, bool fromSettings)
+    {
         var previous = cfg.DragKeyPlacement;
-        CaptureWindowPositions();
+        var before = preview ?? (previous == DragKeyPlacement.Bottom || placement == DragKeyPlacement.Bottom
+            ? MeasureDockFrame() : null);
         changingDragKeyDock = true;
         try
         {
@@ -228,11 +288,28 @@ partial class KeyboardWindow
             if (secureMode) UpdateKeyboardMinimumSize();
             if (previous != DragKeyPlacement.Floating && placement == DragKeyPlacement.Floating)
                 hasFloatingDragKeyPosition = false;
-            UpdateDragKeyPresentation();
+            if (!fromSettings || previous != placement) UpdateDragKeyPresentation(floatingOrigin);
+            if (fromSettings) ApplyDragKeyButtons();
+            if (before is { } frame)
+            {
+                // A work-area limit can leave only part of the requested space.
+                // Restore the exact previous bounds unless the user has since moved or resized.
+                if (bottomReturn is not { } saved || saved.Placement != placement || !saved.Docked.Equals(frame.Bounds)
+                    || !RestoreDockFrame(saved.Original))
+                    FitDockHeight(frame);
+                if (placement != DragKeyPlacement.Bottom) bottomReturn = null;
+                else if (Native.GetWindowRect(new WindowInteropHelper(this).Handle, out var docked))
+                {
+                    if (previous != DragKeyPlacement.Bottom) bottomReturn = (previous, frame.Bounds, docked);
+                    else if (bottomReturn is { } prior && prior.Docked.Equals(frame.Bounds))
+                        bottomReturn = (prior.Placement, prior.Original, docked);
+                }
+            }
             cfg.WindowWidth = Width - DockWidth(placement);
             cfg.WindowHeight = Height + hiddenHeaderHeight - DockHeight(placement);
         }
         finally { changingDragKeyDock = false; }
+        if (before != null) RememberDesktopKeyboardArea();
     }
 
     void UpdateDragKeyPresentation(WindowPosition floatingOrigin = null)
@@ -343,29 +420,36 @@ partial class KeyboardWindow
         bool moveToolbar = mouseActions.IsWindowDragging && draggedWindow == dragKeyWin;
         bool movedEmoji = mouseActions.IsWindowDragging && draggedWindow == emojiPickerWin;
         bool movedWindow = mouseActions.IsWindowDragging;
-        var returnPosition = dragKeyMoveStartPosition;
         var placement = dragKeyPreviewPlacement;
         double position = dragKeyPreviewPosition;
+        if (moveToolbar && placement != DragKeyPlacement.Floating && !mainWindowActionsLocked && !desktopSessionSuspended)
+            return SetDragKeyPlacementAt(placement, position);
         bool released = CancelMouseAction();
-        if (released && moveToolbar && placement != DragKeyPlacement.Floating)
-        {
-            dragKeyMoveStartPosition = returnPosition;
-            try { SetDragKeyPlacementAt(placement, position); }
-            finally { dragKeyMoveStartPosition = null; }
-        }
-        else if (released && movedWindow && !movedEmoji) SavePositionInBackground();
+        if (released && movedWindow && !movedEmoji) SavePositionInBackground();
         return released;
     }
 
     DragKeyDockMatch DockMatchFor(Rect screenBounds)
     {
         if (WindowState != WindowState.Normal || !IsVisible) return new(DragKeyPlacement.Floating, 0);
-        Point start = dragKeyLayout.PointFromScreen(screenBounds.TopLeft);
-        Point end = dragKeyLayout.PointFromScreen(screenBounds.BottomRight);
+        // Keep the drop zones anchored while the preview moves the window upward.
+        Vector shift = bottomPreview is { } frame ? dragKeyLayout.PointToScreen(default) - frame.LayoutOrigin : default;
+        Point start = dragKeyLayout.PointFromScreen(screenBounds.TopLeft + shift);
+        Point end = dragKeyLayout.PointFromScreen(screenBounds.BottomRight + shift);
         double headerHeight = desktopHeaderBand?.IsVisible == true
             ? desktopHeaderBand.ActualHeight + headerSpacing.ActualHeight : 0;
-        return DragKeyDocking.Find(new Rect(start, end), dragKeyLayout.RenderSize, dragKeyPreviewPlacement,
+        var match = DragKeyDocking.Find(new Rect(start, end), bottomPreview?.LayoutSize ?? dragKeyLayout.RenderSize, dragKeyPreviewPlacement,
             ToolbarDockScale, ToolbarSize, SideDockHeight, headerHeight, allowBottom: !secureMode);
+        // At the top of the screen the preview grows down. Accept a drop on the
+        // newly visible row as well as on the original activation zone.
+        if (bottomPreview != null && match.Placement == DragKeyPlacement.Floating)
+        {
+            var live = DragKeyDocking.Find(new Rect(dragKeyLayout.PointFromScreen(screenBounds.TopLeft),
+                dragKeyLayout.PointFromScreen(screenBounds.BottomRight)), dragKeyLayout.RenderSize, dragKeyPreviewPlacement,
+                ToolbarDockScale, ToolbarSize, SideDockHeight, headerHeight);
+            if (live.Placement == DragKeyPlacement.Bottom) return live;
+        }
+        return match;
     }
 
     void TryDockDragKey()
@@ -374,7 +458,6 @@ partial class KeyboardWindow
         PreviewDragKeyBounds(new Rect(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top));
         var placement = dragKeyPreviewPlacement;
         double position = dragKeyPreviewPosition;
-        ClearDragKeyDockPreview();
         if (placement != DragKeyPlacement.Floating) SetDragKeyPlacementAt(placement, position);
     }
 }

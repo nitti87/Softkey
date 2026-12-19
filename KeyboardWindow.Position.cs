@@ -94,6 +94,7 @@ partial class KeyboardWindow
 
     void RememberWindowPosition(Window window)
     {
+        if (window == this && bottomPreview != null) return;
         if (desktopSessionSuspended || !positionTrackingReady || changingKeyboardHeader
             || window?.IsVisible != true || window.WindowState != WindowState.Normal) return;
         if (window == dragKeyWin && (cfg.DragKeyPlacement != DragKeyPlacement.Floating || !hasFloatingDragKeyPosition)) return;

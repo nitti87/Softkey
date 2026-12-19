@@ -94,14 +94,12 @@ partial class KeyboardWindow
         (cfg.RightDragEnabled, cfg.MiddleDragEnabled, cfg.SmallDragKeyIcons, cfg.DragKeyButtonGap, cfg.DragKeyGroupGap)
             = (right, middle, smallIcons, buttonGap, groupGap);
         ApplyDragKeyPlacementFromSettings(placement);
-        ApplyDragKeyButtons();
         if (!SaveSettings())
         {
             (cfg.RightDragEnabled, cfg.MiddleDragEnabled, cfg.SmallDragKeyIcons, cfg.DragKeyButtonGap, cfg.DragKeyGroupGap)
                 = (previous.RightDragEnabled, previous.MiddleDragEnabled, previous.SmallDragKeyIcons,
                     previous.DragKeyButtonGap, previous.DragKeyGroupGap);
             ApplyDragKeyPlacementFromSettings(previous.DragKeyPlacement);
-            ApplyDragKeyButtons();
             return false;
         }
         if (useInstalledLayout)
