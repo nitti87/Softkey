@@ -9041,7 +9041,8 @@ static partial class StartupChecks
             finally { if (settingsWin.IsVisible) settingsWin.Close(); }
 
             var inserted = new List<string>();
-            var pickerWin = new EmojiPickerWindow(new[] { "☕" }, false, true, symbol => inserted.Add(symbol));
+            bool saveAllowed = true;
+            var pickerWin = new EmojiPickerWindow(new[] { "☕" }, false, true, inserted.Add, saveFavorites: _ => saveAllowed);
             try
             {
                 ShowOffscreen(pickerWin);
@@ -9052,6 +9053,7 @@ static partial class StartupChecks
                 var nextPageButton = Descendants<Button>(pickerWin).First(b => AutomationProperties.GetName(b) == "Nästa sida");
                 var pickerGrid = Field<EmojiArrowGrid>(pickerWin, "emojiGrid");
                 var pageLabel = Field<TextBlock>(pickerGrid, "pageLabel");
+                string PageText() => new TextRange(pageLabel.ContentStart, pageLabel.ContentEnd).Text;
                 var previewNameText = Field<TextBlock>(pickerWin, "previewNameText");
                 var pageOneFirst = Field<Button[]>(pickerGrid, "cells")[0];
                 var pageOneFirstEntry = (EmojiEntry)pageOneFirst.Tag;
@@ -9075,13 +9077,18 @@ static partial class StartupChecks
                     && !pickerWin.IsMoveAreaAt(closeScreen)
                     && closeButton.BorderThickness == new Thickness(0)
                     && Equals(closeButton.Background, Brushes.Transparent)
-                    && Math.Abs(pageOneFirst.ActualWidth - 68) < 0.5
-                    && Math.Abs(pageOneFirst.ActualHeight - 58) < 0.5
-                    && pageOneFirst.Margin == new Thickness(0)
-                    && pageLabel.Text.StartsWith("Sida 1 av ", StringComparison.Ordinal)
-                    && nextPageButton.ActualWidth >= 120 && nextPageButton.ActualHeight >= 42
                     && !Descendants<ScrollViewer>(pickerWin).Any(),
-                    "the emoji picker has a draggable header, 68x58 tiles, large pager buttons, frameless close button and zero scrollbars");
+                    "the emoji picker has a draggable header, frameless close button and zero scrollbars");
+                Check(Math.Abs(pageOneFirst.ActualWidth - 60) <= 1
+                    && Math.Abs(pageOneFirst.ActualHeight - 50) <= 1
+                    && pickerWin.ActualWidth <= 440 && pickerWin.ActualHeight <= 526
+                    && Field<Button[]>(pickerGrid, "cells").Length == 12 && pageOneFirst.Margin == new Thickness(0),
+                    $"compact picker ({pickerWin.RenderSize} including shadow) has 12 tiles of size {pageOneFirst.RenderSize}");
+                Check(nextPageButton.ActualWidth >= 120 && nextPageButton.ActualHeight >= 41
+                    && !prevPageButton.IsEnabled && nextPageButton.IsEnabled,
+                    $"only the next page is enabled at the start, button size {nextPageButton.RenderSize}");
+                Check(PageText().StartsWith("Sida 1 av ", StringComparison.Ordinal),
+                    $"the page counter starts on page 1 ({PageText()})");
 
                 pageOneFirst.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
                 Pump();
@@ -9091,24 +9098,30 @@ static partial class StartupChecks
                 nextPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
                 var pageTwoFirstEntry = (EmojiEntry)Field<Button[]>(pickerGrid, "cells")[0].Tag;
-                Check(pageLabel.Text.StartsWith("Sida 2 av ", StringComparison.Ordinal)
+                Check(PageText().StartsWith("Sida 2 av ", StringComparison.Ordinal)
                     && prevPageButton.IsEnabled
                     && pageTwoFirstEntry.Symbol != pageOneFirstEntry.Symbol,
-                    $"clicking Nästa sida advances the emoji grid cleanly ({pageLabel.Text})");
+                    $"clicking Nästa sida advances the emoji grid cleanly ({PageText()})");
                 prevPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
-                Check(pageLabel.Text.StartsWith("Sida 1 av ", StringComparison.Ordinal),
+                Check(PageText().StartsWith("Sida 1 av ", StringComparison.Ordinal),
                     "clicking Föregående sida returns cleanly to page 1");
 
                 void Category(string name) => Descendants<Button>(pickerWin).Single(b => AutomationProperties.GetName(b) == name)
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var tiles = Field<Button[]>(pickerGrid, "cells");
+                var shortcuts = Field<EmojiArrowGrid>(pickerWin, "favoriteGrid");
+                var pins = Field<Button[]>(shortcuts, "cells");
+                Check(pins.Length == 6 && shortcuts.TotalCount == 0, "a fresh profile starts with no invented favorites");
+                Category("Favoriter");
+                Category("Lägg till");
+                Check(pickerGrid.TotalCount == EmojiCatalog.All.Length, "adding from empty Favorites opens the catalog");
                 Category("Ansikten & känslor");
-                var face = Field<Button[]>(pickerGrid, "cells")[17];
-                face.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
-                Pump(220);
-                if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-picker.png"));
-                Category("Fäst");
+                Category("Nästa sida");
+                var face = tiles.Single(t => t.Tag is EmojiEntry { Symbol: "🥰" });
                 face.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(pins[0].Tag is EmojiEntry { Symbol: "🥰" } && inserted.Count == 0,
+                    "adding survives category and page changes without inserting the chosen emoji");
                 Category("Favoriter");
                 Check(pageOneFirst.Tag is EmojiEntry { Symbol: "🥰" } && inserted.Count == 0,
                     "pinning a favorite leaves the foreground document untouched");
@@ -9117,6 +9130,55 @@ static partial class StartupChecks
                 Check(pickerGrid.TotalCount == 0 && inserted.Count == 0, "unpinning leaves the document untouched");
                 Category("Senast använda");
                 Check(pageOneFirst.Tag is EmojiEntry { Symbol: "☕" }, "recent emoji history stays independent of favorites");
+                Category("Fäst");
+                saveAllowed = false;
+                pageOneFirst.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(shortcuts.TotalCount == 0 && previewNameText.Text.Contains("kunde inte sparas") && inserted.Count == 0,
+                    "a failed save leaves the row unchanged and does not insert text");
+                saveAllowed = true;
+                pageOneFirst.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(shortcuts.TotalCount == 1 && inserted.Count == 0, "retrying a failed save pins the emoji safely");
+                var sample = new[] { "❤️", "😂", "👍", "😘", "🙏", "🔥" };
+                foreach (string symbol in sample.Reverse())
+                {
+                    Category("Alla emojis");
+                    Category("Fäst");
+                    pickerGrid.StepPage(Array.FindIndex(EmojiCatalog.All, e => e.Symbol == symbol) / tiles.Length);
+                    tiles.Single(t => t.Tag is EmojiEntry e && e.Symbol == symbol).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                Category("Favoriter");
+                Check(pickerGrid.TotalCount == 7 && pins.Select(b => ((EmojiEntry)b.Tag).Symbol).SequenceEqual(sample)
+                    && tiles[6].Tag is EmojiEntry { Symbol: "☕" }, "all favorites stay accessible beyond the six newest shortcuts");
+                Category("Ansikten & känslor");
+                Category("Nästa sida");
+                Category("Sök bland alla emojis");
+                Pump(200);
+                face.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+                nextPageButton.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+                Pump(230);
+                var done = Field<Button>(pickerWin, "finishSearchButton");
+                Check(done.IsVisible && done.Foreground is SolidColorBrush doneInk && doneInk.Color == Colors.White
+                    && done.Background is SolidColorBrush doneFace && doneFace.Color.R < 100
+                    && Descendants<System.Windows.Shapes.Path>(done).Single().Stroke == done.Foreground,
+                    "Klar keeps white text and checkmark on graphite when search opens");
+                Check(PageText() == "Sida 2 av 7" && AutomationProperties.GetName(pageLabel) == PageText()
+                    && pickerGrid.RangeText == "13–24 av 75"
+                    && nextPageButton.Foreground is SolidColorBrush fg && fg.Color == Colors.White,
+                    "page two highlights Nästa and announces the same page number it displays");
+                if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-picker.png"));
+                nextPageButton.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseLeaveEvent });
+                pickerGrid.StepPage(6);
+                Check(!nextPageButton.IsEnabled && prevPageButton.IsEnabled && pickerGrid.RangeText == "73–75 av 75",
+                    "the final partial page disables Nästa");
+                Category("Lägg till");
+                pins[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Category("Favoriter");
+                Check(pickerGrid.TotalCount == 7 && inserted.Count == 0, "repinning never duplicates or silently removes a favorite");
+                Category("Lossa");
+                Category("Avbryt");
+                pins[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(inserted.SequenceEqual(new[] { "❤️" }) && pickerGrid.TotalCount == 7, "a shortcut inserts once after cancelling removal");
+                inserted.Clear();
                 Category("Alla emojis");
 
                 searchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -9187,6 +9249,11 @@ static partial class StartupChecks
                     Check(pickerWin.SearchQuery.Equals("kaffe", StringComparison.OrdinalIgnoreCase) && externalKeySends == 0,
                         "typing on SoftKey while emoji search is active updates the emoji query without sending keys to the background window");
                     if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-search.png"));
+                    Category("Lägg till");
+                    pageOneFirst.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(pins[0].Tag is EmojiEntry { Symbol: "☕" } && inserted.Count == 0 && pickerWin.SearchQuery.Length == 5,
+                        "repinning from search promotes an older favorite without losing the query");
+                    Category("Sök bland alla emojis");
                     Category("Klar");
                     Check(!pickerWin.IsSearchModeActive && pickerWin.IsVisible && pickerWin.SearchQuery.Length == 5,
                         "Klar resumes regular typing without closing the picker or losing results");
@@ -9256,13 +9323,22 @@ static partial class StartupChecks
                 var reopenedPicker = Field<EmojiPickerWindow>(desktop, "emojiPickerWin");
                 Descendants<Button>(reopenedPicker).Single(b => AutomationProperties.GetName(b) == "Favoriter")
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(Field<EmojiArrowGrid>(reopenedPicker, "emojiGrid").TotalCount == 1,
+                Check(Field<EmojiArrowGrid>(reopenedPicker, "emojiGrid").TotalCount == 1
+                    && Field<EmojiArrowGrid>(reopenedPicker, "favoriteGrid").TotalCount == 1,
                     "the reopened picker retains pinned favorites");
                 Native.GetWindowRect(new WindowInteropHelper(reopenedPicker).Handle, out var reopenedBounds);
                 Check(!reopenedPicker.HasManualPosition
                     && reopenedBounds.Left == defaultBounds.Left
                     && reopenedBounds.Top == defaultBounds.Top,
                     "reopening EmojiPickerWindow restores its default position beside the keyboard");
+                var reloaded = new KeyboardWindow(new JsonFileStorage(profile.FullName));
+                try
+                {
+                    Field<DispatcherTimer>(reloaded, "dwellTimer").Stop();
+                    Check(reloaded.CurrentSettingsSnapshot().FavoriteEmojis?.Single() == favorite,
+                        "a fresh keyboard reads the pinned emoji from the saved profile");
+                }
+                finally { reloaded.CloseForDesktopTransition(); }
             }
             finally { Call(desktop, "CloseEmojiPicker", false); }
         }

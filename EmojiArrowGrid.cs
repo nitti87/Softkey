@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -57,7 +59,7 @@ sealed class EmojiArrowGrid : Grid
         double tileCornerRadius,
         bool flashOnClick,
         Action<EmojiEntry> onPick,
-        bool colorEnabled = true, bool wide = false)
+        bool colorEnabled = true, bool wide = false, bool showPager = true)
     {
         this.columns = columns;
         this.visibleRows = visibleRows;
@@ -131,7 +133,7 @@ sealed class EmojiArrowGrid : Grid
 
         emptyLabel = new TextBlock
         {
-            FontSize = 12,
+            FontSize = wide ? 14 : 12,
             Foreground = SoftKeyPopupDesign.SecondaryText,
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
@@ -165,6 +167,13 @@ sealed class EmojiArrowGrid : Grid
         stage.MouseLeave += (_, _) => HoveredEntryChanged?.Invoke(null);
         Children.Add(stage);
 
+        Loaded += (_, _) =>
+        {
+            double dpi = CurrentDpiScale();
+            if (Math.Abs(dpi - renderedDpiScale) > 0.01) RenderVisibleSlice(slideDirection: 0);
+        };
+        if (!showPager) return;
+
         prevButton = CreatePagerButton("Föregående sida", "M 9.5,3.5 L 5,8 L 9.5,12.5", () => StepPage(-1));
         nextButton = CreatePagerButton("Nästa sida", "M 5.5,3.5 L 10,8 L 5.5,12.5", () => StepPage(1));
         pageLabel = new TextBlock
@@ -175,24 +184,30 @@ sealed class EmojiArrowGrid : Grid
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center,
             MinWidth = 42,
-            Margin = new Thickness(4, 0, 4, 0),
-            Text = "1 / 1"
+            Margin = new Thickness(4, 0, 4, 0)
         };
 
         if (wide)
         {
             var pager = new Grid();
             pager.ColumnDefinitions.Add(new ColumnDefinition());
-            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(138) });
+            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(118) });
             pager.ColumnDefinitions.Add(new ColumnDefinition());
             pageLabel.FontSize = 15;
+            pageLabel.FontWeight = FontWeights.Normal;
             pageLabel.Foreground = SoftKeyPopupDesign.PrimaryText;
             SetColumn(pageLabel, 1);
             SetColumn(nextButton, 2);
             pager.Children.Add(prevButton);
             pager.Children.Add(pageLabel);
             pager.Children.Add(nextButton);
-            PagerControl = new Border { Child = pager, Margin = new Thickness(0, 12, 0, 0) };
+            PagerControl = new Border
+            {
+                Child = pager, Margin = new Thickness(0, 10, 0, 0),
+                Padding = new Thickness(3), CornerRadius = new CornerRadius(25),
+                Background = SoftKeyPopupDesign.TitleBarSurface,
+                BorderBrush = FrozenBrush(0xD6, 0xD1, 0xCA), BorderThickness = new Thickness(1)
+            };
         }
         else PagerControl = new Border
         {
@@ -211,11 +226,6 @@ sealed class EmojiArrowGrid : Grid
             }
         };
 
-        Loaded += (_, _) =>
-        {
-            double dpi = CurrentDpiScale();
-            if (Math.Abs(dpi - renderedDpiScale) > 0.01) RenderVisibleSlice(slideDirection: 0);
-        };
     }
 
     int PageSize => columns * visibleRows;
@@ -281,7 +291,7 @@ sealed class EmojiArrowGrid : Grid
         emptyLabel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
 
         renderedDpiScale = CurrentDpiScale();
-        double iconDip = Math.Round(cellSize * (wide ? 0.70 : 0.60));
+        double iconDip = Math.Round(cellSize * (wide ? 0.76 : 0.60));
         int startIndex = currentPage * PageSize;
         EmojiEntry hoveredEntry = null;
         for (int i = 0; i < cells.Length; i++)
@@ -323,9 +333,20 @@ sealed class EmojiArrowGrid : Grid
             gridSlide.X = 0;
         }
 
-        SetPagerState(prevButton, currentPage > 0);
-        SetPagerState(nextButton, currentPage < totalPages - 1);
-        pageLabel.Text = wide ? $"Sida {currentPage + 1} av {totalPages}" : $"{currentPage + 1} / {totalPages}";
+        if (PagerControl != null)
+        {
+            SetPagerState(prevButton, currentPage > 0);
+            SetPagerState(nextButton, currentPage < totalPages - 1);
+            if (wide)
+            {
+                pageLabel.Inlines.Clear();
+                pageLabel.Inlines.Add(new Run("Sida "));
+                pageLabel.Inlines.Add(new Run((currentPage + 1).ToString()) { FontWeight = FontWeights.Bold });
+                pageLabel.Inlines.Add(new Run($" av {totalPages}"));
+                AutomationProperties.SetName(pageLabel, $"Sida {currentPage + 1} av {totalPages}");
+            }
+            else pageLabel.Text = $"{currentPage + 1} / {totalPages}";
+        }
 
         if (!hasItems)
         {
@@ -393,6 +414,14 @@ sealed class EmojiArrowGrid : Grid
 
     Button CreatePagerButton(string label, string iconData, Action onClick)
     {
+        if (wide)
+        {
+            bool previous = label == "Föregående sida";
+            var pill = CreatePill(previous ? "Föregående" : "Nästa", iconData, iconRight: !previous);
+            AutomationProperties.SetName(pill, label);
+            pill.Click += (_, _) => onClick();
+            return pill;
+        }
         var button = new Button
         {
             Width = 30,
@@ -418,24 +447,6 @@ sealed class EmojiArrowGrid : Grid
                 IsHitTestVisible = false
             }
         };
-        if (wide)
-        {
-            bool previous = label == "Föregående sida";
-            var arrow = (FrameworkElement)button.Content;
-            button.Content = null;
-            arrow.Margin = new Thickness(previous ? 0 : 10, 0, previous ? 10 : 0, 0);
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            if (previous) row.Children.Add(arrow);
-            row.Children.Add(new TextBlock { Text = previous ? "Föregående" : "Nästa", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            if (!previous) row.Children.Add(arrow);
-            button.Content = row;
-            button.Width = double.NaN;
-            button.Height = 44;
-            button.BorderThickness = new Thickness(1);
-            button.BorderBrush = TileBorderIdle;
-            button.Background = SoftKeyPopupDesign.CardSurface;
-            button.Template = SoftKeyButtonDesign.ButtonTemplate(9);
-        }
         AutomationProperties.SetName(button, label);
         button.MouseEnter += (_, _) =>
         {
@@ -444,9 +455,56 @@ sealed class EmojiArrowGrid : Grid
         };
         button.MouseLeave += (_, _) =>
         {
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, wide ? SoftKeyPopupDesign.CardSurface : Brushes.Transparent);
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, Brushes.Transparent);
         };
         button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    static readonly Brush Graphite = FrozenBrush(0x35, 0x39, 0x3D);
+    static readonly Brush GraphiteHover = FrozenBrush(0x49, 0x50, 0x55);
+    static readonly Brush GraphitePressed = FrozenBrush(0x20, 0x24, 0x27);
+
+    internal static Button CreatePill(string label, string geometry, bool iconRight = false, bool primary = false)
+    {
+        var icon = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse(geometry), Width = primary ? 18 : 12, Height = 14,
+            Stretch = Stretch.Uniform, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(iconRight ? 8 : 0, 0, iconRight ? 0 : 8, 0)
+        };
+        var offset = new TranslateTransform();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false, RenderTransform = offset };
+        if (!iconRight) row.Children.Add(icon);
+        row.Children.Add(new TextBlock { Text = label, FontSize = 15, FontWeight = FontWeights.SemiBold });
+        if (iconRight) row.Children.Add(icon);
+        var button = new Button
+        {
+            Content = row, Focusable = false, Padding = new Thickness(0), Height = primary ? 36 : 42,
+            Foreground = primary ? Brushes.White : SoftKeyPopupDesign.PrimaryText,
+            Background = primary ? Graphite : SoftKeyPopupDesign.CardSurface,
+            BorderThickness = new Thickness(0),
+            Template = SoftKeyButtonDesign.ButtonTemplate(22)
+        };
+        icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Button.Foreground)) { Source = button });
+        AutomationProperties.SetName(button, label);
+        void Paint(bool hover, bool pressed = false, bool animate = true)
+        {
+            bool dark = primary || hover || pressed;
+            Brush surface = pressed ? GraphitePressed : primary && hover ? GraphiteHover
+                : dark ? Graphite : SoftKeyPopupDesign.CardSurface;
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, surface, animate);
+            SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, dark ? Brushes.White : SoftKeyPopupDesign.PrimaryText, animate);
+            offset.BeginAnimation(TranslateTransform.YProperty, SystemParameters.ClientAreaAnimation && animate
+                ? new DoubleAnimation(pressed ? 1 : 0, TimeSpan.FromMilliseconds(70)) : null);
+        }
+        button.MouseEnter += (_, _) => Paint(button.IsEnabled, button.IsPressed);
+        button.MouseLeave += (_, _) => Paint(false);
+        button.PreviewMouseLeftButtonDown += (_, _) => Paint(true, pressed: true);
+        button.PreviewMouseLeftButtonUp += (_, _) => Paint(button.IsMouseOver);
+        button.IsEnabledChanged += (_, _) => Paint(button.IsEnabled && button.IsMouseOver, animate: false);
         return button;
     }
 
