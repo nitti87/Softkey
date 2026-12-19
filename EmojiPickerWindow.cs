@@ -39,10 +39,8 @@ sealed class EmojiPickerWindow : Window
     readonly TextBlock categoryTitle = new() { FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText };
     readonly TextBlock rangeText = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 14, Foreground = SoftKeyPopupDesign.SecondaryText };
     readonly EmojiArrowGrid emojiGrid;
-    readonly EmojiArrowGrid favoriteGrid;
-    readonly Button addFavoriteButton;
     const int Columns = 6;
-    const double TileHeight = 50, TileGap = 6;
+    const double TileHeight = 46, TileGap = 6, SideInset = 11;
     readonly Border previewChip;
     readonly ContentControl previewChipIconHost = new() { IsHitTestVisible = false };
     readonly TextBlock previewNameText;
@@ -282,38 +280,6 @@ sealed class EmojiPickerWindow : Window
         dragHeader.PreviewMouseLeftButtonUp += (_, _) => EndMouseDrag();
         dragHeader.LostMouseCapture += (_, _) => EndMouseDrag();
 
-        var star = (System.Windows.Shapes.Path)CategoryIcon(EmojiCategory.Favorites);
-        star.Width = star.Height = 18;
-        star.Fill = star.Stroke = FrozenBrush(0xFF, 0xD5, 0x95, 0x16);
-        star.Margin = new Thickness(1, 0, 7, 0);
-        addFavoriteButton = new Button
-        {
-            Content = "+  Lägg till", FontSize = 15, FontWeight = FontWeights.SemiBold,
-            Foreground = SoftKeyPopupDesign.PrimaryText, Background = Brushes.Transparent,
-            Focusable = false, Width = 96, Height = 38, BorderThickness = new Thickness(0),
-            Template = SoftKeyButtonDesign.ButtonTemplate(8)
-        };
-        AutomationProperties.SetName(addFavoriteButton, "Lägg till");
-        AutomationProperties.SetHelpText(addFavoriteButton, "Välj en emoji att lägga till i favoriter.");
-        addFavoriteButton.MouseEnter += (_, _) => SoftKeyHoverTransition.Apply(addFavoriteButton,
-            Control.BackgroundProperty, SoftKeyPopupDesign.CardSurface);
-        addFavoriteButton.MouseLeave += (_, _) => SoftKeyHoverTransition.Apply(addFavoriteButton,
-            Control.BackgroundProperty, Brushes.Transparent);
-        addFavoriteButton.Click += (_, _) => StartFavoriteAction(FavoriteAction.Add);
-        DockPanel.SetDock(addFavoriteButton, Dock.Right);
-        var favoriteHeader = new DockPanel
-        {
-            Height = 39, Children =
-            {
-                addFavoriteButton, star,
-                new TextBlock { Text = "Favoriter", FontSize = 17, FontWeight = FontWeights.SemiBold,
-                    VerticalAlignment = VerticalAlignment.Center }
-            }
-        };
-        favoriteGrid = new EmojiArrowGrid(Columns, 1, TileHeight, TileGap, 9, true, PickEmoji,
-            colorEnabled, wide: true, showPager: false);
-        favoriteGrid.HoveredEntryChanged += UpdateHoverPreview;
-
         var categoryGrid = new UniformGrid { Columns = EmojiCatalog.Categories.Length };
         foreach (var category in EmojiCatalog.Categories)
         {
@@ -325,7 +291,7 @@ sealed class EmojiPickerWindow : Window
         {
             Background = Brushes.Transparent,
             BorderBrush = SoftKeyPopupDesign.CardBorder,
-            BorderThickness = new Thickness(0, 1, 0, 1),
+            BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(0, 2, 0, 2),
             Margin = new Thickness(0, 8, 0, 0),
             SnapsToDevicePixels = true,
@@ -377,7 +343,7 @@ sealed class EmojiPickerWindow : Window
         pinButton.Click += (_, _) =>
         {
             if (favoriteAction != FavoriteAction.None) StartFavoriteAction(FavoriteAction.None);
-            else StartFavoriteAction(activeCategory == EmojiCategory.Favorites ? FavoriteAction.Remove : FavoriteAction.Add);
+            else StartFavoriteAction(CanUnpin ? FavoriteAction.Remove : FavoriteAction.Add);
         };
         RefreshPinButton();
         DockPanel.SetDock(pinButton, Dock.Right);
@@ -397,10 +363,10 @@ sealed class EmojiPickerWindow : Window
 
         var mainBody = new StackPanel
         {
-            Width = emojiGrid.Width, Margin = new Thickness(14, 10, 14, 8),
-            Children = { searchField, favoriteHeader, favoriteGrid, categoryTray, metaRow, emojiGrid, emojiGrid.PagerControl }
+            Width = emojiGrid.Width, Margin = new Thickness(SideInset, 10, SideInset, 8),
+            Children = { searchField, categoryTray, metaRow, emojiGrid, emojiGrid.PagerControl }
         };
-        var shell = new StackPanel { Width = emojiGrid.Width + 28, Children = { dragHeader, mainBody, footerBar } };
+        var shell = new StackPanel { Width = emojiGrid.Width + 2 * SideInset, Children = { dragHeader, mainBody, footerBar } };
         Content = SoftKeyPopupDesign.SurfaceFrame(shell, SoftKeyPopupDesign.DialogSurface);
 
         caretTimer.Tick += (_, _) =>
@@ -433,7 +399,6 @@ sealed class EmojiPickerWindow : Window
 
         RefreshCategoryIcons();
         RefreshCategories();
-        RefreshFavorites();
         SyncSearchFieldUi();
         RefreshList(resetPosition: true);
     }
@@ -500,11 +465,7 @@ sealed class EmojiPickerWindow : Window
         return icon;
     }
 
-    void RefreshFavorites()
-    {
-        favoriteGrid.SetItems(favorites.Take(Columns).Select(EmojiCatalog.FindOrFallback).ToArray(),
-            "Välj Lägg till och sedan en emoji.");
-    }
+    bool CanUnpin => activeCategory == EmojiCategory.Favorites && favorites.Length > 0;
 
     void StartFavoriteAction(FavoriteAction action)
     {
@@ -519,11 +480,7 @@ sealed class EmojiPickerWindow : Window
     void RefreshPinButton()
     {
         bool choosing = favoriteAction != FavoriteAction.None;
-        bool inFavorites = activeCategory == EmojiCategory.Favorites;
-        var label = choosing ? "Avbryt" : inFavorites ? "Lossa" : "Fäst";
-        addFavoriteButton.Visibility = choosing ? Visibility.Hidden : Visibility.Visible;
-        pinButton.IsEnabled = choosing || !inFavorites || favorites.Length > 0;
-        pinButton.Opacity = pinButton.IsEnabled ? 1 : 0.45;
+        var label = choosing ? "Avbryt" : CanUnpin ? "Lossa" : "Fäst";
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         if (!choosing) row.Children.Add(CategoryIcon(EmojiCategory.Favorites));
         row.Children.Add(new TextBlock { Text = label, FontSize = 15, VerticalAlignment = VerticalAlignment.Center,
@@ -549,8 +506,6 @@ sealed class EmojiPickerWindow : Window
             previewNameText.Text = "Välj en av dina favoriter att lossa";
             return;
         }
-        // Keep all favorites in the star tab. The most recently pinned six
-        // are always visible, even when adding from search or another category.
         var others = favorites.Where(s => s != entry.Symbol);
         var updated = (remove ? others : others.Prepend(entry.Symbol)).ToArray();
         if (saveFavorites != null && !saveFavorites(updated))
@@ -560,7 +515,6 @@ sealed class EmojiPickerWindow : Window
         }
         favorites = updated;
         favoriteAction = FavoriteAction.None;
-        RefreshFavorites();
         RefreshPinButton();
         if (activeCategory == EmojiCategory.Favorites) RefreshList(false);
         previewNameText.Text = remove ? "Borttagen från favoriter" :
@@ -766,7 +720,7 @@ sealed class EmojiPickerWindow : Window
         var filtered = EmojiCatalog.Filter(activeCategory, searchQuery, recentEmojis, favorites);
         string empty = !string.IsNullOrWhiteSpace(searchQuery)
             ? $"Inga emojis matchar ”{searchQuery.Trim()}”."
-            : activeCategory == EmojiCategory.Favorites ? "Välj Lägg till och sedan en emoji för att spara din första favorit."
+            : activeCategory == EmojiCategory.Favorites ? "Välj Fäst och sedan en emoji för att spara din första favorit."
             : activeCategory == EmojiCategory.Recent
                 ? "Inga nyligen använda emojis ännu. Klicka på en emoji för att spara den här."
                 : "Inga emojis i den här kategorin.";
@@ -894,7 +848,7 @@ sealed class EmojiPickerWindow : Window
         };
         var content = new Grid
         {
-            Height = 38, Width = 38, Children = { iconHost, indicator }
+            Height = 38, Width = 32, Children = { iconHost, indicator }
         };
         var button = new Button
         {

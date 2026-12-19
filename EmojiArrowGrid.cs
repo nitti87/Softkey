@@ -59,7 +59,7 @@ sealed class EmojiArrowGrid : Grid
         double tileCornerRadius,
         bool flashOnClick,
         Action<EmojiEntry> onPick,
-        bool colorEnabled = true, bool wide = false, bool showPager = true)
+        bool colorEnabled = true, bool wide = false)
     {
         this.columns = columns;
         this.visibleRows = visibleRows;
@@ -70,7 +70,7 @@ sealed class EmojiArrowGrid : Grid
         this.wide = wide;
 
         double viewportHeight = visibleRows * cellSize + (visibleRows - 1) * cellGap;
-        double cellWidth = wide ? cellSize + 10 : cellSize;
+        double cellWidth = wide ? cellSize + 6 : cellSize;
         double viewportWidth = columns * cellWidth + (columns - 1) * cellGap;
         if (wide) Width = viewportWidth;
 
@@ -172,7 +172,6 @@ sealed class EmojiArrowGrid : Grid
             double dpi = CurrentDpiScale();
             if (Math.Abs(dpi - renderedDpiScale) > 0.01) RenderVisibleSlice(slideDirection: 0);
         };
-        if (!showPager) return;
 
         prevButton = CreatePagerButton("Föregående sida", "M 9.5,3.5 L 5,8 L 9.5,12.5", () => StepPage(-1));
         nextButton = CreatePagerButton("Nästa sida", "M 5.5,3.5 L 10,8 L 5.5,12.5", () => StepPage(1));
@@ -191,9 +190,10 @@ sealed class EmojiArrowGrid : Grid
         {
             var pager = new Grid();
             pager.ColumnDefinitions.Add(new ColumnDefinition());
-            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(118) });
+            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(94) });
             pager.ColumnDefinitions.Add(new ColumnDefinition());
-            pageLabel.FontSize = 15;
+            pageLabel.FontSize = 14;
+            pageLabel.Margin = new Thickness(0);
             pageLabel.FontWeight = FontWeights.Normal;
             pageLabel.Foreground = SoftKeyPopupDesign.PrimaryText;
             SetColumn(pageLabel, 1);
@@ -333,20 +333,17 @@ sealed class EmojiArrowGrid : Grid
             gridSlide.X = 0;
         }
 
-        if (PagerControl != null)
+        SetPagerState(prevButton, currentPage > 0);
+        SetPagerState(nextButton, currentPage < totalPages - 1);
+        if (wide)
         {
-            SetPagerState(prevButton, currentPage > 0);
-            SetPagerState(nextButton, currentPage < totalPages - 1);
-            if (wide)
-            {
-                pageLabel.Inlines.Clear();
-                pageLabel.Inlines.Add(new Run("Sida "));
-                pageLabel.Inlines.Add(new Run((currentPage + 1).ToString()) { FontWeight = FontWeights.Bold });
-                pageLabel.Inlines.Add(new Run($" av {totalPages}"));
-                AutomationProperties.SetName(pageLabel, $"Sida {currentPage + 1} av {totalPages}");
-            }
-            else pageLabel.Text = $"{currentPage + 1} / {totalPages}";
+            pageLabel.Inlines.Clear();
+            pageLabel.Inlines.Add(new Run("Sida "));
+            pageLabel.Inlines.Add(new Run((currentPage + 1).ToString()) { FontWeight = FontWeights.Bold });
+            pageLabel.Inlines.Add(new Run($" av {totalPages}"));
+            AutomationProperties.SetName(pageLabel, $"Sida {currentPage + 1} av {totalPages}");
         }
+        else pageLabel.Text = $"{currentPage + 1} / {totalPages}";
 
         if (!hasItems)
         {
