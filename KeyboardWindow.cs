@@ -16,18 +16,18 @@ partial class KeyboardWindow : Window
     const double StatusFontSize = 12;
     static readonly Brush StatusForeground = SoftKeyKeyDesign.PrimaryText;
     static readonly Brush WindowSurface = SoftKeyKeyDesign.WindowSurface;
-    static readonly Brush KeyFace = SoftKeyKeyDesign.LetterFace;
+    static readonly Brush KeyFace = SoftKeyKeyDesign.LetterKey;
     static readonly Brush KeyShadow = SoftKeyKeyDesign.Shadow;
     static readonly Brush EnterKeyHover = SoftKeyKeyDesign.EnterHover;
     static readonly Brush EnterKeyPressed = SoftKeyKeyDesign.EnterPressed;
     static readonly Brush KeyText = SoftKeyKeyDesign.PrimaryText;
-    static readonly Brush KeyBorder = SoftKeyKeyDesign.Outline;
+    static readonly Brush KeyBorder = SoftKeyKeyDesign.KeyOutline;
     static readonly Brush KeyHover = SoftKeyKeyDesign.KeyHover;
     static readonly Brush KeyFlash = SoftKeyKeyDesign.KeyFlash;
     static readonly Brush KeyHeld = SoftKeyKeyDesign.KeyHeld;
     static readonly Brush KeyLocked = SoftKeyKeyDesign.KeyLockedFace;
     static readonly Brush KeyActiveBorder = SoftKeyKeyDesign.KeyPressedBorder;
-    static readonly Brush AltGrValueColor = SoftKeyTheme.Paint(0x2A587E, 0x8ACBFF);
+    static readonly Brush AltGrValueColor = SoftKeyTheme.Paint(0x2A587E, 0x8ACBFF, ThemeInk.Accent);
     static readonly ControlTemplate KeyTemplate = KeyButtonTemplate(raised: true);
 
     readonly Settings cfg;
@@ -117,7 +117,7 @@ partial class KeyboardWindow : Window
             : storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json")
                 ?? storage.LoadForEditing("settings.json", new Settings(), out settingsReadOnly);
         cfg.Normalize();
-        if (!secureMode && !safeDesktop) SoftKeyTheme.Apply(cfg.DarkTheme);
+        if (!secureMode && !safeDesktop) SoftKeyTheme.Apply(ThemeChoice.From(cfg));
         if (secureMode) cfg.AlwaysOnTop = true;
         if (useInstalledLayout && !cfg.HasPersonalKeyboardLayout) KeyboardLayoutSettings.ReadInstalled()?.ApplyTo(cfg);
         words = secureMode || safeDesktop ? new Dictionary<string, int>() : LoadWordList(out wordsReadOnly);
@@ -367,13 +367,13 @@ partial class KeyboardWindow : Window
         }
         else if (isDepressed)
         {
-            background = isEnter ? EnterKeyPressed : KeyFlash;
+            background = isEnter ? SoftKeyKeyDesign.DesktopEnterPressed : KeyFlash;
             foreground = isEnter ? Brushes.White : SoftKeyKeyDesign.KeyPressedText;
             border = isEnter ? SoftKeyKeyDesign.EnterPressedBorder : SoftKeyKeyDesign.KeyPressedBorder;
         }
         else if (isHovered)
         {
-            background = isEnter ? EnterKeyHover : KeyHover;
+            background = isEnter ? SoftKeyKeyDesign.DesktopEnterHover : KeyHover;
             foreground = isEnter ? Brushes.White
                 : DisplayModifier("AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
                     ? AltGrValueColor : SoftKeyKeyDesign.KeyHoverText;
@@ -583,6 +583,8 @@ partial class KeyboardWindow : Window
 
     IntPtr FilterMainWindowCommands(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (message is 0x001A or 0x031A && !secureMode && !safeDesktop)
+            QueueWindowsThemeRefresh();
         if (message is 0x007E or 0x001A or 0x02E0) // Display, work area or DPI changed.
         {
             if (secureMode) QueueAdaptiveSignInLayout();
@@ -742,7 +744,7 @@ partial class KeyboardWindow : Window
         if (button.Template == KeyTemplate)
         {
             bool isDepressed = hovered && pressed;
-            button.Background = hovered ? (pressed ? KeyFlash : KeyHover) : SoftKeyKeyDesign.FunctionFace;
+            button.Background = hovered ? (pressed ? KeyFlash : KeyHover) : SoftKeyKeyDesign.FunctionKey;
             button.Foreground = isDepressed ? SoftKeyKeyDesign.KeyPressedText : hovered ? SoftKeyKeyDesign.KeyHoverText : SoftKeyKeyDesign.SecondaryText;
             button.BorderBrush = hovered ? (pressed ? KeyActiveBorder : SoftKeyKeyDesign.HoverBorder) : KeyBorder;
             button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, isDepressed ? SoftKeyKeyDesign.PressedShadow
@@ -1230,8 +1232,8 @@ partial class KeyboardWindow : Window
         }
         else if (k.Label == "AltGr") button.Padding = new Thickness(2.5, 0, 2.5, 0);
         bool printableOrSpace = !k.Mod && (KeyboardLayout.IsPrintable(k) || k.Label == "Space");
-        button.Background = k.Mod || k.Label == "Cap" ? SoftKeyKeyDesign.ModifierFace
-            : printableOrSpace ? KeyFace : SoftKeyKeyDesign.FunctionFace;
+        button.Background = k.Mod || k.Label == "Cap" ? SoftKeyKeyDesign.ModifierKey
+            : printableOrSpace ? KeyFace : SoftKeyKeyDesign.FunctionKey;
         if (!printableOrSpace && k.Label != "Enter" && k.Fg == null)
             button.Foreground = SoftKeyKeyDesign.SecondaryText;
         if ((printableOrSpace && button.Content is string { Length: 1 }) || k.Label is "Enter" or "Space")

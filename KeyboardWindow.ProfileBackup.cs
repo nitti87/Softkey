@@ -474,7 +474,7 @@ partial class KeyboardWindow
         try
         {
             kb.ApplyTo(cfg);
-            SoftKeyTheme.Apply(cfg.DarkTheme);
+            SoftKeyTheme.Apply(ThemeChoice.From(cfg));
 
             Topmost = cfg.AlwaysOnTop;
             var mainHandle = new WindowInteropHelper(this).Handle;

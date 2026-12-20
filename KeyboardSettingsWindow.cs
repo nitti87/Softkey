@@ -19,16 +19,16 @@ sealed class KeyboardSettingsWindow : Window
     const double KeyboardPageWidth = 552;
     static readonly Brush SuggestionStageSurface = SoftKeyPopupDesign.PracticeSurface;
     static readonly Brush SuggestionStageBorder = SoftKeyTheme.Paint(0xECE9E1, 0x363D47);
-    static readonly Brush SelectedCardFill = SoftKeyTheme.Paint(0xEEF3F8, 0x203A51);
-    static readonly Brush SelectedBadgeBorder = SoftKeyTheme.Paint(0xB8CDE0, 0x527493);
+    static readonly Brush SelectedCardFill = SoftKeyTheme.Paint(0xEEF3F8, 0x203A51, ThemeInk.Accent);
+    static readonly Brush SelectedBadgeBorder = SoftKeyTheme.Paint(0xB8CDE0, 0x527493, ThemeInk.Accent);
     static readonly Brush MiniKeyIdleBorder = SoftKeyTheme.Paint(0xD5D0C6, 0x505C6B);
     static readonly Brush MiniEmojiFill = FrozenBrush(0xF5, 0xA6, 0x23);
     static readonly Brush SecondaryEnabledBadgeSurface = SoftKeyTheme.Paint(0xE7F1EB, 0x193B35);
     static readonly Brush SecondaryEnabledBadgeText = SoftKeyTheme.Paint(0x275A3F, 0x51D5A5);
     static readonly Brush SecondaryDisabledBadgeSurface = SoftKeyTheme.Paint(0xECE9E1, 0x363D47);
     static readonly Brush SecondaryCardDivider = SoftKeyTheme.Paint(0xE6E2D9, 0x3A414B);
-    static readonly Brush MiniModActiveSurface = SoftKeyTheme.Paint(0xE3ECF5, 0x244A68);
-    static readonly Brush MiniAltGrTargetSurface = SoftKeyTheme.Paint(0xF2F7FC, 0x1F3448);
+    static readonly Brush MiniModActiveSurface = SoftKeyTheme.Paint(0xE3ECF5, 0x244A68, ThemeInk.Accent);
+    static readonly Brush MiniAltGrTargetSurface = SoftKeyTheme.Paint(0xF2F7FC, 0x1F3448, ThemeInk.Accent);
     static readonly ControlTemplate SuggestionCardTemplate = CreateSuggestionCardTemplate();
 
     enum SecondaryPreviewLayer { Normal, Shift, AltGr }

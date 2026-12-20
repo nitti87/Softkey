@@ -13,40 +13,47 @@ static class SoftKeyKeyDesign
     public static readonly DependencyProperty IndicatorBrushProperty = DependencyProperty.RegisterAttached(
         "IndicatorBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
     public static readonly Brush WindowSurface = SoftKeyTheme.Paint(0xF4F3EF, 0x191D23);
+    public static readonly Brush LetterKey = SoftKeyTheme.Paint(0xFFFEFB, 0x272D36, ThemeInk.Letter);
+    public static readonly Brush FunctionKey = SoftKeyTheme.Paint(0xEFEDE9, 0x1E232B, ThemeInk.Function);
+    public static readonly Brush ModifierKey = SoftKeyTheme.Paint(0xEBEAE5, 0x212730, ThemeInk.Modifier);
+    public static readonly Brush KeyOutline = SoftKeyTheme.Paint(0xB0B3B2, 0x404957, ThemeInk.KeyEdge);
     public static readonly Brush TraySurface = SoftKeyTheme.Paint(0xDFDED8, 0x101318);
     public static readonly Brush LetterFace = SoftKeyTheme.Paint(0xFFFEFB, 0x272D36);
     public static readonly Brush FunctionFace = SoftKeyTheme.Paint(0xEFEDE9, 0x1E232B);
     public static readonly Brush ModifierFace = SoftKeyTheme.Paint(0xEBEAE5, 0x212730);
-    public static readonly Brush AccentFace = SoftKeyTheme.Paint(0xE0EDF7, 0x213E58);
-    public static readonly Brush EnterFace = SoftKeyTheme.Paint(0x204D70, 0x23659A);
-    public static readonly Brush EnterHover = SoftKeyTheme.Paint(0x173F60, 0x2777B3);
-    public static readonly Brush EnterPressed = SoftKeyTheme.Paint(0x12334E, 0x16456C);
-    public static readonly Brush EnterBorder = SoftKeyTheme.Paint(0x224665, 0x5094C7);
-    public static readonly Brush EnterHoverBorder = SoftKeyTheme.Paint(0x224665, 0xAFDCFF);
-    public static readonly Brush EnterPressedBorder = SoftKeyTheme.Paint(0x224665, 0x6CB6F0);
+    public static readonly Brush AccentFace = SoftKeyTheme.Paint(0xE0EDF7, 0x213E58, ThemeInk.Accent);
+    public static readonly Brush EnterFace = SoftKeyTheme.Paint(0x204D70, 0x23659A, ThemeInk.Accent);
+    // Primary dialog actions share the accent, but key feedback is independent.
+    public static readonly Brush DesktopEnterHover = SoftKeyTheme.Paint(0x173F60, 0x2777B3, ThemeInk.EnterHover);
+    public static readonly Brush DesktopEnterPressed = SoftKeyTheme.Paint(0x12334E, 0x16456C, ThemeInk.EnterPress);
+    public static readonly Brush EnterHover = SoftKeyTheme.Paint(0x173F60, 0x2777B3, ThemeInk.Accent);
+    public static readonly Brush EnterPressed = SoftKeyTheme.Paint(0x12334E, 0x16456C, ThemeInk.Accent);
+    public static readonly Brush EnterBorder = SoftKeyTheme.Paint(0x224665, 0x5094C7, ThemeInk.Accent);
+    public static readonly Brush EnterHoverBorder = SoftKeyTheme.Paint(0x224665, 0xAFDCFF, ThemeInk.Accent);
+    public static readonly Brush EnterPressedBorder = SoftKeyTheme.Paint(0x224665, 0x6CB6F0, ThemeInk.Accent);
     public static readonly Brush Outline = SoftKeyTheme.Paint(0xB0B3B2, 0x404957);
     public static readonly Brush Shadow = SoftKeyTheme.Paint(0x9C9E9B, 0x080B0F);
     public static readonly Brush PrimaryText = SoftKeyTheme.Paint(0x202B35, 0xF4F7FA);
     public static readonly Brush SecondaryText = SoftKeyTheme.Paint(0x344652, 0xC6D0DD);
-    public static readonly Brush SlateAccent = SoftKeyTheme.Paint(0x285879, 0x4385BD);
-    public static readonly Brush SlateOutline = SoftKeyTheme.Paint(0x5B87A7, 0x6BAFE5);
-    public static readonly Brush SlateAccentText = SoftKeyTheme.Paint(0x194965, 0x96D3FF);
-    public static readonly Brush KeyHover = SoftKeyTheme.Paint(0xE5EFF6, 0x38414F);
-    public static readonly Brush KeyFlash = SoftKeyTheme.Paint(0xC3D6E6, 0x225D8E);
-    public static readonly Brush KeyHeld = SoftKeyTheme.Paint(0xD6E3EE, 0x1F3B56);
-    public static readonly Brush KeyHoverText = SoftKeyTheme.Paint(0x194965, 0xFFFFFF);
-    public static readonly Brush KeyPressedText = SoftKeyTheme.Paint(0x194965, 0xFFFFFF);
-    public static readonly Brush KeyPressedBorder = SoftKeyTheme.Paint(0x285879, 0x6CB6F0);
-    public static readonly Brush KeyHeldBorder = SoftKeyTheme.Paint(0x285879, 0x5C9ED4);
-    public static readonly Brush KeyLockedFace = SoftKeyTheme.Paint(0x285879, 0x2A72AD);
-    public static readonly Brush KeyLockedBorder = SoftKeyTheme.Paint(0x224665, 0x9FD5FF);
-    public static readonly Brush KeyActiveIndicator = SoftKeyTheme.Paint(0x285879, 0x96D3FF);
+    public static readonly Brush SlateAccent = SoftKeyTheme.Paint(0x285879, 0x4385BD, ThemeInk.Accent);
+    public static readonly Brush SlateOutline = SoftKeyTheme.Paint(0x5B87A7, 0x6BAFE5, ThemeInk.Accent);
+    public static readonly Brush SlateAccentText = SoftKeyTheme.Paint(0x194965, 0x96D3FF, ThemeInk.Accent);
+    public static readonly Brush KeyHover = SoftKeyTheme.Paint(0xE5EFF6, 0x38414F, ThemeInk.Hover);
+    public static readonly Brush KeyFlash = SoftKeyTheme.Paint(0xC3D6E6, 0x225D8E, ThemeInk.Press);
+    public static readonly Brush KeyHeld = SoftKeyTheme.Paint(0xD6E3EE, 0x1F3B56, ThemeInk.Accent);
+    public static readonly Brush KeyHoverText = SoftKeyTheme.Paint(0x194965, 0xFFFFFF, ThemeInk.Accent);
+    public static readonly Brush KeyPressedText = SoftKeyTheme.Paint(0x194965, 0xFFFFFF, ThemeInk.Accent);
+    public static readonly Brush KeyPressedBorder = SoftKeyTheme.Paint(0x285879, 0x6CB6F0, ThemeInk.PressEdge);
+    public static readonly Brush KeyHeldBorder = SoftKeyTheme.Paint(0x285879, 0x5C9ED4, ThemeInk.Accent);
+    public static readonly Brush KeyLockedFace = SoftKeyTheme.Paint(0x285879, 0x2A72AD, ThemeInk.Accent);
+    public static readonly Brush KeyLockedBorder = SoftKeyTheme.Paint(0x224665, 0x9FD5FF, ThemeInk.Accent);
+    public static readonly Brush KeyActiveIndicator = SoftKeyTheme.Paint(0x285879, 0x96D3FF, ThemeInk.Accent);
     public static readonly Brush HeldIndicator = FrozenBrush(0xF1, 0xC9, 0x8C);
-    public static readonly Brush HeaderHover = SoftKeyTheme.Paint(0xDEEBF4, 0x2F4256);
+    public static readonly Brush HeaderHover = SoftKeyTheme.Paint(0xDEEBF4, 0x2F4256, ThemeInk.Accent);
     public static readonly Brush MutedDivider = SoftKeyTheme.Paint(0xD9D7D0, 0x39424D);
-    public static readonly Brush HoverBorder = SoftKeyTheme.Paint(0x5D85A8, 0x8394AB);
+    public static readonly Brush HoverBorder = SoftKeyTheme.Paint(0x5D85A8, 0x8394AB, ThemeInk.HoverEdge);
     public static readonly Brush HoverShadow = SoftKeyTheme.Paint(0x7C9BB5, 0x0A0E13);
-    public static readonly Brush EnterShadow = SoftKeyTheme.Paint(0x19344C, 0x0D2539);
+    public static readonly Brush EnterShadow = SoftKeyTheme.Paint(0x19344C, 0x0D2539, ThemeInk.Accent);
     public static readonly Brush PressedShadow = SoftKeyTheme.Paint(0x6E94B4, 0x06111B);
     public static readonly Brush DockCapsuleSurface = SoftKeyTheme.Paint(0xE4E3DE, 0x1A1F26);
     public static readonly Brush DockCapsuleBorder = SoftKeyTheme.Paint(0xD4D3CE, 0x363F4B);
@@ -55,7 +62,7 @@ static class SoftKeyKeyDesign
     public static readonly Brush EmptySuggestionFace = SoftKeyTheme.Paint(0xE0E9EF, 0x1F252E);
     public static readonly Brush EmptySuggestionBorder = SoftKeyTheme.Paint(0xE0E9EF, 0x2E3744);
     public static readonly Brush EmptySuggestionLabel = SoftKeyTheme.Paint(0x194965, 0xB6C2D1);
-    public static readonly Brush TopSuggestionFace = SoftKeyTheme.Paint(0xFFFFFF, 0x25394B);
+    public static readonly Brush TopSuggestionFace = SoftKeyTheme.Paint(0xFFFFFF, 0x25394B, ThemeInk.Accent);
 
     public static readonly DependencyProperty EdgeBrushProperty = DependencyProperty.RegisterAttached(
         "EdgeBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
@@ -72,8 +79,8 @@ static class SoftKeyKeyDesign
 
     public static readonly Brush CornerLegendStandard = SoftKeyTheme.Paint(0x475768, 0xC8D4E1);
     public static readonly Brush CornerLegendHighContrast = SoftKeyTheme.Paint(0x2F2C27, 0xFFFFFF);
-    public static readonly Brush CornerLegendAltGrStandard = SoftKeyTheme.Paint(0x215B86, 0x79C2FF);
-    public static readonly Brush CornerLegendAltGrHighContrast = SoftKeyTheme.Paint(0x153652, 0xC2E6FF);
+    public static readonly Brush CornerLegendAltGrStandard = SoftKeyTheme.Paint(0x215B86, 0x79C2FF, ThemeInk.Accent);
+    public static readonly Brush CornerLegendAltGrHighContrast = SoftKeyTheme.Paint(0x153652, 0xC2E6FF, ThemeInk.Accent);
     public static readonly Brush CornerLegendMonoStandard = SoftKeyTheme.Paint(0x5A554C, 0xC8D1DC);
     public const double AtCornerSize = 13, TildeCornerSize = 14;
     // Verdana has a taller wave that remains distinct from a dash at small sizes.

@@ -9,16 +9,17 @@ using System.Windows.Media.Effects;
 // never read the desktop preference. No subscriptions to individual windows.
 static class SoftKeyTheme
 {
-    internal static bool Dark { get; private set; }
+    internal static ThemeChoice Current { get; private set; }
+    internal static bool Dark => Current.Dark;
     internal static event Action Changed;
-    static readonly Dictionary<(Color, Color), Tone> tones = new();
+    static readonly Dictionary<(Color, Color, ThemeInk), Tone> tones = new();
     static readonly List<OpacityTone> opacityTones = new();
 
     // Binding the color also keeps copies made by WPF templates in sync.
-    sealed class Tone(Color light, Color dark) : INotifyPropertyChanged
+    sealed class Tone(Color light, Color dark, ThemeInk ink) : INotifyPropertyChanged
     {
-        internal Color For(bool useDark) => useDark ? dark : light;
-        public Color Current => For(Dark);
+        internal Color For(ThemeChoice choice) => ThemePalette.Resolve(ink, choice.Dark ? dark : light, choice);
+        public Color Current => For(SoftKeyTheme.Current);
         internal readonly SolidColorBrush Brush = new();
         public event PropertyChangedEventHandler PropertyChanged;
         internal void Refresh() => PropertyChanged?.Invoke(this, new(nameof(Current)));
@@ -33,15 +34,15 @@ static class SoftKeyTheme
 
     internal static Color Rgb(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
-    internal static SolidColorBrush Paint(int light, int dark) => Paint(Rgb(light), Rgb(dark));
+    internal static SolidColorBrush Paint(int light, int dark, ThemeInk ink = ThemeInk.Neutral) => Paint(Rgb(light), Rgb(dark), ink);
 
-    internal static SolidColorBrush Paint(Color light, Color dark)
+    internal static SolidColorBrush Paint(Color light, Color dark, ThemeInk ink = ThemeInk.Neutral)
     {
-        if (tones.TryGetValue((light, dark), out var tone)) return tone.Brush;
-        tone = new Tone(light, dark);
+        if (tones.TryGetValue((light, dark, ink), out var tone)) return tone.Brush;
+        tone = new Tone(light, dark, ink);
         BindingOperations.SetBinding(tone.Brush, SolidColorBrush.ColorProperty,
             new Binding(nameof(Tone.Current)) { Source = tone, Mode = BindingMode.OneWay });
-        tones.Add((light, dark), tone);
+        tones.Add((light, dark, ink), tone);
         return tone.Brush;
     }
 
@@ -60,14 +61,17 @@ static class SoftKeyTheme
     }
 
     // The sample can be frozen independently without changing the live palette.
-    internal static Brush Sample(Brush brush, bool dark) =>
+    internal static Brush Sample(Brush brush, bool dark) => Sample(brush, new ThemeChoice(dark));
+    internal static Brush Sample(Brush brush, ThemeChoice choice) =>
         BindingOperations.GetBinding(brush, SolidColorBrush.ColorProperty)?.Source is Tone tone
-            ? new SolidColorBrush(tone.For(dark)) : brush.CloneCurrentValue();
+            ? new SolidColorBrush(tone.For(choice)) : brush.CloneCurrentValue();
 
-    internal static void Apply(bool dark)
+    internal static void Apply(bool dark) => Apply(new ThemeChoice(dark));
+    internal static void Apply(ThemeChoice choice)
     {
-        if (dark == Dark) return;
-        Dark = dark;
+        var next = choice.Resolve();
+        if (next == Current) return;
+        Current = next;
         foreach (var tone in new List<Tone>(tones.Values)) tone.Refresh();
         foreach (var opacity in new List<OpacityTone>(opacityTones)) opacity.Refresh();
         Changed?.Invoke();
@@ -79,7 +83,7 @@ static class SoftKeyTheme
         {
             if (SoftKeyStorage.Default.ReadCurrent<Settings>("settings.json", out var settings) == JsonFileStorage.ReadResult.Valid)
             {
-                Apply(settings.DarkTheme);
+                Apply(ThemeChoice.From(settings));
                 return settings;
             }
         }

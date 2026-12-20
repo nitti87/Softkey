@@ -1219,7 +1219,7 @@ sealed class ProfileBackupWindow : Window
                         DragKeyPlacement.Floating => "Fristående DragKey",
                         _ => "Toppdockad"
                     };
-                    row.Detail.Text = $"{(kb.DarkTheme ? "Mörkt" : "Ljust")} tema · Text {kb.KeyFontSizePercent} % · {dock} (tillämpas direkt på tangentbordet)";
+                    row.Detail.Text = $"{(kb.Appearance.FollowWindows ? "Windows-tema" : kb.DarkTheme ? "Mörkt tema" : "Ljust tema")} · Text {kb.KeyFontSizePercent} % · {dock} (tillämpas direkt på tangentbordet)";
                     break;
                 case ProfileBackupParts.StartupAndEdge when selected.Startup is { } st:
                     int startCount = (st.Choices.Login ? 1 : 0) + (st.Choices.Automatic ? 1 : 0) + (st.Choices.AfterUnlock ? 1 : 0);

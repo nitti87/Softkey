@@ -10,6 +10,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 sealed class EmojiPickerWindow : Window
@@ -19,11 +20,17 @@ sealed class EmojiPickerWindow : Window
     static readonly Brush DragGripBrush = SoftKeyTheme.Paint(0xC0BBB0, 0x8D9EB5);
     static readonly Brush DragGripHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF);
     static readonly Brush DragGripActiveBrush = SoftKeyTheme.Paint(0x285879, 0x96D3FF);
+    static readonly Brush TitleBarHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x262F3B));
+    static readonly Brush TitleBarTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x16, 255, 255, 255));
+    static readonly Brush TitleBarTopEdgeHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x72B2E4));
 
     readonly Action<string> insertEmoji;
     readonly bool colorEnabled;
     readonly Border dragHeader;
+    readonly Border dragHeaderHoverOverlay;
+    readonly Border dragHeaderTopEdgeHighlight;
     readonly Border dragGripPill;
+    bool? appliedTitleBarHover;
     readonly Button closeButton;
     readonly Border searchField;
     readonly Button searchButton;
@@ -208,8 +215,8 @@ sealed class EmojiPickerWindow : Window
 
         dragGripPill = new Border
         {
-            Width = 32,
-            Height = 3,
+            Width = SoftKeyTheme.Dark ? 36 : 32,
+            Height = SoftKeyTheme.Dark ? 4 : 3,
             CornerRadius = new CornerRadius(2),
             Background = DragGripBrush,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -224,7 +231,37 @@ sealed class EmojiPickerWindow : Window
         var headerGrid = new Grid
         {
             Background = Brushes.Transparent,
+            Margin = new Thickness(SideInset, 0, 9, 0),
             Children = { headerLeft, dragGripPill, closeButton }
+        };
+        dragHeaderHoverOverlay = new Border
+        {
+            CornerRadius = new CornerRadius(10, 10, 0, 0),
+            Background = TitleBarHoverOverlayBrush,
+            Opacity = 0,
+            IsHitTestVisible = false
+        };
+        var dragHeaderTopSheen = new Border
+        {
+            Height = 1,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(8, 0, 8, 0),
+            Background = TitleBarTopSheenBrush,
+            IsHitTestVisible = false
+        };
+        dragHeaderTopEdgeHighlight = new Border
+        {
+            Height = 2,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(7, 0, 7, 0),
+            CornerRadius = new CornerRadius(1),
+            Background = TitleBarTopEdgeHoverBrush,
+            Opacity = 0,
+            IsHitTestVisible = false
+        };
+        var dragHeaderHost = new Grid
+        {
+            Children = { dragHeaderHoverOverlay, dragHeaderTopSheen, dragHeaderTopEdgeHighlight, headerGrid }
         };
         dragHeader = new Border
         {
@@ -233,11 +270,11 @@ sealed class EmojiPickerWindow : Window
             BorderBrush = SoftKeyKeyDesign.MutedDivider,
             BorderThickness = new Thickness(0, 0, 0, 1),
             CornerRadius = new CornerRadius(10, 10, 0, 0),
-            Padding = new Thickness(SideInset, 0, 9, 0),
+            Padding = new Thickness(0),
             Cursor = Cursors.SizeAll,
             ToolTip = "Dra för att flytta",
             SnapsToDevicePixels = true,
-            Child = headerGrid
+            Child = dragHeaderHost
         };
         dragHeader.MouseEnter += (_, _) => RefreshDragGripVisual();
         dragHeader.MouseLeave += (_, _) => RefreshDragGripVisual();
@@ -377,8 +414,10 @@ sealed class EmojiPickerWindow : Window
                 UpdateHoverPreview(currentHoveredEntry);
             }
         };
+        SoftKeyTheme.Changed += OnThemeChanged;
         Closed += (_, _) =>
         {
+            SoftKeyTheme.Changed -= OnThemeChanged;
             EndMouseDrag();
             caretTimer.Stop();
             IsSearchModeActive = false;
@@ -544,13 +583,50 @@ sealed class EmojiPickerWindow : Window
         if (Mouse.Captured == dragHeader) Mouse.Capture(null);
     }
 
-    void RefreshDragGripVisual()
+    void RefreshDragGripVisual() => RefreshDragGripVisual(null, animate: true);
+
+    internal void SetTitleBarHoverForPreview(bool hovered) => RefreshDragGripVisual(hovered, animate: true);
+
+    void RefreshDragGripVisual(bool? forcedHover, bool animate)
     {
+        bool hovered = forcedHover ?? (isMouseDragging || (dragHeader.IsMouseOver && !closeButton.IsMouseOver));
         dragGripPill.Background = isMouseDragging
             ? DragGripActiveBrush
-            : dragHeader.IsMouseOver && !closeButton.IsMouseOver
+            : hovered
                 ? DragGripHoverBrush
                 : DragGripBrush;
+        bool darkActive = SoftKeyTheme.Dark && hovered;
+        if (appliedTitleBarHover == darkActive && animate) return;
+        appliedTitleBarHover = darkActive;
+        dragGripPill.Height = SoftKeyTheme.Dark ? 4 : 3;
+        AnimateHeaderDouble(dragHeaderHoverOverlay, OpacityProperty, darkActive ? 1.0 : 0.0, animate);
+        AnimateHeaderDouble(dragHeaderTopEdgeHighlight, OpacityProperty, darkActive ? 0.85 : 0.0, animate);
+        AnimateHeaderDouble(dragGripPill, WidthProperty, SoftKeyTheme.Dark ? (darkActive ? 48.0 : 36.0) : 32.0, animate);
+    }
+
+    void AnimateHeaderDouble(FrameworkElement element, DependencyProperty property, double to, bool animate)
+    {
+        double from = (double)element.GetValue(property);
+        var duration = SoftKeyHoverTransition.Duration;
+        if (!animate || !IsLoaded || duration == TimeSpan.Zero || Math.Abs(from - to) <= 0.01)
+        {
+            element.BeginAnimation(property, null);
+            element.SetValue(property, to);
+            return;
+        }
+        element.SetValue(property, to);
+        element.BeginAnimation(property, new DoubleAnimation(from, to, duration)
+        {
+            EasingFunction = SoftKeyHoverTransition.Easing(),
+            FillBehavior = FillBehavior.Stop
+        });
+    }
+
+    void OnThemeChanged()
+    {
+        if (Dispatcher.HasShutdownStarted) return;
+        appliedTitleBarHover = null;
+        RefreshDragGripVisual(null, animate: false);
     }
 
     bool IsDescendantButton(DependencyObject source)

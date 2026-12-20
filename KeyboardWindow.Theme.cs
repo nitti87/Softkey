@@ -48,15 +48,30 @@ partial class KeyboardWindow
         RefreshEmojiKeyVisual();
     }
 
-    bool SaveTheme(bool dark)
+    bool windowsThemeRefreshQueued;
+    void QueueWindowsThemeRefresh()
+    {
+        if (windowsThemeRefreshQueued || Dispatcher.HasShutdownStarted ||
+            (!cfg.Appearance.FollowWindows && themeWindow == null)) return;
+        windowsThemeRefreshQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            windowsThemeRefreshQueued = false;
+            if (!IsLoaded || themeWindow?.Saving == true) return;
+            if (cfg.Appearance.FollowWindows) SoftKeyTheme.Apply(ThemeChoice.From(cfg));
+            themeWindow?.RefreshWindowsPreview();
+        }));
+    }
+
+    bool SaveTheme(ThemeChoice choice)
     {
         if (desktopSessionSuspended || desktopSessionClosing || settingsReadOnly) return false;
         // Don't expose the pending choice to concurrent position saves.
         CaptureWindowPositions();
         var snapshot = cfg.Clone();
-        snapshot.DarkTheme = dark;
+        choice.CopyTo(snapshot);
         if (!WriteSettings(snapshot, System.Threading.Interlocked.Increment(ref settingsSaveVersion))) return false;
-        cfg.DarkTheme = dark;
+        choice.CopyTo(cfg);
         return true;
     }
 }

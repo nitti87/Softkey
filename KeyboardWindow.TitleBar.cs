@@ -16,14 +16,14 @@ partial class KeyboardWindow
     const double DesktopTitleBarResizeStripDip = 5;
 
     static readonly Brush TitleBarDragGripBrush = SoftKeyTheme.Paint(0xB9B9B4, 0x8D9EB5);
-    static readonly Brush TitleBarDragGripHoverBrush = SoftKeyTheme.Paint(0xB9B9B4, 0x96D3FF);
-    static readonly Brush TitleBarIconStroke = SoftKeyTheme.Paint(0x285879, 0x96D3FF);
+    static readonly Brush TitleBarDragGripHoverBrush = SoftKeyTheme.Paint(0xB9B9B4, 0x96D3FF, ThemeInk.Accent);
+    static readonly Brush TitleBarIconStroke = SoftKeyTheme.Paint(0x285879, 0x96D3FF, ThemeInk.Accent);
     static readonly Brush TitleBarHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x262F3B));
     static readonly Brush DesktopWin11InnerRimBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0x52, 0x8A, 0x9F, 0xBA));
     static readonly Brush DesktopWin10OuterRimBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x627288));
     static readonly Brush DesktopTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x16, 255, 255, 255));
-    static readonly Brush DesktopEdgeHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x72B2E4));
-    static readonly Brush DesktopCornerHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x96D3FF));
+    static readonly Brush DesktopEdgeHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x72B2E4), ThemeInk.Accent);
+    static readonly Brush DesktopCornerHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x96D3FF), ThemeInk.Accent);
     static readonly Brush TitleBarClosePressedBrush = SoftKeyButtonDesign.DestructivePressed;
     static readonly Geometry KeyboardOutlineGlyph = FrozenGeometry(
         "M 1.8,4.2 Q 1.8,3 3,3 H 13 Q 14.2,3 14.2,4.2 V 11.8 Q 14.2,13 13,13 H 3 Q 1.8,13 1.8,11.8 Z " +

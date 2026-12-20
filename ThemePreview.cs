@@ -7,12 +7,17 @@ using System.Windows.Media;
 // A fixed Swedish example with Shift held. It never reads typed words or sends input.
 static class ThemePreview
 {
-    internal static DrawingImage Draw(bool dark, Settings settings)
+    internal static DrawingImage Draw(ThemeChoice choice, Settings settings)
     {
-        Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, dark);
+        bool dark = choice.Dark;
+        Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, choice);
         var surface = Ink(SoftKeyKeyDesign.WindowSurface);
         var title = Ink(SoftKeyKeyDesign.FunctionFace);
         var face = Ink(SoftKeyKeyDesign.LetterFace);
+        var letterKey = Ink(SoftKeyKeyDesign.LetterKey);
+        var functionKey = Ink(SoftKeyKeyDesign.FunctionKey);
+        var modifierKey = Ink(SoftKeyKeyDesign.ModifierKey);
+        var keyLine = new Pen(Ink(SoftKeyKeyDesign.KeyOutline), 1.25);
         var tray = Ink(SoftKeyKeyDesign.TraySurface);
         var text = Ink(SoftKeyKeyDesign.PrimaryText);
         var secondary = Ink(SoftKeyKeyDesign.SecondaryText);
@@ -76,7 +81,8 @@ static class ThemePreview
                     bool shift = key.Label == "Sft", primary = key.Label == "Enter";
                     bool letter = KeyboardLayout.IsPrintable(key) || key.Label == "Space";
                     var r = new Rect(x, y, unit * key.W - 5, 38);
-                    Box(primary ? enter : shift ? selected : letter ? face : title, r, 6, shift ? active : line);
+                    Box(primary ? enter : shift ? selected : letter ? letterKey : key.Mod ? modifierKey : functionKey,
+                        r, 6, shift ? active : keyLine);
                     string name = key.Label switch
                     {
                         "Sft" => "Shift", "Ctl" => "Ctrl", "Cap" => "Caps", "Win" => "⊞", "Menu" => "☰",
@@ -99,7 +105,7 @@ static class ThemePreview
                     x += unit * key.W;
                 }
                 var nav = new Rect(865, y, 56, 38);
-                Box(title, nav, 6, line);
+                Box(functionKey, nav, 6, keyLine);
                 Label(new[] { "Ins", "Del", "Home", "End", "PgUp", "PgDn" }[i], nav, 14, secondary);
             }
             dc.DrawEllipse(dot, null, new Point(23, 386), 5, 5);

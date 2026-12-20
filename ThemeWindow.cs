@@ -3,82 +3,128 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
-sealed class ThemeWindow : Window
+sealed partial class ThemeWindow : Window
 {
-    readonly RadioButton light, dark;
+    readonly RadioButton light, dark, system;
+    readonly Settings settings;
+    readonly TabControl tabs = SoftKeyTabDesign.Headers("Utseende", "Kontrast", "Återkoppling");
+    readonly ThemeSamples sample = new();
+    readonly TextBlock previewBadge = new()
+    {
+        FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.ActionText
+    };
+    readonly ScrollViewer scroll = new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+    };
     readonly Button cancel = SoftKeyButtonDesign.Action("Avbryt"), apply = SoftKeyButtonDesign.Apply(),
         ok = SoftKeyButtonDesign.Action("OK", true);
-    readonly Func<bool, bool> save;
+    readonly Func<ThemeChoice, bool> save;
     readonly ProgressBar progress = new()
     {
-        Maximum = 100, Height = 7, Margin = new Thickness(0, 10, 0, 0),
+        Maximum = 100, Height = 8, Margin = new Thickness(0, 14, 0, 14),
         Background = SoftKeyPopupDesign.ActionSurface, Foreground = SoftKeyPopupDesign.Accent,
         Template = SoftKeyPopupDesign.ProgressTemplate
     };
-    readonly TextBlock status = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock progressPercentText = new()
+    {
+        Text = "0 %", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.ActionText
+    };
+    readonly TextBlock status = new()
+    {
+        FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText, TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 2, 0, 0)
+    };
+    readonly Border[] savingStepChips = new Border[3];
+    readonly TextBlock[] savingStepIcons = new TextBlock[3];
+    readonly TextBlock[] savingStepLabels = new TextBlock[3];
     readonly Grid choices = new();
-    readonly TextBlock label = Heading("Välj tema");
-    readonly StackPanel loading = new() { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(16, 0, 16, 0) };
-    readonly TextBlock error = new() { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap,
-        Foreground = SoftKeyPopupDesign.ErrorText, Margin = new Thickness(2, 8, 2, 0) };
-    bool appliedDark, closed;
+    readonly Border loading;
+    readonly TextBlock error = new()
+    {
+        Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap,
+        Foreground = SoftKeyPopupDesign.ErrorText, Margin = new Thickness(2, 8, 2, 0)
+    };
+    ThemeChoice applied, pending;
+    bool closed;
     internal bool Saving { get; private set; }
 
-    internal ThemeWindow(Settings settings, Func<bool, bool> save)
+    internal ThemeWindow(Settings settings, Func<ThemeChoice, bool> save)
     {
         this.save = save;
         Title = "Tema";
         ShowActivated = ShowInTaskbar = false;
         Topmost = settings.AlwaysOnTop;
-        appliedDark = settings.DarkTheme;
-        var sample = new Image { IsHitTestVisible = false };
-        AutomationProperties.SetName(sample, "Förhandsvisning av SoftKey");
+        this.settings = settings;
+        applied = pending = ThemeChoice.From(settings);
+
+        var previewHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 8), LastChildFill = false };
+        var previewTitle = new TextBlock
+        {
+            Text = "Förhandsvisning", FontSize = 14, FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+        };
+        var badgePill = new Border
+        {
+            CornerRadius = new CornerRadius(11), Padding = new Thickness(9, 2, 9, 2),
+            Background = SoftKeyPopupDesign.ActionSurface, BorderBrush = SoftKeyPopupDesign.ActionBorder,
+            BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center,
+            Child = previewBadge
+        };
+        DockPanel.SetDock(previewTitle, Dock.Left);
+        DockPanel.SetDock(badgePill, Dock.Right);
+        previewHeader.Children.Add(previewTitle);
+        previewHeader.Children.Add(badgePill);
+
         var preview = SoftKeySettingsDesign.Card(new StackPanel
         {
-            Children = { Heading("Förhandsvisning"), sample }
+            Children = { previewHeader, sample }
         });
-        label.Margin = new Thickness(1, 15, 0, 9);
-        light = Option("Ljust", "M10,5.5 A4.5,4.5 0 1 0 10.01,5.5 M10,0 V3 M10,17 V20 M0,10 H3 M17,10 H20 " +
-            "M3,3 L5,5 M15,15 L17,17 M3,17 L5,15 M15,5 L17,3");
-        dark = Option("Mörkt", "M10,1 A9,9 0 1 0 19,12 A8.5,8.5 0 0 1 10,1 Z");
-        choices.ColumnDefinitions.Add(new ColumnDefinition());
-        choices.ColumnDefinitions.Add(new ColumnDefinition());
-        choices.Children.Add(light);
-        choices.Children.Add(dark);
-        Grid.SetColumn(dark, 1);
-        light.Margin = new Thickness(0, 0, 6, 0);
-        dark.Margin = new Thickness(6, 0, 0, 0);
-        void Preview(bool selected)
+
+        light = Mode("Ljust", ThemeThumbKind.Light);
+        dark = Mode("Mörkt", ThemeThumbKind.Dark);
+        system = Mode("Följ Windows", ThemeThumbKind.System);
+
+        choices.Children.Add(AppearancePage());
+        choices.Children.Add(ContrastPage());
+        choices.Children.Add(FeedbackPage());
+
+        loading = BuildSavingCard();
+        loading.Visibility = Visibility.Collapsed;
+
+        SoftKeyTabDesign.WrapHeadersBelow(tabs, 322);
+        tabs.Margin = new Thickness(0, 0, 0, 12);
+        tabs.SelectedIndex = 0;
+        tabs.SelectionChanged += (_, e) =>
         {
-            sample.Source = ThemePreview.Draw(selected, settings);
-            FadeIn(sample);
-            error.Visibility = Visibility.Collapsed;
-            SoftKeyButtonDesign.SetApplyState(apply, selected != appliedDark);
-        }
-        light.Checked += (_, _) => Preview(false);
-        dark.Checked += (_, _) => Preview(true);
-        (appliedDark ? dark : light).IsChecked = true;
+            if (e.Source != tabs) return;
+            scroll.ScrollToTop();
+            RefreshPreview();
+        };
+        RefreshPreview();
+
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
         AutomationProperties.SetName(progress, "Temabyte");
-        loading.Children.Add(status);
-        loading.Children.Add(progress);
+
+        var contentGrid = new Grid { Margin = new Thickness(0, 12, 0, 0), Children = { choices, loading } };
         var body = new StackPanel
         {
-            Children = { preview, label, new Grid { Children = { choices, loading } }, error }
+            Children = { preview, contentGrid, error }
         };
-        var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var panel = SoftKeyPopupDesign.Sections(716, scroll, SoftKeyButtonDesign.Row(cancel, apply, ok));
+        scroll.Content = body;
+        var panel = SoftKeyPopupDesign.Sections(552, new StackPanel { Children = { tabs, scroll } },
+            SoftKeyButtonDesign.Row(cancel, apply, ok));
         Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!Saving) DragMove(); },
             SoftKeyPopupDesign.TitleIcon(KeyboardWindow.ThemeIcon));
-        SoftKeySettingsDesign.FitDialog(this, panel, scroll, 164, cancel, apply, ok);
+        SoftKeySettingsDesign.FitDialog(this, panel, scroll, 205, cancel, apply, ok);
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
         cancel.IsCancel = ok.IsDefault = true;
         cancel.Click += (_, _) => Close();
@@ -86,29 +132,150 @@ sealed class ThemeWindow : Window
         ok.Click += async (_, _) => await CommitAsync(true);
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
         Closing += (_, e) => { if (Saving && Owner?.IsVisible == true) e.Cancel = true; };
-        Closed += (_, _) => closed = true;
+        Closed += (_, _) => { closed = true; sample.Stop(); };
     }
 
-    static TextBlock Heading(string title) => new()
+    Border BuildSavingCard()
     {
-        Text = title, FontSize = 15, FontWeight = FontWeights.Bold, Margin = new Thickness(1, 0, 0, 9)
-    };
-
-    static RadioButton Option(string name, string glyph)
-    {
-        var option = SoftKeyCheckBox.RadioRow("SoftKeyTheme", new DockPanel
+        var iconTile = new Border
         {
+            Width = 40, Height = 40, CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center,
+            Background = SoftKeyPopupDesign.ActionSurface, BorderBrush = SoftKeyPopupDesign.ActionBorder,
+            BorderThickness = new Thickness(1),
+            Child = SoftKeyPopupDesign.TitleIcon(KeyboardWindow.ThemeIcon)
+        };
+        var percentPill = new Border
+        {
+            CornerRadius = new CornerRadius(11), Padding = new Thickness(9, 3, 9, 3),
+            VerticalAlignment = VerticalAlignment.Top, Background = SoftKeyPopupDesign.ActionSurface,
+            Child = progressPercentText
+        };
+        var headingStack = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                SoftKeySettingsDesign.Icon(glyph, highlightedCard: true),
-                new TextBlock { Text = name, FontSize = 15, FontWeight = FontWeights.SemiBold,
-                    VerticalAlignment = VerticalAlignment.Center }
+                new TextBlock
+                {
+                    Text = "Uppdaterar utseendet", FontSize = 14, FontWeight = FontWeights.SemiBold,
+                    Foreground = SoftKeyPopupDesign.PrimaryText
+                },
+                status
             }
-        });
-        AutomationProperties.SetName(option, name);
-        option.Template = SoftKeyCheckBox.HighlightedRadioRowTemplate;
-        option.MinHeight = 62;
-        return option;
+        };
+        var header = new DockPanel();
+        DockPanel.SetDock(iconTile, Dock.Left);
+        DockPanel.SetDock(percentPill, Dock.Right);
+        header.Children.Add(iconTile);
+        header.Children.Add(percentPill);
+        header.Children.Add(headingStack);
+
+        var stepNames = new[] { "Färger bytta", "Layout klar", "Sparar profil" };
+        var stepsGrid = new UniformGrid { Rows = 1, Columns = 3 };
+        for (int i = 0; i < 3; i++)
+        {
+            var icon = new TextBlock
+            {
+                Text = "○", FontSize = 11, FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0)
+            };
+            var label = new TextBlock
+            {
+                Text = stepNames[i], FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            var chip = new Border
+            {
+                CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1),
+                Padding = new Thickness(9, 6, 9, 6),
+                Margin = new Thickness(i == 0 ? 0 : 4, 0, i == 2 ? 0 : 4, 0),
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+                    Children = { icon, label }
+                }
+            };
+            savingStepChips[i] = chip;
+            savingStepIcons[i] = icon;
+            savingStepLabels[i] = label;
+            stepsGrid.Children.Add(chip);
+        }
+
+        UpdateSavingSteps(0);
+        var card = SoftKeySettingsDesign.Card(new StackPanel { Children = { header, progress, stepsGrid } });
+        card.Padding = new Thickness(16, 16, 16, 16);
+        card.VerticalAlignment = VerticalAlignment.Center;
+        return card;
+    }
+
+    void UpdateSavingSteps(int percent)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            bool done = i == 0 ? percent >= 33 : i == 1 ? percent >= 67 : percent >= 100;
+            bool active = !done && (i == 0 ? percent < 33 : i == 1 ? percent >= 33 && percent < 67 : percent >= 67);
+            savingStepChips[i].Background = active ? SoftKeyPopupDesign.ActionSurface : SoftKeyPopupDesign.DialogSurface;
+            savingStepChips[i].BorderBrush = active ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder;
+            savingStepIcons[i].Text = done ? "✓" : active ? "●" : "○";
+            savingStepIcons[i].Foreground = done ? SoftKeyPopupDesign.SuccessText
+                : active ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.SecondaryText;
+            savingStepLabels[i].Foreground = active ? SoftKeyPopupDesign.ActionText
+                : done ? SoftKeyPopupDesign.PrimaryText : SoftKeyPopupDesign.SecondaryText;
+            savingStepLabels[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+    }
+
+    internal void RefreshWindowsPreview()
+    {
+        if (pending.Options.FollowWindows && !Saving && !closed) RefreshPreview();
+    }
+
+    void Change(ThemeChoice value)
+    {
+        if (Saving || pending == value) return;
+        pending = value;
+        error.Visibility = Visibility.Collapsed;
+        RefreshPreview();
+    }
+
+    void RefreshPreview()
+    {
+        int page = tabs.SelectedIndex;
+        for (int i = 0; i < choices.Children.Count; i++)
+            choices.Children[i].Visibility = i == page ? Visibility.Visible : Visibility.Hidden;
+
+        if (page == 0)
+        {
+            var resolved = pending.Resolve();
+            string modeText = pending.Options.FollowWindows
+                ? $"Följ Windows ({(resolved.Dark ? "Mörkt" : "Ljust")})"
+                : pending.Dark ? "Mörkt" : "Ljust";
+            previewBadge.Text = $"{modeText} · {ThemePalette.Name(pending.Options.Accent)}";
+        }
+        else if (page == 1)
+        {
+            previewBadge.Text = pending.Options.Contrast switch
+            {
+                KeyContrast.Soft => "Mjuk kontrast",
+                KeyContrast.Strong => "Förstärkt kontrast",
+                _ => "Standard"
+            };
+        }
+        else
+        {
+            previewBadge.Text = pending.Options.Feedback switch
+            {
+                KeyFeedback.Subtle => "Diskret återkoppling",
+                KeyFeedback.Clear => "Tydlig återkoppling",
+                _ => "Standard"
+            };
+        }
+
+        UpdateModeThumbnails();
+        sample.Show(page, pending.Resolve(), settings);
+        FadeIn(sample);
+        SoftKeyButtonDesign.SetApplyState(apply, pending != applied);
     }
 
     static void FadeIn(UIElement element)
@@ -120,7 +287,9 @@ sealed class ThemeWindow : Window
 
     async Task Step(int percent, string caption)
     {
-        status.Text = $"{caption}  ·  {percent} %";
+        status.Text = caption;
+        progressPercentText.Text = $"{percent} %";
+        UpdateSavingSteps(percent);
         double previous = progress.Value;
         progress.Value = percent;
         progress.BringIntoView();
@@ -141,13 +310,13 @@ sealed class ThemeWindow : Window
     async Task CommitAsync(bool close)
     {
         if (Saving || closed) return;
-        bool next = dark.IsChecked == true;
-        if (next == appliedDark) { if (close) Close(); return; }
+        var next = pending;
+        if (next == applied) { if (close) Close(); return; }
         Saving = true;
+        sample.Stop();
         bool saved = false;
-        choices.IsEnabled = cancel.IsEnabled = apply.IsEnabled = ok.IsEnabled = false;
+        tabs.IsEnabled = choices.IsEnabled = cancel.IsEnabled = apply.IsEnabled = ok.IsEnabled = false;
         cancel.Opacity = ok.Opacity = apply.Opacity = 0.45;
-        label.Text = next ? "Byter till mörkt tema" : "Byter till ljust tema";
         choices.Visibility = Visibility.Hidden;
         loading.Visibility = Visibility.Visible;
         error.Visibility = Visibility.Collapsed;
@@ -161,10 +330,10 @@ sealed class ThemeWindow : Window
             if (closed) return;
             Owner?.UpdateLayout();
             UpdateLayout();
-            await Step(67, "Sparar temat");
+            await Step(67, "Sparar temat och uppdaterar fönsterfärgerna");
             if (closed || !save(next)) return;
             saved = true;
-            appliedDark = next;
+            applied = next;
             await Step(100, "Temat är sparat");
         }
         catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
@@ -173,16 +342,15 @@ sealed class ThemeWindow : Window
         }
         finally
         {
-            if (!saved) SoftKeyTheme.Apply(appliedDark);
+            if (!saved || applied.Options.FollowWindows) SoftKeyTheme.Apply(applied);
             Saving = false;
             if (!closed)
             {
-                label.Text = "Välj tema";
                 loading.Visibility = Visibility.Collapsed;
                 choices.Visibility = Visibility.Visible;
-                choices.IsEnabled = cancel.IsEnabled = ok.IsEnabled = true;
+                tabs.IsEnabled = choices.IsEnabled = cancel.IsEnabled = ok.IsEnabled = true;
                 cancel.Opacity = ok.Opacity = 1;
-                SoftKeyButtonDesign.SetApplyState(apply, next != appliedDark);
+                RefreshPreview();
                 if (!saved)
                 {
                     error.Text = "Det gick inte att byta tema. Det tidigare temat är kvar.";

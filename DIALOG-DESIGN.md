@@ -2,15 +2,21 @@
 
 **Sparade lösenord** och **Sparade telefonnummer** är referenserna för alla dialogrutor som SoftKey bygger. Återanvänd de gemensamma komponenterna så att ramen, titelraden och hoverläget utvecklas tillsammans.
 
-Dialogerna följer tangentbordets tema. Ljust har varma stenytor och skifferaccenter. Mörkt har grafitgrå ytor, ljus text och blå markeringar. Använd färgerna från `SoftKeyPopupDesign` och `SoftKeyKeyDesign` även i egna fält, ikoner, listor och reglage. Laddningsindikatorer använder `SoftKeyPopupDesign.ProgressTemplate` för både bestämt och obestämt förlopp.
+Dialogerna följer tangentbordets tema. Ljust har varma stenytor. Mörkt har grafitgrå ytor och ljus text. Båda använder vald accentfärg för markeringar. Använd färgerna från `SoftKeyPopupDesign` och `SoftKeyKeyDesign` även i egna fält, ikoner, listor och reglage. Laddningsindikatorer använder `SoftKeyPopupDesign.ProgressTemplate` för både bestämt och obestämt förlopp.
 
 ## Visa → Tema…
 
-Dialogen visar ett svenskt exempeltangentbord med Shift aktivt. Ljust och Mörkt påverkar först bara förhandsvisningen. Verkställ sparar med dialogen öppen. OK sparar och stänger. Avbryt behåller senast verkställda val.
+De tre flikarna delar förhandsvisning och knapprad. Osparade val följer med mellan flikarna. Verkställ sparar med dialogen öppen. OK sparar och stänger. Avbryt behåller senast verkställda val.
+
+- **Utseende** visar ett svenskt exempeltangentbord med Shift aktivt. Välj Ljust, Mörkt eller Följ Windows och en av fem accentfärger. Följ Windows läser Windows färgläge för appar vid start och vid meddelanden om ändrade systeminställningar. Det senast sparade manuella läget används om Windows saknar läsbart värde.
+- **Kontrast** visar två rader tangenter. Mjuk, Standard och Förstärkt ändrar tangenternas ytor och ramar.
+- **Återkoppling** visar vila, hovring och klick. Diskret, Standard och Tydlig ändrar färgerna utan att påverka Autoklick eller tidtagningen. Animeringen körs bara när förhandsvisningen syns och Windows tillåter animationer. Annars visas alla tre lägen samtidigt.
+
+Äldre profiler behåller sitt ljusa eller mörka läge med Skifferblå och Standard för båda nivåerna. Använd `ThemeInk` på penslar som ska följa accent, kontrast eller återkoppling. Behåll fasta betydelsebärande färger för varningar och status. Använd `SoftKeyTheme.Sample` med det preliminära valet för förhandsvisningar.
 
 Under bytet ersätts valen av en förloppsindikator på samma plats. Procentsiffran visar hur många av tre steg som är klara. Färgbytet ger 33 %, layouten 67 % och en lyckad sparning 100 %. Vid skrivfel återställs föregående färger och dialogen visar ett felmeddelande. Temat följer med i säkerhetskopians **Tangentbord och DragKey**. Windows-inloggningen och felsäkert läge behåller ljusa färger.
 
-Installationsfönstret får skrivbordets temaval via `--dark` genom båda uppdateringsstegen. Utelämnad flagga betyder ljust tema. Öppna fönstret via `SoftKeyUpdateInstaller.CreateProgressWindow` så att temat är valt före första visningen.
+Installationsfönstret får skrivbordets temaval via `--dark` genom båda uppdateringsstegen. Utelämnad flagga betyder ljust tema. Det separata installationsfönstret behåller skifferblå accent. Öppna fönstret via `SoftKeyUpdateInstaller.CreateProgressWindow` så att temat är valt före första visningen.
 
 Använd `SoftKeyTheme.Paint` för nya färgpar. Behåll färgbindningen när WPF kopierar en pensel och kontrollera `CanFreeze` på grafik som innehåller temafärger. Kontrollera båda lägena och återgången vid skrivfel med `dotnet run --project tests/StartupChecks -c Release -- --theme`.
 

@@ -1,6 +1,19 @@
 using System;
 using System.IO;
 
+enum ThemeAccent { Slate, Lavender, Petrol, Copper, Burgundy }
+enum KeyContrast { Standard, Soft, Strong }
+enum KeyFeedback { Standard, Subtle, Clear }
+
+// Zero values preserve the appearance of profiles saved before these options existed.
+readonly record struct ThemeOptions(bool FollowWindows, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback)
+{
+    internal ThemeOptions Validated() => new(FollowWindows,
+        Enum.IsDefined(Accent) ? Accent : ThemeAccent.Slate,
+        Enum.IsDefined(Contrast) ? Contrast : KeyContrast.Standard,
+        Enum.IsDefined(Feedback) ? Feedback : KeyFeedback.Standard);
+}
+
 enum DwellMotionFilter { Standard = 0, Gentle = 1, Off = 2, Custom = 3 }
 enum WordSuggestionPlacement { Left = 0, Right = 1, Top = 2, Bottom = 3 }
 
@@ -43,6 +56,7 @@ class Settings
     public int ClickMode { get; set; } = 0;      // används inte just nu (reserverad för DragKey)
     public bool AlwaysOnTop { get; set; } = true;
     public bool DarkTheme { get; set; }
+    public ThemeOptions Appearance { get; set; }
     public bool RightDragEnabled { get; set; }
     public bool MiddleDragEnabled { get; set; }
     public bool SmallDragKeyIcons { get; set; } // Compact toolbar; keep the saved field name for existing profiles.
@@ -81,6 +95,7 @@ class Settings
 
     public void Normalize()
     {
+        Appearance = Appearance.Validated();
         DwellMs = Math.Clamp(DwellMs, MinDwellMs, MaxDwellMs);
         JitterPx = Math.Clamp(JitterPx, MinJitterPx, MaxJitterPx);
         if (CustomMotion is { IsValid: false }) CustomMotion = null;

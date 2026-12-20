@@ -93,6 +93,10 @@ static partial class StartupChecks
                 if (dark && !captured && bar.Value == 67)
                 {
                     if (output != null) Pump(145);
+                    var percentText = Field<TextBlock>(dialog, "progressPercentText");
+                    var chips = Field<Border[]>(dialog, "savingStepChips");
+                    Check(percentText.Text == "67 %" && chips.Length == 3 && chips.All(c => c.IsVisible),
+                        "saving status card displays the percentage pill and all three step chips");
                     Capture(dialog, "temabyte");
                     captured = true;
                 }
@@ -370,6 +374,29 @@ static partial class StartupChecks
                 Capture(previewToolbar, "dragkey-pausad-mork");
             }
             finally { previewToolbar.CloseWithApplication(); }
+            var emojiPicker = new EmojiPickerWindow(new[] { "☕" }, false, true, _ => { });
+            try
+            {
+                ShowOffscreen(emojiPicker);
+                Pump();
+                var emojiPill = Field<Border>(emojiPicker, "dragGripPill");
+                var emojiHoverOverlay = Field<Border>(emojiPicker, "dragHeaderHoverOverlay");
+                var emojiTopEdge = Field<Border>(emojiPicker, "dragHeaderTopEdgeHighlight");
+                Check(emojiPill.Width == 36 && emojiHoverOverlay.Opacity == 0 && emojiTopEdge.Opacity == 0,
+                    "emoji picker resting dark title bar starts with compact pill and hidden hover overlays");
+                Call(emojiPicker, "SetTitleBarHoverForPreview", true);
+                Pump(200);
+                Check(emojiHoverOverlay.Opacity == 1 && emojiTopEdge.Opacity >= 0.8
+                    && emojiPill.Width == 48
+                    && ((SolidColorBrush)emojiPill.Background).Color == SoftKeyTheme.Rgb(0x96D3FF),
+                    "emoji picker title bar hover animates surface lift, top rim and widened illuminated drag pill");
+                Capture(emojiPicker, "emoji-titel-hover");
+                Call(emojiPicker, "SetTitleBarHoverForPreview", false);
+                Pump(200);
+                Check(emojiHoverOverlay.Opacity == 0 && emojiTopEdge.Opacity == 0 && emojiPill.Width == 36,
+                    "leaving emoji picker title bar restores its resting dark appearance");
+            }
+            finally { emojiPicker.Close(); }
             var failed = Open();
             using (File.Open(Path.Combine(dir.FullName, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
                 stages = Switch(failed, false, "ok");
@@ -392,6 +419,131 @@ static partial class StartupChecks
                 && Field<Border>(keyboard, "desktopTitleBarHoverOverlay").Opacity == 0,
                 "light mode keeps the original dialog border, drag pill width and no hover overlay");
             Capture(keyboard, "ljust");
+            // Exercise pending changes in more than one tab before a single Apply.
+            dialog = Open();
+            Capture(dialog, "tema-ljust");
+            var themeTabs = Field<TabControl>(dialog, "tabs");
+            var sampleView = Field<ThemeSamples>(dialog, "sample");
+            var pulse = Field<DispatcherTimer>(sampleView, "timer");
+            var initialSize = dialog.RenderSize;
+            void Pick(object tag) => Descendants<RadioButton>(dialog).Single(b => Equals(tag, b.Tag)).IsChecked = true;
+            void Commit(string name)
+            {
+                Click(Field<Button>(dialog, name));
+                for (int i = 0; dialog.Saving && i < 250; i++) Pump(20);
+                Check(!dialog.Saving && !pulse.IsEnabled, "saving completes without a hidden preview timer");
+            }
+            Field<RadioButton>(dialog, "dark").IsChecked = true;
+            Pick(ThemeAccent.Petrol);
+            Pump(200);
+            var badge = Field<TextBlock>(dialog, "previewBadge");
+            var accentLabels = Descendants<TextBlock>(dialog).Select(t => t.Text).ToHashSet();
+            Check(new[] { "Skifferblå", "Lavendel", "Petrol", "Koppar", "Vinröd" }.All(accentLabels.Contains)
+                && badge.Text.Contains("Petrol") && badge.Text.Contains("Mörkt"),
+                "appearance tab displays all five named Swedish accent chips and updates the preview pill");
+            Capture(dialog, "utseende");
+            themeTabs.SelectedIndex = 1;
+            Pick(KeyContrast.Strong);
+            Pump(220);
+            Check(dialog.RenderSize == initialSize && !pulse.IsEnabled
+                && badge.Text == "Förstärkt kontrast"
+                && Descendants<RadioButton>(dialog).Where(r => r.GroupName == nameof(KeyContrast))
+                    .All(r => !string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetHelpText(r))),
+                "contrast has the same frame, a static preview, descriptive help text and updated pill");
+            themeTabs.SelectedIndex = 2;
+            Pick(KeyFeedback.Clear);
+            Pump(230);
+            Check(dialog.RenderSize == initialSize && pulse.IsEnabled == SystemParameters.ClientAreaAnimation
+                && !SoftKeyTheme.Dark && cfg.Appearance == default
+                && badge.Text == "Tydlig återkoppling"
+                && Descendants<RadioButton>(dialog).Where(r => r.GroupName == nameof(KeyFeedback))
+                    .All(r => !string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetHelpText(r))),
+                "only the visible feedback preview animates, descriptions are set and all choices are pending");
+            if (pulse.IsEnabled)
+            {
+                Pump(900);
+                Check(Field<int>(sampleView, "phase") != 0, "the preview advances without sending input");
+            }
+            themeTabs.SelectedIndex = 0;
+            Check(!pulse.IsEnabled, "leaving the feedback tab stops its timer");
+            Commit("apply");
+            var expected = new ThemeOptions(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear);
+            var custom = storage.Load("settings.json", new Settings());
+            Check(dialog.IsVisible && custom.Appearance == expected && cfg.Appearance == expected &&
+                SoftKeyTheme.Current == new ThemeChoice(true, expected), "all appearance fields are applied and persisted together");
+            Pump(220);
+            Capture(dialog, "tema-petrol");
+            themeTabs.SelectedIndex = 1;
+            Pump(220);
+            Capture(dialog, "kontrast");
+            themeTabs.SelectedIndex = 2;
+            Pump(220);
+            Capture(dialog, "aterkoppling");
+            Pick(KeyFeedback.Subtle);
+            Click(Field<Button>(dialog, "cancel"));
+            Pump();
+            Check(!pulse.IsEnabled && cfg.Appearance == expected && SoftKeyTheme.Current.Options == expected,
+                "canceling an edit preserves applied settings and releases animation");
+            var customKeys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
+            var customLetter = customKeys.Single(k => k.Key.Label == "a");
+            var customEnter = customKeys.Single(k => k.Key.Label == "Enter");
+            Check(((SolidColorBrush)customEnter.Value.Background).Color != SoftKeyTheme.Rgb(0x23659A)
+                && ((SolidColorBrush)customLetter.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0xA1B2C7),
+                "accent and contrast reach existing keys");
+            Call(keyboard, "UpdateKeyVisual", customLetter.Key, true, true);
+            Check(((SolidColorBrush)customLetter.Value.Background).Color ==
+                ((SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.KeyFlash, new ThemeChoice(true, expected))).Color,
+                "the real key uses the pending preview's click color");
+            Capture(keyboard, "tangentbord-petrol");
+            Call(keyboard, "UpdateKeyVisual", customLetter.Key, false, false);
+            var copy = new Settings();
+            System.Text.Json.JsonSerializer.Deserialize<KeyboardBackupSection>(
+                System.Text.Json.JsonSerializer.Serialize(KeyboardBackupSection.From(custom))).ApplyTo(copy);
+            Check(copy.DarkTheme && copy.Appearance == expected, "serialized keyboard backup carries all appearance settings");
+            dialog = Open();
+            Pick(ThemeAccent.Copper);
+            using (File.Open(Path.Combine(dir.FullName, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+                Commit("ok");
+            Check(dialog.IsVisible && cfg.Appearance == expected && SoftKeyTheme.Current.Options == expected,
+                "a failed accent-only save restores the complete applied palette");
+            Field<RadioButton>(dialog, "system").IsChecked = true;
+            Commit("ok");
+            Check(!dialog.IsVisible && cfg.Appearance.FollowWindows && SoftKeyTheme.Current == ThemeChoice.From(cfg).Resolve(),
+                "Follow Windows uses the application preference after OK");
+            Call(keyboard, "QueueWindowsThemeRefresh");
+            Pump();
+            dialog = Open();
+            Check(Field<RadioButton>(dialog, "system").IsChecked == true,
+                "Follow Windows stays selected across a refresh and reopen");
+            Click(Field<Button>(dialog, "cancel"));
+            var invalid = new Settings { Appearance = new ThemeOptions(false, (ThemeAccent)300, (KeyContrast)45, (KeyFeedback)(-1)) };
+            invalid.Normalize();
+            Check(invalid.Appearance == default, "invalid saved options fall back to the original palette");
+            int combinations = 0;
+            foreach (bool night in new[] { false, true })
+            foreach (var color in Enum.GetValues<ThemeAccent>())
+            foreach (var contrast in Enum.GetValues<KeyContrast>())
+            foreach (var feedback in Enum.GetValues<KeyFeedback>())
+            {
+                var choice = new ThemeChoice(night, new ThemeOptions(false, color, contrast, feedback));
+                Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, choice);
+                if (Ratio(Ink(SoftKeyKeyDesign.KeyHoverText), Ink(SoftKeyKeyDesign.KeyHover)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.KeyPressedText), Ink(SoftKeyKeyDesign.KeyFlash)) < 4.5
+                    || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterHover)) < 4.5
+                    || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterPressed)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.PrimaryText), Ink(SoftKeyKeyDesign.LetterKey)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.SecondaryText), Ink(SoftKeyKeyDesign.FunctionKey)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.SecondaryText), Ink(SoftKeyKeyDesign.ModifierKey)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.HoverBorder), Ink(SoftKeyKeyDesign.KeyHover)) < 3
+                    || Ratio(Ink(SoftKeyKeyDesign.KeyPressedBorder), Ink(SoftKeyKeyDesign.KeyFlash)) < 3
+                    || Ratio(Ink(SoftKeyKeyDesign.KeyActiveIndicator), Ink(SoftKeyKeyDesign.KeyFlash)) < 3
+                    || Ratio(Ink(SoftKeyKeyDesign.CornerLegendAltGrStandard), Ink(SoftKeyKeyDesign.KeyHover)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.CornerLegendAltGrStandard), Ink(SoftKeyKeyDesign.LetterKey)) < 4.5)
+                    throw new Exception($"Low text contrast in {choice}");
+                combinations++;
+            }
+            Check(combinations == 90, "both palettes, five accents and all contrast/feedback combinations maintain readable key text");
+            SoftKeyTheme.Apply(false);
             var lightEmoji = EmojiRenderer.Render("😊", 24, 1.0, color: false);
             if (lightEmoji != null)
             {

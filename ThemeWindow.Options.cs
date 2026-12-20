@@ -1,0 +1,613 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+
+sealed partial class ThemeWindow
+{
+    enum ThemeThumbKind { Light, Dark, System }
+
+    static readonly Brush OptionSelectedFill = SoftKeyTheme.Paint(0xE8F1F8, 0x1D2B38, ThemeInk.Accent);
+    static readonly Brush SwatchIdleRing = SoftKeyTheme.Paint(Color.FromArgb(0x38, 0x20, 0x2B, 0x35), Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+    static readonly Brush RecommendedPillBg = SoftKeyTheme.Paint(0xECEBE6, 0x1A2029);
+
+    static readonly ControlTemplate OptionTemplate = new(typeof(RadioButton))
+    {
+        VisualTree = new FrameworkElementFactory(typeof(ContentPresenter))
+    };
+
+    readonly List<Border> lightThumbEnters = new();
+    readonly List<Border> darkThumbEnters = new();
+
+    static Path CheckGlyph(double size, Brush ink, double thickness = 2.0) => new()
+    {
+        Data = Geometry.Parse("M1,6 L4.6,9.6 L12.2,2"), Stroke = ink, StrokeThickness = thickness,
+        Stretch = Stretch.Uniform, Width = size, Height = size,
+        StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+    };
+
+    static void AnimateOpacity(FrameworkElement element, double target, bool animate)
+    {
+        double from = element.Opacity;
+        var duration = SoftKeyHoverTransition.Duration;
+        if (!animate || !element.IsLoaded || duration == TimeSpan.Zero || Math.Abs(from - target) <= 0.01)
+        {
+            element.BeginAnimation(OpacityProperty, null);
+            element.Opacity = target;
+            return;
+        }
+        element.Opacity = target;
+        element.BeginAnimation(OpacityProperty, new DoubleAnimation(from, target, duration)
+        {
+            EasingFunction = SoftKeyHoverTransition.Easing(), FillBehavior = FillBehavior.Stop
+        });
+    }
+
+    static DockPanel SectionCardHeader(string title, string hint)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 9), LastChildFill = false };
+        var heading = new TextBlock
+        {
+            Text = title, FontSize = 13.5, FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+        };
+        var subtitle = new TextBlock
+        {
+            Text = hint, FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        DockPanel.SetDock(heading, Dock.Left);
+        DockPanel.SetDock(subtitle, Dock.Right);
+        row.Children.Add(heading);
+        row.Children.Add(subtitle);
+        return row;
+    }
+
+    void UpdateModeThumbnails()
+    {
+        var lightAccent = SoftKeyTheme.Sample(SoftKeyKeyDesign.EnterFace,
+            new ThemeChoice(false, new ThemeOptions(false, pending.Options.Accent, default, default)));
+        var darkAccent = SoftKeyTheme.Sample(SoftKeyKeyDesign.EnterFace,
+            new ThemeChoice(true, new ThemeOptions(false, pending.Options.Accent, default, default)));
+        foreach (var border in lightThumbEnters) border.Background = lightAccent;
+        foreach (var border in darkThumbEnters) border.Background = darkAccent;
+    }
+
+    Border MiniKeyboardCanvas(bool darkTheme)
+    {
+        var bg = SoftKeyTheme.Rgb(darkTheme ? 0x191D23 : 0xF4F3EF);
+        var barPill = SoftKeyTheme.Rgb(darkTheme ? 0x7A8A9E : 0x9EA6AC);
+        var rightPill = SoftKeyTheme.Rgb(darkTheme ? 0x4B586A : 0xC2C2BC);
+        var keyFill = SoftKeyTheme.Rgb(darkTheme ? 0x272D36 : 0xFFFEFB);
+        var keyEdge = SoftKeyTheme.Rgb(darkTheme ? 0x404957 : 0xC7C8C5);
+
+        var enter = new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(1, 0, 0, 0) };
+        if (darkTheme) darkThumbEnters.Add(enter);
+        else lightThumbEnters.Add(enter);
+
+        var keys = new UniformGrid { Rows = 1, Columns = 5, Margin = new Thickness(0, 5, 0, 0) };
+        for (int i = 0; i < 4; i++)
+        {
+            keys.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(keyFill),
+                BorderBrush = new SolidColorBrush(keyEdge), BorderThickness = new Thickness(1),
+                Margin = new Thickness(i == 0 ? 0 : 1, 0, 1, 0)
+            });
+        }
+        keys.Children.Add(enter);
+
+        var topRow = new DockPanel { LastChildFill = false };
+        var leftDot = new Border { Width = 28, Height = 4, CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(barPill) };
+        var rightDot = new Border { Width = 14, Height = 4, CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(rightPill) };
+        DockPanel.SetDock(leftDot, Dock.Left);
+        DockPanel.SetDock(rightDot, Dock.Right);
+        topRow.Children.Add(leftDot);
+        topRow.Children.Add(rightDot);
+
+        var layout = new DockPanel { Margin = new Thickness(7, 6, 7, 6) };
+        DockPanel.SetDock(topRow, Dock.Top);
+        layout.Children.Add(topRow);
+        layout.Children.Add(keys);
+
+        return new Border
+        {
+            Width = 146, Height = 46, Background = new SolidColorBrush(bg),
+            Child = layout
+        };
+    }
+
+    UIElement BuildModeThumbnail(ThemeThumbKind kind)
+    {
+        var borderColor = SoftKeyTheme.Rgb(kind switch
+        {
+            ThemeThumbKind.Light => 0xCFCFC9,
+            ThemeThumbKind.Dark => 0x4B586A,
+            _ => 0x58667A
+        });
+
+        UIElement content;
+        if (kind == ThemeThumbKind.Light)
+        {
+            content = MiniKeyboardCanvas(darkTheme: false);
+        }
+        else if (kind == ThemeThumbKind.Dark)
+        {
+            content = MiniKeyboardCanvas(darkTheme: true);
+        }
+        else
+        {
+            var split = new Grid { Width = 146, Height = 46 };
+            split.Children.Add(MiniKeyboardCanvas(darkTheme: true));
+            var lightHalf = MiniKeyboardCanvas(darkTheme: false);
+            lightHalf.Clip = Geometry.Parse("M 0,0 L 146,0 L 0,46 Z");
+            split.Children.Add(lightHalf);
+
+            var winGrid = new UniformGrid { Rows = 2, Columns = 2, Width = 8.5, Height = 8.5 };
+            for (int i = 0; i < 4; i++)
+                winGrid.Children.Add(new Rectangle { Fill = Brushes.White, Margin = new Thickness(0.55) });
+            var winBadge = new Border
+            {
+                Width = 16, Height = 16, CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(Color.FromArgb(0xB8, 0x0B, 0x0F, 0x15)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x45, 0xFF, 0xFF, 0xFF)),
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 4, 4),
+                Child = winGrid
+            };
+            split.Children.Add(winBadge);
+            content = split;
+        }
+
+        return new Border
+        {
+            Height = 46, CornerRadius = new CornerRadius(6),
+            BorderBrush = new SolidColorBrush(borderColor), BorderThickness = new Thickness(1),
+            ClipToBounds = true, IsHitTestVisible = false,
+            Child = new Viewbox { Stretch = Stretch.UniformToFill, Child = content }
+        };
+    }
+
+    RadioButton Mode(string title, ThemeThumbKind kind)
+    {
+        bool isDark = kind == ThemeThumbKind.Dark;
+        bool follow = kind == ThemeThumbKind.System;
+        bool selected = follow ? pending.Options.FollowWindows : !pending.Options.FollowWindows && pending.Dark == isDark;
+
+        var hoverOverlay = new Border
+        {
+            CornerRadius = new CornerRadius(8), Background = SoftKeyPopupDesign.CardHoverSurface,
+            Opacity = 0, IsHitTestVisible = false
+        };
+        var selectedOverlay = new Border
+        {
+            CornerRadius = new CornerRadius(8), Background = OptionSelectedFill,
+            Opacity = 0, IsHitTestVisible = false
+        };
+        var check = CheckGlyph(11, SoftKeyPopupDesign.ActionText, 2.2);
+        check.Margin = new Thickness(5, 1, 0, 0);
+        check.VerticalAlignment = VerticalAlignment.Center;
+
+        var labelRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 7, 0, 0),
+            Children =
+            {
+                new TextBlock { Text = title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center },
+                check
+            }
+        };
+
+        var inner = new StackPanel
+        {
+            Margin = new Thickness(8),
+            Children = { BuildModeThumbnail(kind), labelRow }
+        };
+
+        var face = new Border
+        {
+            CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1),
+            Background = SoftKeyPopupDesign.DialogSurface, ClipToBounds = true,
+            Child = new Grid { Children = { hoverOverlay, selectedOverlay, inner } }
+        };
+
+        var radio = new RadioButton
+        {
+            GroupName = "ThemeMode", Template = OptionTemplate, Content = face, IsChecked = selected,
+            MinHeight = 90, Foreground = SoftKeyPopupDesign.PrimaryText,
+            Margin = new Thickness(kind == ThemeThumbKind.Light ? 0 : 4, 0, kind == ThemeThumbKind.System ? 0 : 4, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+        AutomationProperties.SetName(radio, title);
+
+        void Paint(bool animate)
+        {
+            bool on = radio.IsChecked == true;
+            bool over = radio.IsMouseOver || radio.IsKeyboardFocusWithin;
+            check.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            face.BorderBrush = on ? SoftKeyPopupDesign.ActionBorder
+                : over ? SoftKeyPopupDesign.ControlOutline : SoftKeyPopupDesign.CardBorder;
+            AnimateOpacity(selectedOverlay, on ? 1.0 : 0.0, animate);
+            AnimateOpacity(hoverOverlay, !on && over ? 1.0 : 0.0, animate);
+        }
+
+        radio.Checked += (_, _) =>
+        {
+            Paint(animate: true);
+            Change(new ThemeChoice(follow ? applied.Dark : isDark, pending.Options with { FollowWindows = follow }));
+        };
+        radio.Unchecked += (_, _) => Paint(animate: true);
+        radio.MouseEnter += (_, _) => Paint(animate: true);
+        radio.MouseLeave += (_, _) => Paint(animate: true);
+        radio.IsKeyboardFocusWithinChanged += (_, _) => Paint(animate: true);
+        Paint(animate: false);
+        return radio;
+    }
+
+    RadioButton AccentChip(ThemeAccent accent)
+    {
+        var name = ThemePalette.Name(accent);
+        bool selected = pending.Options.Accent == accent;
+
+        var hoverOverlay = new Border
+        {
+            CornerRadius = new CornerRadius(8), Background = SoftKeyPopupDesign.CardHoverSurface,
+            Opacity = 0, IsHitTestVisible = false
+        };
+        var selectedOverlay = new Border
+        {
+            CornerRadius = new CornerRadius(8), Background = OptionSelectedFill,
+            Opacity = 0, IsHitTestVisible = false
+        };
+
+        var check = CheckGlyph(12, Brushes.White, 2.2);
+        check.HorizontalAlignment = HorizontalAlignment.Center;
+        check.VerticalAlignment = VerticalAlignment.Center;
+
+        var dotFill = SoftKeyTheme.Sample(SoftKeyKeyDesign.EnterFace,
+            new ThemeChoice(true, new ThemeOptions(false, accent, default, default)));
+        var dot = new Border
+        {
+            Width = 30, Height = 30, CornerRadius = new CornerRadius(15),
+            BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Center,
+            Background = dotFill, Child = check
+        };
+        var caption = new TextBlock
+        {
+            Text = name, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+            TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 5, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var inner = new StackPanel
+        {
+            Margin = new Thickness(3, 7, 3, 6), HorizontalAlignment = HorizontalAlignment.Center,
+            Children = { dot, caption }
+        };
+
+        var face = new Border
+        {
+            CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1),
+            Background = Brushes.Transparent, ClipToBounds = true,
+            Child = new Grid { Children = { hoverOverlay, selectedOverlay, inner } }
+        };
+
+        var radio = new RadioButton
+        {
+            GroupName = "ThemeAccent", Template = OptionTemplate, Content = face, IsChecked = selected,
+            Tag = accent, ToolTip = name, MinHeight = 66,
+            Margin = new Thickness(2, 0, 2, 0),
+            Foreground = SoftKeyPopupDesign.PrimaryText,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+        AutomationProperties.SetName(radio, name);
+
+        void Paint(bool animate)
+        {
+            bool on = radio.IsChecked == true;
+            bool over = radio.IsMouseOver || radio.IsKeyboardFocusWithin;
+            check.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            dot.BorderBrush = on ? SoftKeyPopupDesign.ActionText : SwatchIdleRing;
+            caption.Foreground = on ? SoftKeyPopupDesign.PrimaryText : SoftKeyPopupDesign.SecondaryText;
+            face.BorderBrush = on ? SoftKeyPopupDesign.ActionBorder
+                : over ? SoftKeyPopupDesign.CardBorder : Brushes.Transparent;
+            AnimateOpacity(selectedOverlay, on ? 1.0 : 0.0, animate);
+            AnimateOpacity(hoverOverlay, !on && over ? 1.0 : 0.0, animate);
+        }
+
+        radio.Checked += (_, _) =>
+        {
+            Paint(animate: true);
+            Change(pending with { Options = pending.Options with { Accent = accent } });
+        };
+        radio.Unchecked += (_, _) => Paint(animate: true);
+        radio.MouseEnter += (_, _) => Paint(animate: true);
+        radio.MouseLeave += (_, _) => Paint(animate: true);
+        radio.IsKeyboardFocusWithinChanged += (_, _) => Paint(animate: true);
+        Paint(animate: false);
+        return radio;
+    }
+
+    StackPanel AppearancePage()
+    {
+        var modes = new UniformGrid { Rows = 1, Children = { light, dark, system } };
+        var modeCard = SoftKeySettingsDesign.Card(new StackPanel
+        {
+            Children = { SectionCardHeader("Färgläge", "Välj tema för hela appen"), modes }
+        });
+
+        var colors = new UniformGrid { Rows = 1, Columns = 5 };
+        foreach (var accent in Enum.GetValues<ThemeAccent>())
+            colors.Children.Add(AccentChip(accent));
+
+        var accentCard = SoftKeySettingsDesign.Card(new StackPanel
+        {
+            Children = { SectionCardHeader("Accentfärg", "Används på Enter, flikar och val"), colors }
+        });
+        accentCard.Margin = new Thickness(0, 10, 0, 0);
+
+        return new StackPanel { Children = { modeCard, accentCard } };
+    }
+
+    static RadioButton Level<T>(string title, string detail, T value, T selected, UIElement glyph, Action choose,
+        bool recommended = false) where T : struct, Enum
+    {
+        var hoverOverlay = new Border
+        {
+            CornerRadius = new CornerRadius(8), Background = SoftKeyPopupDesign.CardHoverSurface,
+            Opacity = 0, IsHitTestVisible = false
+        };
+        var selectedOverlay = new Border
+        {
+            CornerRadius = new CornerRadius(8), Background = OptionSelectedFill,
+            Opacity = 0, IsHitTestVisible = false
+        };
+        var accentStrip = new Border
+        {
+            Width = 3, HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 6, 0, 6), CornerRadius = new CornerRadius(0, 2, 2, 0),
+            Background = SoftKeyPopupDesign.ActionText, Opacity = 0, IsHitTestVisible = false
+        };
+
+        var radioDot = new Ellipse
+        {
+            Width = 8, Height = 8, Fill = SoftKeyPopupDesign.ActionText,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        var radioRing = new Border
+        {
+            Width = 18, Height = 18, CornerRadius = new CornerRadius(9),
+            BorderThickness = new Thickness(1.6), Background = SoftKeyPopupDesign.DialogSurface,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0),
+            Child = radioDot
+        };
+
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = title, FontSize = 13.5, FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+        });
+        if (recommended)
+        {
+            titleRow.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                Background = RecommendedPillBg, BorderBrush = SoftKeyPopupDesign.CardBorder,
+                BorderThickness = new Thickness(1),
+                Child = new TextBlock
+                {
+                    Text = "Rek.", FontSize = 10, FontWeight = FontWeights.SemiBold,
+                    Foreground = SoftKeyPopupDesign.SecondaryText
+                }
+            });
+        }
+
+        var textStack = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                titleRow,
+                new TextBlock
+                {
+                    Text = detail, FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText,
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0)
+                }
+            }
+        };
+
+        var row = new DockPanel { Margin = new Thickness(13, 10, 14, 10) };
+        DockPanel.SetDock(radioRing, Dock.Right);
+        if (glyph is FrameworkElement glyphEl)
+        {
+            glyphEl.VerticalAlignment = VerticalAlignment.Center;
+            glyphEl.Margin = new Thickness(0, 0, 13, 0);
+            glyphEl.IsHitTestVisible = false;
+            DockPanel.SetDock(glyphEl, Dock.Left);
+            row.Children.Add(radioRing);
+            row.Children.Add(glyphEl);
+        }
+        else
+        {
+            row.Children.Add(radioRing);
+        }
+        row.Children.Add(textStack);
+
+        var face = new Border
+        {
+            CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1),
+            Background = SoftKeyPopupDesign.CardSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
+            ClipToBounds = true,
+            Child = new Grid { Children = { hoverOverlay, selectedOverlay, accentStrip, row } }
+        };
+
+        var radio = new RadioButton
+        {
+            GroupName = typeof(T).Name, Template = OptionTemplate, Content = face,
+            Tag = value, IsChecked = value.Equals(selected), MinHeight = 66,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+        AutomationProperties.SetName(radio, title);
+        AutomationProperties.SetHelpText(radio, detail);
+
+        void Paint(bool animate)
+        {
+            bool on = radio.IsChecked == true;
+            bool over = radio.IsMouseOver || radio.IsKeyboardFocusWithin;
+            radioDot.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            radioRing.BorderBrush = on ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.ControlOutline;
+            face.BorderBrush = on ? SoftKeyPopupDesign.ActionBorder
+                : over ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder;
+            AnimateOpacity(selectedOverlay, on ? 1.0 : 0.0, animate);
+            AnimateOpacity(accentStrip, on ? 1.0 : 0.0, animate);
+            AnimateOpacity(hoverOverlay, !on && over ? 1.0 : 0.0, animate);
+        }
+
+        radio.Checked += (_, _) => { Paint(animate: true); choose(); };
+        radio.Unchecked += (_, _) => Paint(animate: true);
+        radio.MouseEnter += (_, _) => Paint(animate: true);
+        radio.MouseLeave += (_, _) => Paint(animate: true);
+        radio.IsKeyboardFocusWithinChanged += (_, _) => Paint(animate: true);
+        Paint(animate: false);
+        return radio;
+    }
+
+    static Border ContrastGlyph(KeyContrast level)
+    {
+        var edge = level == KeyContrast.Strong ? SoftKeyPopupDesign.PrimaryText
+            : level == KeyContrast.Soft ? SoftKeyPopupDesign.CardBorder : SoftKeyPopupDesign.ControlOutline;
+        double thickness = level == KeyContrast.Strong ? 1.7 : 1.0;
+        double opacity = level == KeyContrast.Soft ? 0.72 : 1.0;
+
+        Border MiniKey(Thickness margin) => new()
+        {
+            Width = 15, Height = 20, CornerRadius = new CornerRadius(3), Margin = margin,
+            Background = SoftKeyKeyDesign.LetterFace, BorderBrush = edge,
+            BorderThickness = new Thickness(thickness), Opacity = opacity
+        };
+
+        return new Border
+        {
+            Width = 46, Height = 36, CornerRadius = new CornerRadius(6),
+            Background = SoftKeyKeyDesign.TraySurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { MiniKey(new Thickness(0, 0, 1.5, 0)), MiniKey(new Thickness(1.5, 0, 0, 0)) }
+            }
+        };
+    }
+
+    static Border FeedbackGlyph(KeyFeedback level)
+    {
+        Brush face = level == KeyFeedback.Subtle ? SoftKeyKeyDesign.FunctionFace
+            : level == KeyFeedback.Clear ? SoftKeyKeyDesign.EnterFace : SoftKeyPopupDesign.ActionSurface;
+        Brush edge = level == KeyFeedback.Subtle ? SoftKeyPopupDesign.ControlOutline : SoftKeyPopupDesign.ActionBorder;
+        Brush ink = level == KeyFeedback.Clear ? Brushes.White : SoftKeyPopupDesign.PrimaryText;
+        Brush bar = level == KeyFeedback.Subtle ? Brushes.Transparent
+            : level == KeyFeedback.Clear ? Brushes.White : SoftKeyPopupDesign.ActionText;
+
+        var keyContent = new Grid
+        {
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = "A", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = ink,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, -1, 0, 1)
+                },
+                new Border
+                {
+                    Width = 12, Height = 2, CornerRadius = new CornerRadius(1),
+                    Background = bar, VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, 0, 2)
+                }
+            }
+        };
+
+        return new Border
+        {
+            Width = 46, Height = 36, CornerRadius = new CornerRadius(6),
+            Background = SoftKeyKeyDesign.TraySurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1),
+            Child = new Border
+            {
+                Width = 28, Height = 23, CornerRadius = new CornerRadius(4),
+                Background = face, BorderBrush = edge, BorderThickness = new Thickness(1.2),
+                Child = keyContent
+            }
+        };
+    }
+
+    StackPanel ContrastPage()
+    {
+        var page = new StackPanel
+        {
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = "Tangenternas kontrast", FontSize = 13.5, FontWeight = FontWeights.SemiBold,
+                    Foreground = SoftKeyPopupDesign.PrimaryText, Margin = new Thickness(2, 0, 0, 8)
+                }
+            }
+        };
+        var items = new[]
+        {
+            (KeyContrast.Soft, "Mjuk", "Dämpade kanter och lugnare kontrast mot ytan.", false),
+            (KeyContrast.Standard, "Standard", "Balanserad tydlighet för vardagligt skrivande.", true),
+            (KeyContrast.Strong, "Förstärkt", "Skarpare tangentramar och tydligare separation.", false)
+        };
+        for (int i = 0; i < items.Length; i++)
+        {
+            var (value, title, detail, recommended) = items[i];
+            var option = Level(title, detail, value, pending.Options.Contrast, ContrastGlyph(value), () =>
+                Change(pending with { Options = pending.Options with { Contrast = value } }), recommended);
+            if (i > 0) option.Margin = new Thickness(0, 8, 0, 0);
+            page.Children.Add(option);
+        }
+        return page;
+    }
+
+    StackPanel FeedbackPage()
+    {
+        var page = new StackPanel
+        {
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = "Visuell återkoppling", FontSize = 13.5, FontWeight = FontWeights.SemiBold,
+                    Foreground = SoftKeyPopupDesign.PrimaryText, Margin = new Thickness(2, 0, 0, 8)
+                }
+            }
+        };
+        var items = new[]
+        {
+            (KeyFeedback.Subtle, "Diskret", "Lugn färgskiftning vid hovring och mjukt klicksvar.", false),
+            (KeyFeedback.Standard, "Standard", "Tydlig hovring och klar accentmarkering vid klick.", true),
+            (KeyFeedback.Clear, "Tydlig", "Starkare färgskifte, ljus kant och tydligaste klicksvar.", false)
+        };
+        for (int i = 0; i < items.Length; i++)
+        {
+            var (value, title, detail, recommended) = items[i];
+            var option = Level(title, detail, value, pending.Options.Feedback, FeedbackGlyph(value), () =>
+                Change(pending with { Options = pending.Options with { Feedback = value } }), recommended);
+            if (i > 0) option.Margin = new Thickness(0, 8, 0, 0);
+            page.Children.Add(option);
+        }
+        return page;
+    }
+}

@@ -84,7 +84,8 @@ sealed record KeyboardBackupSection(
     bool SecondaryKeyLegendsHighContrast = false,
     bool ShareSecondaryKeyLegendsAtSignIn = true,
     string[] FavoriteEmojis = null,
-    bool DarkTheme = false)
+    bool DarkTheme = false,
+    ThemeOptions Appearance = default)
 {
     public static KeyboardBackupSection From(Settings s) => new(
         s.HorizontalKeyGap,
@@ -123,7 +124,8 @@ sealed record KeyboardBackupSection(
         s.SecondaryKeyLegendsHighContrast,
         s.ShareSecondaryKeyLegendsAtSignIn,
         s.FavoriteEmojis?.ToArray(),
-        s.DarkTheme);
+        s.DarkTheme,
+        s.Appearance);
 
     public void ApplyTo(Settings target)
     {
@@ -135,6 +137,7 @@ sealed record KeyboardBackupSection(
         target.HideKeyboardTitleBar = HideKeyboardTitleBar;
         target.MenuAboveDragKey = MenuAboveDragKey;
         target.DarkTheme = DarkTheme;
+        target.Appearance = Appearance.Validated();
         target.AlwaysOnTop = AlwaysOnTop;
         target.SpecificSuggestionsEnabled = SpecificSuggestionsEnabled;
         target.RightDragEnabled = RightDragEnabled;
