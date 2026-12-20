@@ -10,9 +10,9 @@ partial class KeyboardWindow
     const double DesktopHeaderGap = 4, SignInHeaderGap = 6, KeyboardInset = 8;
     const double FunctionGroupGap = 0.24, NavigationGroupGap = 4, HorizontalSuggestionBarHeight = 42;
     static readonly Brush KeyboardTray = SoftKeyKeyDesign.TraySurface;
-    static readonly Brush SuggestionHeaderSurface = FrozenBrush(0xF5, 0xF3, 0xEE);
-    static readonly Brush SuggestionDividerBrush = FrozenBrush(0xEC, 0xE9, 0xE1);
-    static readonly Brush SuggestionCountBrush = FrozenBrush(0x6E, 0x69, 0x5F);
+    static readonly Brush SuggestionHeaderSurface = SoftKeyTheme.Paint(0xF5F3EE, 0x303B4A);
+    static readonly Brush SuggestionDividerBrush = SoftKeyTheme.Paint(0xECE9E1, 0x363D47);
+    static readonly Brush SuggestionCountBrush = SoftKeyTheme.Paint(0x6E695F, 0xB9C3D2);
     internal static readonly DependencyProperty SuggestionAccentVisibleProperty = DependencyProperty.RegisterAttached(
         "SuggestionAccentVisible", typeof(bool), typeof(KeyboardWindow), new PropertyMetadata(false));
     internal static readonly DependencyProperty SuggestionHorizontalProperty = DependencyProperty.RegisterAttached(
@@ -265,7 +265,7 @@ partial class KeyboardWindow
             }
         };
         var emptySuggestionsSource = new DrawingImage(emptySuggestionsDrawing);
-        emptySuggestionsSource.Freeze();
+        if (emptySuggestionsSource.CanFreeze) emptySuggestionsSource.Freeze();
         emptySuggestionsIcon = new Image
         {
             Source = emptySuggestionsSource, Width = 18, Height = 18,

@@ -15,7 +15,7 @@ static class SoftKeySettingsDesign
     static readonly Style IconTileStyle = CreateAncestorCheckedStyle(typeof(Border),
         Border.BackgroundProperty, SoftKeyKeyDesign.ModifierFace, SoftKeyPopupDesign.ActionSurface);
     static readonly Style IconGlyphStyle = CreateAncestorCheckedStyle(typeof(Path),
-        Shape.StrokeProperty, SoftKeyPopupDesign.SecondaryText, SoftKeyPopupDesign.Accent);
+        Shape.StrokeProperty, SoftKeyPopupDesign.SecondaryText, SoftKeyPopupDesign.ActionText);
 
     static Style CreateAncestorCheckedStyle(Type targetType, DependencyProperty property, Brush uncheckedBrush, Brush checkedBrush)
     {

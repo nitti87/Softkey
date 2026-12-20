@@ -189,7 +189,7 @@ sealed class DragKeyButton : Button
             var state = new MultiTrigger();
             state.Conditions.Add(new Condition(IsEnabledProperty, true));
             state.Conditions.Add(new Condition(property, true));
-            state.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyKeyDesign.SlateAccent, "Frame"));
+            state.Setters.Add(new Setter(Border.BorderBrushProperty, new Binding { Source = SoftKeyKeyDesign.SlateAccent }, "Frame"));
             state.Setters.Add(new Setter(OpacityProperty, opacity, "PointerHighlight"));
             return state;
         }

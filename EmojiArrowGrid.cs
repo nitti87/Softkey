@@ -13,8 +13,8 @@ using System.Windows.Threading;
 
 sealed class EmojiArrowGrid : Grid
 {
-    static readonly Brush TileBorderIdle = FrozenBrush(0xDF, 0xDC, 0xD4);
-    static readonly Brush StageSurface = FrozenBrush(0xF7, 0xF5, 0xF0);
+    static readonly Brush TileBorderIdle = SoftKeyTheme.Paint(0xDFDCD4, 0x454E59);
+    static readonly Brush StageSurface = SoftKeyTheme.Paint(0xF7F5F0, 0x1B2028);
 
     readonly int columns;
     readonly int visibleRows;
@@ -223,7 +223,7 @@ sealed class EmojiArrowGrid : Grid
                 Child = pager, Margin = new Thickness(0, 16, 0, 0),
                 Padding = new Thickness(3), CornerRadius = new CornerRadius(21),
                 Background = SoftKeyPopupDesign.TitleBarSurface,
-                BorderBrush = FrozenBrush(0xD6, 0xD1, 0xCA), BorderThickness = new Thickness(1)
+                BorderBrush = SoftKeyTheme.Paint(0xD6D1CA, 0x414954), BorderThickness = new Thickness(1)
             };
         }
         else PagerControl = new Border

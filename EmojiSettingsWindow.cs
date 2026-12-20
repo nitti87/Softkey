@@ -9,8 +9,8 @@ using System.Windows.Media;
 
 sealed class EmojiSettingsWindow : Window
 {
-    static readonly Brush EnabledBadgeSurface = FrozenBrush(0xE7, 0xF1, 0xEB);
-    static readonly Brush EnabledBadgeText = FrozenBrush(0x27, 0x5A, 0x3F);
+    static readonly Brush EnabledBadgeSurface = SoftKeyTheme.Paint(0xE7F1EB, 0x193B35);
+    static readonly Brush EnabledBadgeText = SoftKeyTheme.Paint(0x275A3F, 0x51D5A5);
 
     readonly Func<bool, string, bool, Task<bool>> save;
     readonly SoftKeyCheckBox enableToggle;
@@ -59,13 +59,6 @@ sealed class EmojiSettingsWindow : Window
 
     public event Action InputAvailabilityChanged;
     public bool CanType => IsVisible && !saving && enableToggle.IsChecked == true;
-
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     public EmojiSettingsWindow(Settings settings, Func<bool, string, bool, Task<bool>> save)
     {

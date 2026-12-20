@@ -18,17 +18,17 @@ sealed class KeyboardSettingsWindow : Window
     const double PreviewKeyboardHeight = 216;
     const double KeyboardPageWidth = 552;
     static readonly Brush SuggestionStageSurface = SoftKeyPopupDesign.PracticeSurface;
-    static readonly Brush SuggestionStageBorder = FrozenBrush(0xEC, 0xE9, 0xE1);
-    static readonly Brush SelectedCardFill = FrozenBrush(0xEE, 0xF3, 0xF8);
-    static readonly Brush SelectedBadgeBorder = FrozenBrush(0xB8, 0xCD, 0xE0);
-    static readonly Brush MiniKeyIdleBorder = FrozenBrush(0xD5, 0xD0, 0xC6);
+    static readonly Brush SuggestionStageBorder = SoftKeyTheme.Paint(0xECE9E1, 0x363D47);
+    static readonly Brush SelectedCardFill = SoftKeyTheme.Paint(0xEEF3F8, 0x203A51);
+    static readonly Brush SelectedBadgeBorder = SoftKeyTheme.Paint(0xB8CDE0, 0x527493);
+    static readonly Brush MiniKeyIdleBorder = SoftKeyTheme.Paint(0xD5D0C6, 0x505C6B);
     static readonly Brush MiniEmojiFill = FrozenBrush(0xF5, 0xA6, 0x23);
-    static readonly Brush SecondaryEnabledBadgeSurface = FrozenBrush(0xE7, 0xF1, 0xEB);
-    static readonly Brush SecondaryEnabledBadgeText = FrozenBrush(0x27, 0x5A, 0x3F);
-    static readonly Brush SecondaryDisabledBadgeSurface = FrozenBrush(0xEC, 0xE9, 0xE1);
-    static readonly Brush SecondaryCardDivider = FrozenBrush(0xE6, 0xE2, 0xD9);
-    static readonly Brush MiniModActiveSurface = FrozenBrush(0xE3, 0xEC, 0xF5);
-    static readonly Brush MiniAltGrTargetSurface = FrozenBrush(0xF2, 0xF7, 0xFC);
+    static readonly Brush SecondaryEnabledBadgeSurface = SoftKeyTheme.Paint(0xE7F1EB, 0x193B35);
+    static readonly Brush SecondaryEnabledBadgeText = SoftKeyTheme.Paint(0x275A3F, 0x51D5A5);
+    static readonly Brush SecondaryDisabledBadgeSurface = SoftKeyTheme.Paint(0xECE9E1, 0x363D47);
+    static readonly Brush SecondaryCardDivider = SoftKeyTheme.Paint(0xE6E2D9, 0x3A414B);
+    static readonly Brush MiniModActiveSurface = SoftKeyTheme.Paint(0xE3ECF5, 0x244A68);
+    static readonly Brush MiniAltGrTargetSurface = SoftKeyTheme.Paint(0xF2F7FC, 0x1F3448);
     static readonly ControlTemplate SuggestionCardTemplate = CreateSuggestionCardTemplate();
 
     enum SecondaryPreviewLayer { Normal, Shift, AltGr }
@@ -993,7 +993,7 @@ sealed class KeyboardSettingsWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             Effect = new DropShadowEffect
             {
-                Color = ((SolidColorBrush)SoftKeyPopupDesign.PrimaryText).Color,
+                Color = SoftKeyTheme.Rgb(0x202B35),
                 Opacity = 0.10, BlurRadius = 12, ShadowDepth = 2, Direction = 270
             },
             Child = new StackPanel { Children = { titleBar, tray, statusRow } }

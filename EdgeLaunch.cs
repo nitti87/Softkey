@@ -404,6 +404,7 @@ static class EdgeLaunch
             if (gesture == null || !lastArea.Equals(area))
             {
                 if (panel.IsVisible) panel.Hide();
+                if (settings == null) SoftKeyTheme.LoadDesktopPreference();
                 settings ??= ReadSettings();
                 if (!panel.Position(area, settings)) { Reset(); return; }
                 lastArea = area;

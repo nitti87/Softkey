@@ -122,20 +122,29 @@ static class DragKeySymbols
         SnapRect(drawing, ink, null, bar, bar.Width * 0.35);
     }
 
-    static DrawingImage Draw(DragKeySymbol symbol, bool paused, bool compact = false, bool ringOnly = false)
+    internal static DrawingImage Draw(DragKeySymbol symbol, bool paused, bool compact = false, bool ringOnly = false, bool? previewDark = null)
     {
         double canvasSize = compact ? CompactCanvasSize : NormalCanvasSize;
         double c = canvasSize / 2;
 
         Brush Paint(Color color)
         {
-            if (!paused) return new SolidColorBrush(color);
-            double luma = 0.21 * color.R + 0.72 * color.G + 0.07 * color.B;
-            return new SolidColorBrush(Color.FromArgb(
-                color.A,
-                (byte)(0.52 * luma + 0.48 * 212),
-                (byte)(0.52 * luma + 0.48 * 208),
-                (byte)(0.52 * luma + 0.48 * 200)));
+            int rgb = color.R << 16 | color.G << 8 | color.B;
+            var dark = SoftKeyTheme.Rgb(rgb switch
+            {
+                0x27323B => 0xE2E9F1, 0x285879 => 0x7DC6FF, 0xFDFCFA => 0x242B35,
+                0xFFFEFB => 0x2B3440, 0xE2DED5 => 0x4B5564, 0x506D89 => 0x87B2DD,
+                0xA45E3C => 0xE2A17B, 0x74333F => 0xFA8575, _ => rgb
+            });
+            if (paused)
+            {
+                double luma = 0.21 * color.R + 0.72 * color.G + 0.07 * color.B;
+                color = Color.FromArgb(color.A, (byte)(0.52 * luma + 0.48 * 212),
+                    (byte)(0.52 * luma + 0.48 * 208), (byte)(0.52 * luma + 0.48 * 200));
+                dark = SoftKeyTheme.Rgb(luma < 160 ? 0x98A6B7 : 0x28303C);
+            }
+            return previewDark is bool choice ? new SolidColorBrush(choice ? dark : color)
+                : SoftKeyTheme.Paint(color, dark);
         }
 
         var ink = Paint(Color.FromRgb(0x27, 0x32, 0x3B));
@@ -384,7 +393,7 @@ static class DragKeySymbols
     {
         var canvas = new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, canvasSize, canvasSize)));
         var result = new DrawingImage(new DrawingGroup { Children = { canvas, artwork } });
-        result.Freeze();
+        if (result.CanFreeze) result.Freeze();
         return result;
     }
 }

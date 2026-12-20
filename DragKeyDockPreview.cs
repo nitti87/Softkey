@@ -44,7 +44,7 @@ sealed class DragKeyDockPreview : Border
         };
         if (!autoClickOnly)
         {
-            panelSurface.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xDC, 0xEA, 0xF5));
+            panelSurface.Background = SoftKeyTheme.Paint(0xDCEAF5, 0x233C52);
             panelSurface.BorderBrush = System.Windows.Media.Brushes.Transparent;
             body.Opacity = 0.54;
             panelSurface.Child = null;

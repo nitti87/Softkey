@@ -27,7 +27,7 @@ partial class KeyboardWindow : Window
     static readonly Brush KeyHeld = SoftKeyKeyDesign.KeyHeld;
     static readonly Brush KeyLocked = SoftKeyKeyDesign.SlateAccent;
     static readonly Brush KeyActiveBorder = SoftKeyKeyDesign.SlateAccent;
-    static readonly Brush AltGrValueColor = new SolidColorBrush(Color.FromRgb(0x2A, 0x58, 0x7E));
+    static readonly Brush AltGrValueColor = SoftKeyTheme.Paint(0x2A587E, 0x8ACBFF);
     static readonly ControlTemplate KeyTemplate = KeyButtonTemplate(raised: true);
 
     readonly Settings cfg;
@@ -117,6 +117,7 @@ partial class KeyboardWindow : Window
             : storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json")
                 ?? storage.LoadForEditing("settings.json", new Settings(), out settingsReadOnly);
         cfg.Normalize();
+        if (!secureMode && !safeDesktop) SoftKeyTheme.Apply(cfg.DarkTheme);
         if (secureMode) cfg.AlwaysOnTop = true;
         if (useInstalledLayout && !cfg.HasPersonalKeyboardLayout) KeyboardLayoutSettings.ReadInstalled()?.ApplyTo(cfg);
         words = secureMode || safeDesktop ? new Dictionary<string, int>() : LoadWordList(out wordsReadOnly);
@@ -878,8 +879,7 @@ partial class KeyboardWindow : Window
 
     static Border CreateDiscreetOfflineIcon(out Viewbox iconBox)
     {
-        var subtleStroke = new SolidColorBrush(Color.FromRgb(0x7A, 0x75, 0x6B));
-        subtleStroke.Freeze();
+        var subtleStroke = SoftKeyTheme.Paint(0x7A756B, 0xB1BDCA);
 
         var canvas = new Canvas { Width = 14, Height = 14 };
         canvas.Children.Add(new System.Windows.Shapes.Path
@@ -1044,7 +1044,7 @@ partial class KeyboardWindow : Window
     }
 
     Window UtilityDialog => (Window)recoveryWindow ?? (Window)driftStatusWindow ?? (Window)updateWindow ?? (Window)startupWin ?? (Window)wordListWin ?? (Window)mouseWin
-        ?? (Window)keyboardSettingsWin ?? (Window)dragKeySettingsWin ?? (Window)emojiSettingsWin ?? (Window)emojiPickerWin
+        ?? (Window)themeWindow ?? (Window)keyboardSettingsWin ?? (Window)dragKeySettingsWin ?? (Window)emojiSettingsWin ?? (Window)emojiPickerWin
         ?? (Window)passwordPicker ?? (Window)phoneNumberWindow ?? profileBackupWindow;
 
     bool ConfirmClose(Window owner)
@@ -1124,6 +1124,7 @@ partial class KeyboardWindow : Window
     internal static Button CreatePreviewKey(KeyDef key)
     {
         var button = KeySurface(key.Label, key.Fg ?? KeyText);
+        button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, KeyShadow);
         ApplyKeyFace(button, key);
         button.Tag = key;
         return button;

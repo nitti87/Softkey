@@ -89,6 +89,7 @@ static class Program
                 return;
             }
 
+            var initialSettings = SoftKeyTheme.LoadDesktopPreference();
             var splash = new SoftKeyStartupSplashWindow(SoftKeyUpdates.CurrentBuildNumber, fromEdge);
             using var splashShown = fromEdge ? splash.SignalEdgeLaunchWhenRendered(identity.User.Value) : null;
             bool edgeLaunchHandledInSplash = false;
@@ -123,7 +124,7 @@ static class Program
                         splash,
                         preloadSettings: () =>
                         {
-                            var preloaded = SoftKeyStorage.Default.Load("settings.json", new Settings());
+                            var preloaded = initialSettings ?? SoftKeyStorage.Default.Load("settings.json", new Settings());
                             preloaded.Normalize();
                             _ = splash.Dispatcher.BeginInvoke(new Action(() =>
                                 splash.ConfigureDwell(preloaded.DwellMs, preloaded.JitterPx)));

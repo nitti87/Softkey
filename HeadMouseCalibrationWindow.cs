@@ -37,12 +37,12 @@ sealed class HeadMouseCalibrationWindow : Window
     static readonly Brush NeutralBorder = SoftKeyPopupDesign.CardBorder;
     static readonly Brush NeutralFg = SoftKeyPopupDesign.SecondaryText;
     static readonly Brush InsetSurface = SoftKeyPopupDesign.PracticeSurface;
-    static readonly Brush SoftDivider = FrozenBrush(0xE6, 0xE3, 0xDC);
-    static readonly Brush TrailSlateFill = FrozenBrush(0xCC, 0xDE, 0xED);
-    static readonly Brush TrailAmberFill = FrozenBrush(0xF5, 0xDE, 0xC0);
-    static readonly Brush TrailOkFill = FrozenBrush(0xD4, 0xE9, 0xDC);
-    static readonly Brush TrailWarnFill = FrozenBrush(0xF5, 0xD2, 0xC9);
-    static readonly Brush GoalIdleBg = FrozenBrush(0xEE, 0xF4, 0xF0);
+    static readonly Brush SoftDivider = SoftKeyTheme.Paint(0xE6E3DC, 0x39424D);
+    static readonly Brush TrailSlateFill = SoftKeyTheme.Paint(0xCCDEED, 0x294764);
+    static readonly Brush TrailAmberFill = SoftKeyTheme.Paint(0xF5DEC0, 0x473623);
+    static readonly Brush TrailOkFill = SoftKeyTheme.Paint(0xD4E9DC, 0x1E4237);
+    static readonly Brush TrailWarnFill = SoftKeyTheme.Paint(0xF5D2C9, 0x492B2B);
+    static readonly Brush GoalIdleBg = SoftKeyTheme.Paint(0xEEF4F0, 0x1B302F);
 
     enum Phase { Rest, Pass, Results }
     enum AttemptState { Pending, Active, Success, Issue }
@@ -1102,10 +1102,4 @@ sealed class HeadMouseCalibrationWindow : Window
         TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false
     };
 
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 }

@@ -133,6 +133,15 @@ static partial class StartupChecks
                 DockDuration(seconds);
                 return 0;
             }
+            if (args.Length is 1 or 2 && args[0] == "--theme")
+            {
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                try { ThemeChecks(args.Length == 2 ? Directory.CreateDirectory(args[1]).FullName : null); }
+                finally { app.Shutdown(); }
+                Console.WriteLine($"All {checks} theme checks passed.");
+                return 0;
+            }
             if (args.Length is 1 or 2 && args[0] == "--dragkey")
             {
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };

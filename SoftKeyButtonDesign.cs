@@ -6,7 +6,7 @@ using System.Windows.Media;
 // Shared button appearance and placement for SoftKey popup windows.
 static class SoftKeyButtonDesign
 {
-    static readonly Brush DestructiveFace = FrozenBrush(0x9F, 0x30, 0x24);
+    internal static readonly Brush DestructiveFace = FrozenBrush(0x9F, 0x30, 0x24);
     static readonly Brush DestructiveHover = FrozenBrush(0x88, 0x28, 0x1D);
     static readonly Brush DestructivePressed = FrozenBrush(0x72, 0x20, 0x17);
     static readonly Brush DestructiveBorder = FrozenBrush(0x82, 0x25, 0x1B);
@@ -102,7 +102,7 @@ static class SoftKeyButtonDesign
         button.Click += (_, _) => close();
         button.MouseEnter += (_, _) =>
         {
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.ErrorText);
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, DestructiveFace);
             SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.OnAccentText);
         };
         button.MouseLeave += (_, _) =>

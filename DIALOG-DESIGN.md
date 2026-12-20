@@ -2,7 +2,15 @@
 
 **Sparade lösenord** och **Sparade telefonnummer** är referenserna för alla dialogrutor som SoftKey bygger. Återanvänd de gemensamma komponenterna så att ramen, titelraden och hoverläget utvecklas tillsammans.
 
-Dialogerna följer temat **Varm Sten & Skiffer**. `SoftKeyPopupDesign` hämtar de varma ytorna och skifferaccenterna från tangentbordets palett i `SoftKeyKeyDesign`. Använd de delade färgerna även i egna fält, ikoner, listor och reglage. Laddningsindikatorer använder `SoftKeyPopupDesign.ProgressTemplate` för både bestämt och obestämt förlopp.
+Dialogerna följer tangentbordets tema. Ljust har varma stenytor och skifferaccenter. Mörkt har grafitgrå ytor, ljus text och blå markeringar. Använd färgerna från `SoftKeyPopupDesign` och `SoftKeyKeyDesign` även i egna fält, ikoner, listor och reglage. Laddningsindikatorer använder `SoftKeyPopupDesign.ProgressTemplate` för både bestämt och obestämt förlopp.
+
+## Visa → Tema…
+
+Dialogen visar ett svenskt exempeltangentbord med Shift aktivt. Ljust och Mörkt påverkar först bara förhandsvisningen. Verkställ sparar med dialogen öppen. OK sparar och stänger. Avbryt behåller senast verkställda val.
+
+Under bytet ersätts valen av en förloppsindikator på samma plats. Procentsiffran visar hur många av tre steg som är klara. Färgbytet ger 33 %, layouten 67 % och en lyckad sparning 100 %. Vid skrivfel återställs föregående färger och dialogen visar ett felmeddelande. Temat följer med i säkerhetskopians **Tangentbord och DragKey**. Windows-inloggningen och felsäkert läge behåller ljusa färger.
+
+Använd `SoftKeyTheme.Paint` för nya färgpar. Behåll färgbindningen när WPF kopierar en pensel och kontrollera `CanFreeze` på grafik som innehåller temafärger. Kontrollera båda lägena och återgången vid skrivfel med `dotnet run --project tests/StartupChecks -c Release -- --theme`.
 
 ## Startup, ordlista, säkerhetskopiering och återställning
 

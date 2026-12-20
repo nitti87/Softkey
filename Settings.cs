@@ -42,6 +42,7 @@ class Settings
     public DwellMotionTuning? CustomMotion { get; set; }
     public int ClickMode { get; set; } = 0;      // används inte just nu (reserverad för DragKey)
     public bool AlwaysOnTop { get; set; } = true;
+    public bool DarkTheme { get; set; }
     public bool RightDragEnabled { get; set; }
     public bool MiddleDragEnabled { get; set; }
     public bool SmallDragKeyIcons { get; set; } // Compact toolbar; keep the saved field name for existing profiles.

@@ -15,7 +15,7 @@ sealed class DragKeyPlacementPreview : FrameworkElement
     static readonly Pen Outline = Stroke(SoftKeyPopupDesign.Border, 0.9);
     static readonly Pen GhostOutline = Stroke(SoftKeyPopupDesign.ActionBorder, 1, DashStyles.Dash);
     static readonly DrawingImage Keyboard = DrawKeyboard();
-    static readonly Brush Shadow = SoftKeyKeyDesign.FrozenBrush(0xBE, 0xBD, 0xB8);
+    static readonly Brush Shadow = SoftKeyTheme.Paint(0xBEBDB8, 0x111419);
     DragKeySymbol[] symbols = Array.Empty<DragKeySymbol>();
     bool small;
     double gap, split;
@@ -40,7 +40,7 @@ sealed class DragKeyPlacementPreview : FrameworkElement
     static Pen Stroke(Brush brush, double width, DashStyle dash = null)
     {
         var pen = new Pen(brush, width) { DashStyle = dash ?? DashStyles.Solid };
-        pen.Freeze();
+        if (pen.CanFreeze) pen.Freeze();
         return pen;
     }
 
@@ -220,7 +220,7 @@ sealed class DragKeyPlacementPreview : FrameworkElement
             }
         }
         var image = new DrawingImage(drawing);
-        image.Freeze();
+        if (image.CanFreeze) image.Freeze();
         return image;
     }
 }

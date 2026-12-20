@@ -11,8 +11,8 @@ using System.Windows.Media.Effects;
 sealed class EdgeStartupCard : Grid
 {
     internal const int SmallWidth = 224, SmallHeight = 62, FullWidth = 432, FullHeight = 164, Shadow = 12;
-    static readonly Brush Petrol = SoftKeyKeyDesign.FrozenBrush(0x32, 0x71, 0x82);
-    static readonly Brush Amber = SoftKeyKeyDesign.FrozenBrush(0x99, 0x58, 0x10);
+    static readonly Brush Petrol = SoftKeyTheme.Paint(0x327182, 0x74C5DA);
+    static readonly Brush Amber = SoftKeyTheme.Paint(0x995810, 0xF7BE76);
     static readonly Brush Warm = SoftKeyKeyDesign.FrozenBrush(0xFB, 0xEF, 0xDB);
     readonly Image keyboard = new() { Width = 32, Height = 32, Source = DragKeySymbols.KeyboardImage(32, SoftKeyPopupDesign.PrimaryText) };
     readonly Viewbox retryIcon = SoftKeyPopupDesign.TitleIcon(Geometry.Parse(SoftKeyPopupDesign.RetryOutline));
@@ -41,7 +41,7 @@ sealed class EdgeStartupCard : Grid
             Background = SoftKeyPopupDesign.CardSurface, CornerRadius = new CornerRadius(14),
             Effect = new DropShadowEffect
             {
-                Color = ((SolidColorBrush)SoftKeyPopupDesign.PrimaryText).Color,
+                Color = SoftKeyTheme.Rgb(0x202B35),
                 BlurRadius = 12, ShadowDepth = 2, Direction = 270, Opacity = 0.22
             }
         };

@@ -14,7 +14,7 @@ partial class KeyboardWindow
     const double DesktopTitleBarTotalHeight = DesktopTitleBarHeight + DesktopTitleBarDividerHeight;
     const double DesktopTitleBarResizeStripDip = 5;
 
-    static readonly Brush TitleBarDragGripBrush = FrozenBrush(0xB9, 0xB9, 0xB4);
+    static readonly Brush TitleBarDragGripBrush = SoftKeyTheme.Paint(0xB9B9B4, 0x596575);
     static readonly Brush TitleBarClosePressedBrush = FrozenBrush(0x72, 0x20, 0x17);
     static readonly Geometry KeyboardOutlineGlyph = FrozenGeometry(
         "M 1.8,4.2 Q 1.8,3 3,3 H 13 Q 14.2,3 14.2,4.2 V 11.8 Q 14.2,13 13,13 H 3 Q 1.8,13 1.8,11.8 Z " +
@@ -173,12 +173,12 @@ partial class KeyboardWindow
             Brush nextBg = pressed
                 ? (destructive ? TitleBarClosePressedBrush : SoftKeyPopupDesign.ActionPressed)
                 : hovered
-                    ? (destructive ? SoftKeyPopupDesign.ErrorText : SoftKeyKeyDesign.AccentFace)
+                    ? (destructive ? SoftKeyButtonDesign.DestructiveFace : SoftKeyKeyDesign.AccentFace)
                     : Brushes.Transparent;
             Brush nextBorder = pressed
                 ? (destructive ? TitleBarClosePressedBrush : SoftKeyKeyDesign.SlateOutline)
                 : hovered
-                    ? (destructive ? SoftKeyPopupDesign.ErrorText : SoftKeyKeyDesign.SlateOutline)
+                    ? (destructive ? SoftKeyButtonDesign.DestructiveFace : SoftKeyKeyDesign.SlateOutline)
                     : Brushes.Transparent;
             Brush nextFg = (hovered || pressed)
                 ? (destructive ? SoftKeyPopupDesign.OnAccentText : SoftKeyKeyDesign.SlateAccentText)

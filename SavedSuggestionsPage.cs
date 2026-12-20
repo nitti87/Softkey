@@ -28,10 +28,10 @@ sealed class SavedSuggestionsPage : UserControl
     const string ShieldCheckOutline = "M 8,1.5 L 13.5,3.7 V 8.1 C 13.5,11.4 11.1,13.7 8,14.7 C 4.9,13.7 2.5,11.4 2.5,8.1 V 3.7 Z M 5.6,8.3 L 7.2,9.9 L 10.6,6.5";
     const string InfoCircleOutline = "M 8,2 A 6,6 0 1 1 8,14 A 6,6 0 1 1 8,2 M 8,5.2 V 8.4 M 8,10.7 V 11";
 
-    static readonly Brush SubtleInputSurface = FrozenBrush(0xF7, 0xF5, 0xF0);
-    static readonly Brush RowDividerBrush = FrozenBrush(0xEC, 0xE9, 0xE1);
-    static readonly Brush RowHoverBrush = FrozenBrush(0xF5, 0xF3, 0xEE);
-    static readonly Brush RowSelectedBrush = FrozenBrush(0xEE, 0xF3, 0xF8);
+    static readonly Brush SubtleInputSurface = SoftKeyTheme.Paint(0xF7F5F0, 0x1B2028);
+    static readonly Brush RowDividerBrush = SoftKeyTheme.Paint(0xECE9E1, 0x363D47);
+    static readonly Brush RowHoverBrush = SoftKeyTheme.Paint(0xF5F3EE, 0x303B4A);
+    static readonly Brush RowSelectedBrush = SoftKeyTheme.Paint(0xEEF3F8, 0x203A51);
 
     readonly SavedTextStore store;
     readonly bool hasTarget, passwordTarget;
@@ -85,13 +85,6 @@ sealed class SavedSuggestionsPage : UserControl
     bool usingEntry;
     bool suggestionsEnabled;
     int listTransition;
-
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     public SavedSuggestionsPage(SavedTextStore store, bool hasTarget, bool passwordTarget,
         Func<SavedTextEntry, Task<string>> useEntry, Action close, bool suggestionsEnabled, Func<bool, bool> saveEnabled)

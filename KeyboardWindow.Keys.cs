@@ -99,7 +99,7 @@ partial class KeyboardWindow
     // Anropas när en tangent klickas.
     void Press(KeyDef k)
     {
-        if (startupWin != null || keyboardSettingsWin != null || dragKeySettingsWin != null) return;
+        if (startupWin != null || keyboardSettingsWin != null || themeWindow != null || dragKeySettingsWin != null) return;
         if (inputRecoveryPending || desktopSessionSuspended || (secureMode && !inputDesktopActive())) return;
         if (!secureMode && mainWindowActionsLocked && !btn[k].IsEnabled) return;
         if (emojiPickerWin?.IsVisible == true && k.Label == "Esc") { CloseEmojiPicker(); return; }

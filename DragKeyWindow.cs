@@ -96,7 +96,7 @@ sealed class DragKeyWindow : Window
         titleContent.Children.Add(titleLabel);
         grip = new UniformGrid { Columns = 2, Rows = 3, Width = 8, Height = 10, Margin = new Thickness(12, 0, 0, 0) };
         for (int i = 0; i < 6; i++) grip.Children.Add(new System.Windows.Shapes.Ellipse
-            { Width = 2, Height = 2, Fill = Brush(0x9A, 0x95, 0x8C) });
+            { Width = 2, Height = 2, Fill = SoftKeyTheme.Paint(0x9A958C, 0x9BA7B8) });
         Grid.SetColumn(grip, 1);
         titleContent.Children.Add(grip);
         title = new Border
@@ -241,12 +241,12 @@ sealed class DragKeyWindow : Window
             Native.ResizeWithoutActivation(window, bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
     }
 
-    static readonly Brush BlueFace = Brush(0xC5, 0xDD, 0xF0), BlueEdge = Brush(0x24, 0x59, 0x82);
-    static readonly Brush ClickFace = Brush(0xD6, 0xE3, 0xEF), ClickEdge = Brush(0x38, 0x54, 0x72);
-    static readonly Brush DragFace = Brush(0xF3, 0xDF, 0xD2), DragEdge = Brush(0x96, 0x50, 0x30);
-    static readonly Brush HeldDragFace = Brush(0xEB, 0xCC, 0xB3), PausedDot = Brush(0x94, 0x8F, 0x86);
-    static readonly Brush PausedFace = Brush(0xE4, 0xE1, 0xDA), PausedEdge = Brush(0xCC, 0xC8, 0xBE),
-        PausedText = Brush(0x8C, 0x88, 0x80);
+    static readonly Brush BlueFace = SoftKeyTheme.Paint(0xC5DDF0, 0x203D58), BlueEdge = SoftKeyTheme.Paint(0x245982, 0x73BEFF);
+    static readonly Brush ClickFace = SoftKeyTheme.Paint(0xD6E3EF, 0x354356), ClickEdge = SoftKeyTheme.Paint(0x385472, 0x96C5F1);
+    static readonly Brush DragFace = SoftKeyTheme.Paint(0xF3DFD2, 0x4A3330), DragEdge = SoftKeyTheme.Paint(0x965030, 0xF2A673);
+    static readonly Brush HeldDragFace = SoftKeyTheme.Paint(0xEBCCB3, 0x684436), PausedDot = SoftKeyTheme.Paint(0x948F86, 0xA5B3C5);
+    static readonly Brush PausedFace = SoftKeyTheme.Paint(0xE4E1DA, 0x242932), PausedEdge = SoftKeyTheme.Paint(0xCCC8BE, 0x414C59),
+        PausedText = SoftKeyTheme.Paint(0x8C8880, 0xA8B5C4);
 
     readonly record struct VisualState(bool Enabled, MouseAction Selected, bool Dragging, bool ActionsAvailable,
         string MovingWindow, bool Resizing, bool KeyboardHidden, bool HeaderHidden, bool Docked, bool MovesToTop);
@@ -529,7 +529,5 @@ sealed class DragKeyWindow : Window
         Point local = element.PointFromScreen(screen);
         return local.X >= 0 && local.Y >= 0 && local.X < element.ActualWidth && local.Y < element.ActualHeight;
     }
-
-    static SolidColorBrush Brush(byte r, byte g, byte b) => new(Color.FromRgb(r, g, b));
 
 }

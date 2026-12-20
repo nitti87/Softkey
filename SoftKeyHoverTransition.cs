@@ -41,7 +41,7 @@ static class SoftKeyHoverTransition
         // Preserve the visible hue when fading into or out of a transparent surface.
         if (from.A == 0) from = Color.FromArgb(0, to.R, to.G, to.B);
         if (to.A == 0) to = Color.FromArgb(0, from.R, from.G, from.B);
-        var brush = new SolidColorBrush(destination.Color);
+        var brush = destination.Clone();
         brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(from, to, duration)
         {
             EasingFunction = Easing(), FillBehavior = FillBehavior.Stop

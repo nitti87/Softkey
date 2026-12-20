@@ -528,7 +528,7 @@ static class SavedSuggestionPickerDesign
         hoverLayer.SetValue(UIElement.OpacityProperty, 0.0);
         hoverLayer.SetValue(UIElement.EffectProperty, new DropShadowEffect
         {
-            Color = ((SolidColorBrush)SoftKeyPopupDesign.ActionText).Color, Opacity = 0.24, BlurRadius = 9,
+            Color = SoftKeyTheme.Rgb(0x194965), Opacity = 0.24, BlurRadius = 9,
             ShadowDepth = 2, Direction = 270
         });
         var accentBar = new FrameworkElementFactory(typeof(Border));

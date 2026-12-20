@@ -19,7 +19,7 @@ static class SoftKeyScrollDesign
 
     public static Border CreateEdgeFade(bool bottom, Color? surfaceColor = null)
     {
-        var baseColor = surfaceColor ?? Color.FromRgb(0xFD, 0xFC, 0xFA);
+        var baseColor = surfaceColor ?? ((SolidColorBrush)SoftKeyPopupDesign.CardSurface).Color;
         var edge = Color.FromArgb(0xF5, baseColor.R, baseColor.G, baseColor.B);
         var clear = Color.FromArgb(0x00, baseColor.R, baseColor.G, baseColor.B);
         var brush = new LinearGradientBrush(bottom ? clear : edge, bottom ? edge : clear,
@@ -87,7 +87,7 @@ static class SoftKeyScrollDesign
             RenderTransform = new TranslateTransform(0, 6),
             Effect = new DropShadowEffect
             {
-                Color = ((SolidColorBrush)SoftKeyPopupDesign.PrimaryText).Color,
+                Color = SoftKeyTheme.Rgb(0x202B35),
                 Opacity = 0.14,
                 BlurRadius = 8,
                 ShadowDepth = 2,
@@ -185,7 +185,9 @@ static class SoftKeyScrollDesign
         return null;
     }
 
-    static Style CreateScrollBarStyle() => (Style)XamlReader.Parse("""
+    static Style CreateScrollBarStyle()
+    {
+        var style = (Style)XamlReader.Parse("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                TargetType="{x:Type ScrollBar}">
@@ -199,7 +201,7 @@ static class SoftKeyScrollDesign
                     <ControlTemplate TargetType="{x:Type ScrollBar}">
                         <Grid Margin="2,5,4,5" Background="Transparent">
                             <Border x:Name="TrackPill" Width="8" HorizontalAlignment="Center" CornerRadius="4"
-                                    Background="#EFECE5" Opacity="0" IsHitTestVisible="False"/>
+                                    Background="{DynamicResource TrackSurface}" Opacity="0" IsHitTestVisible="False"/>
                             <Track x:Name="PART_Track" IsDirectionReversed="True">
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}" OverridesDefaultStyle="True"
@@ -227,23 +229,23 @@ static class SoftKeyScrollDesign
                                             <ControlTemplate TargetType="{x:Type Thumb}">
                                                 <Border Background="Transparent">
                                                     <Border x:Name="Pill" Width="6" CornerRadius="3"
-                                                            HorizontalAlignment="Center" Background="#C3BDB1"/>
+                                                            HorizontalAlignment="Center" Background="{DynamicResource ThumbFace}"/>
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ScrollBar}}}" Value="True">
                                                         <Setter TargetName="Pill" Property="Width" Value="8"/>
                                                         <Setter TargetName="Pill" Property="CornerRadius" Value="4"/>
-                                                        <Setter TargetName="Pill" Property="Background" Value="#5D85A8"/>
+                                                        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource ThumbHover}"/>
                                                     </DataTrigger>
                                                     <Trigger Property="IsMouseOver" Value="True">
                                                         <Setter TargetName="Pill" Property="Width" Value="8"/>
                                                         <Setter TargetName="Pill" Property="CornerRadius" Value="4"/>
-                                                        <Setter TargetName="Pill" Property="Background" Value="#5D85A8"/>
+                                                        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource ThumbHover}"/>
                                                     </Trigger>
                                                     <Trigger Property="IsDragging" Value="True">
                                                         <Setter TargetName="Pill" Property="Width" Value="8"/>
                                                         <Setter TargetName="Pill" Property="CornerRadius" Value="4"/>
-                                                        <Setter TargetName="Pill" Property="Background" Value="#2B577C"/>
+                                                        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource ThumbPressed}"/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -277,7 +279,7 @@ static class SoftKeyScrollDesign
                             <ControlTemplate TargetType="{x:Type ScrollBar}">
                                 <Grid Margin="5,2,5,4" Background="Transparent">
                                     <Border x:Name="TrackPill" Height="8" VerticalAlignment="Center" CornerRadius="4"
-                                            Background="#EFECE5" Opacity="0" IsHitTestVisible="False"/>
+                                            Background="{DynamicResource TrackSurface}" Opacity="0" IsHitTestVisible="False"/>
                                     <Track x:Name="PART_Track" IsDirectionReversed="False">
                                         <Track.DecreaseRepeatButton>
                                             <RepeatButton Command="{x:Static ScrollBar.PageLeftCommand}" OverridesDefaultStyle="True"
@@ -305,23 +307,23 @@ static class SoftKeyScrollDesign
                                                     <ControlTemplate TargetType="{x:Type Thumb}">
                                                         <Border Background="Transparent">
                                                             <Border x:Name="Pill" Height="6" CornerRadius="3"
-                                                                    VerticalAlignment="Center" Background="#C3BDB1"/>
+                                                                    VerticalAlignment="Center" Background="{DynamicResource ThumbFace}"/>
                                                         </Border>
                                                         <ControlTemplate.Triggers>
                                                             <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ScrollBar}}}" Value="True">
                                                                 <Setter TargetName="Pill" Property="Height" Value="8"/>
                                                                 <Setter TargetName="Pill" Property="CornerRadius" Value="4"/>
-                                                                <Setter TargetName="Pill" Property="Background" Value="#5D85A8"/>
+                                                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource ThumbHover}"/>
                                                             </DataTrigger>
                                                             <Trigger Property="IsMouseOver" Value="True">
                                                                 <Setter TargetName="Pill" Property="Height" Value="8"/>
                                                                 <Setter TargetName="Pill" Property="CornerRadius" Value="4"/>
-                                                                <Setter TargetName="Pill" Property="Background" Value="#5D85A8"/>
+                                                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource ThumbHover}"/>
                                                             </Trigger>
                                                             <Trigger Property="IsDragging" Value="True">
                                                                 <Setter TargetName="Pill" Property="Height" Value="8"/>
                                                                 <Setter TargetName="Pill" Property="CornerRadius" Value="4"/>
-                                                                <Setter TargetName="Pill" Property="Background" Value="#2B577C"/>
+                                                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource ThumbPressed}"/>
                                                             </Trigger>
                                                         </ControlTemplate.Triggers>
                                                     </ControlTemplate>
@@ -348,6 +350,12 @@ static class SoftKeyScrollDesign
             </Style.Triggers>
         </Style>
         """);
+        style.Resources["TrackSurface"] = SoftKeyTheme.Paint(0xEFECE5, 0x313943);
+        style.Resources["ThumbFace"] = SoftKeyTheme.Paint(0xC3BDB1, 0x798899);
+        style.Resources["ThumbHover"] = SoftKeyKeyDesign.HoverBorder;
+        style.Resources["ThumbPressed"] = SoftKeyTheme.Paint(0x2B577C, 0x96D3FF);
+        return style;
+    }
 }
 
 sealed class SoftKeySmoothScroller

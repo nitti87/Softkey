@@ -728,7 +728,7 @@ class WordListWindow : Window
 
         var glyph = new FrameworkElementFactory(typeof(Path));
         glyph.SetValue(Path.DataProperty, Geometry.Parse(outline));
-        glyph.SetValue(Shape.StrokeProperty, stroke);
+        glyph.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding { Source = stroke });
         glyph.SetValue(Shape.StrokeThicknessProperty, primary ? 1.8 : 1.45);
         glyph.SetValue(Shape.StretchProperty, Stretch.Uniform);
         glyph.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);

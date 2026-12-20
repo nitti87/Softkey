@@ -14,10 +14,10 @@ using System.Windows.Threading;
 
 sealed class EmojiPickerWindow : Window
 {
-    static readonly Brush CategoryPillHover = FrozenBrush(0xB8, 0xFD, 0xFC, 0xFA);
-    static readonly Brush FooterBorderBrush = FrozenBrush(0xFF, 0xD7, 0xD3, 0xCA);
-    static readonly Brush DragGripBrush = FrozenBrush(0xFF, 0xC0, 0xBB, 0xB0);
-    static readonly Brush DragGripHoverBrush = FrozenBrush(0xFF, 0x9A, 0x95, 0x8C);
+    static readonly Brush CategoryPillHover = SoftKeyTheme.Paint(Color.FromArgb(0xB8, 0xFD, 0xFC, 0xFA), SoftKeyTheme.Rgb(0x35495E));
+    static readonly Brush FooterBorderBrush = SoftKeyTheme.Paint(0xD7D3CA, 0x39424D);
+    static readonly Brush DragGripBrush = SoftKeyTheme.Paint(0xC0BBB0, 0x657283);
+    static readonly Brush DragGripHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x97A7BA);
 
     readonly Action<string> insertEmoji;
     readonly bool colorEnabled;
@@ -69,13 +69,6 @@ sealed class EmojiPickerWindow : Window
     public event Action SearchModeChanged;
     public event Action ManualMoveStarted;
     public void MarkManuallyMoved() => HasManualPosition = true;
-
-    static Brush FrozenBrush(byte a, byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     public EmojiPickerWindow(IReadOnlyList<string> recentEmojis, bool topmost, bool colorEnabled, Action<string> insertEmoji,
         string[] favorites = null, Func<string[], bool> saveFavorites = null)
@@ -812,7 +805,7 @@ sealed class EmojiPickerWindow : Window
         button.MouseEnter += (_, _) =>
         {
             RefreshDragGripVisual();
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.ErrorText);
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyButtonDesign.DestructiveFace);
             SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.OnAccentText);
         };
         button.MouseLeave += (_, _) =>

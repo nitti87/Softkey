@@ -100,7 +100,7 @@ sealed class KeyboardMenuPreview : Canvas
             }
         }
         var brush = new DrawingBrush(drawing);
-        brush.Freeze();
+        if (brush.CanFreeze) brush.Freeze();
         return brush;
     }
 

@@ -54,19 +54,19 @@ sealed class ProfileBackupWindow : Window
     static readonly Brush InactiveTileBrush = SoftKeyKeyDesign.ModifierFace;
     static readonly Brush InactiveGlyphBrush = SoftKeyPopupDesign.SecondaryText;
     static readonly Brush SubPanelSurfaceBrush = SoftKeyKeyDesign.WindowSurface;
-    static readonly Brush SoftDividerBrush = FrozenBrush(0xE6, 0xE3, 0xDC);
+    static readonly Brush SoftDividerBrush = SoftKeyTheme.Paint(0xE6E3DC, 0x39424D);
     static readonly Brush MutedTextBrush = SoftKeyPopupDesign.SecondaryText;
-    static readonly Brush PlaceholderTextBrush = FrozenBrush(0x5B, 0x68, 0x70);
+    static readonly Brush PlaceholderTextBrush = SoftKeyTheme.Paint(0x5B6870, 0xA6B5C9);
     static readonly Brush ValidChipBg = SoftKeyPopupDesign.SuccessSurface;
     static readonly Brush ValidChipBorder = SoftKeyPopupDesign.SuccessBorder;
     static readonly Brush ValidChipText = SoftKeyPopupDesign.SuccessText;
     static readonly Brush IdleChipBg = SoftKeyKeyDesign.ModifierFace;
     static readonly Brush IdleChipBorder = SoftKeyPopupDesign.CardBorder;
     static readonly Brush IdleChipText = SoftKeyPopupDesign.SecondaryText;
-    static readonly Brush SignInPendingBorder = FrozenBrush(0xD9, 0xB6, 0xAC);
-    static readonly Brush SignInRowBg = FrozenBrush(0xF6, 0xF4, 0xEF);
-    static readonly Brush SignInRowBorder = FrozenBrush(0xE8, 0xE4, 0xDC);
-    static readonly Brush SignInDividerBrush = FrozenBrush(0xEB, 0xE7, 0xDF);
+    static readonly Brush SignInPendingBorder = SoftKeyTheme.Paint(0xD9B6AC, 0x80595B);
+    static readonly Brush SignInRowBg = SoftKeyTheme.Paint(0xF6F4EF, 0x242932);
+    static readonly Brush SignInRowBorder = SoftKeyTheme.Paint(0xE8E4DC, 0x3B414A);
+    static readonly Brush SignInDividerBrush = SoftKeyTheme.Paint(0xEBE7DF, 0x393F48);
     static readonly ControlTemplate SquareCardCheckTemplate = CreateSquareCardCheckTemplate(frameless: false);
     static readonly ControlTemplate ExpandedCardHeaderTemplate = CreateSquareCardCheckTemplate(frameless: true);
     static readonly ControlTemplate InlineToggleTemplate = CreateInlineToggleTemplate();
@@ -1154,7 +1154,7 @@ sealed class ProfileBackupWindow : Window
     {
         var summary = readSummary?.Invoke()
             ?? new ProfileLiveSummary("Viloklickstid, tolerans och rörelsefilter.",
-                "Utseende, storlek, placering och DragKey.",
+                "Tema, storlek, placering och DragKey.",
                 "Automatisk start, inloggning och kantstart.", 0, 0);
 
         exportRows[ProfileBackupParts.Autoclick].Detail.Text = summary.AutoclickDetail;
@@ -1219,7 +1219,7 @@ sealed class ProfileBackupWindow : Window
                         DragKeyPlacement.Floating => "Fristående DragKey",
                         _ => "Toppdockad"
                     };
-                    row.Detail.Text = $"Text {kb.KeyFontSizePercent} % · {dock} (tillämpas direkt på tangentbordet)";
+                    row.Detail.Text = $"{(kb.DarkTheme ? "Mörkt" : "Ljust")} tema · Text {kb.KeyFontSizePercent} % · {dock} (tillämpas direkt på tangentbordet)";
                     break;
                 case ProfileBackupParts.StartupAndEdge when selected.Startup is { } st:
                     int startCount = (st.Choices.Login ? 1 : 0) + (st.Choices.Automatic ? 1 : 0) + (st.Choices.AfterUnlock ? 1 : 0);
@@ -1882,10 +1882,4 @@ sealed class ProfileBackupWindow : Window
         IsHitTestVisible = false
     };
 
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 }

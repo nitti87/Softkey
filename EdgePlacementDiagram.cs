@@ -28,7 +28,7 @@ sealed class EdgePlacementDiagram : FrameworkElement
     static Pen Stroke(Brush brush, double width)
     {
         var pen = new Pen(brush, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        pen.Freeze();
+        if (pen.CanFreeze) pen.Freeze();
         return pen;
     }
 
@@ -41,7 +41,7 @@ sealed class EdgePlacementDiagram : FrameworkElement
             Viewbox = new Rect(0, 0, 8, 8), ViewboxUnits = BrushMappingMode.Absolute,
             TileMode = TileMode.Tile, Opacity = 0.55
         };
-        brush.Freeze();
+        if (brush.CanFreeze) brush.Freeze();
         return brush;
     }
 

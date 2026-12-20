@@ -26,14 +26,14 @@ partial class MouseSettingsWindow : Window
     const double RingCanvasSize = 92;
     const double RingRadius = 40.25;
 
-    static readonly Brush PresetIdleSurface = Rgb(0xEF, 0xEF, 0xEB);
-    static readonly Brush ReadyBadgeBg = Rgb(0xE6, 0xF1, 0xE9);
-    static readonly Brush ReadyBadgeBorder = Rgb(0xB8, 0xD6, 0xC0);
-    static readonly Brush ReadyBadgeText = Rgb(0x1F, 0x6B, 0x41);
-    static readonly Brush DoneBadgeBg = Rgb(0xDF, 0xF2, 0xE4);
-    static readonly Brush DoneBadgeBorder = Rgb(0x8C, 0xC5, 0x9D);
-    static readonly Brush DoneBadgeText = Rgb(0x17, 0x59, 0x34);
-    static readonly Brush PadCheckStroke = Rgb(0x1E, 0x6B, 0x42);
+    static readonly Brush PresetIdleSurface = SoftKeyTheme.Paint(0xEFEFEB, 0x343A44);
+    static readonly Brush ReadyBadgeBg = SoftKeyTheme.Paint(0xE6F1E9, 0x1C3C33);
+    static readonly Brush ReadyBadgeBorder = SoftKeyTheme.Paint(0xB8D6C0, 0x3F785F);
+    static readonly Brush ReadyBadgeText = SoftKeyTheme.Paint(0x1F6B41, 0x79E5AE);
+    static readonly Brush DoneBadgeBg = SoftKeyTheme.Paint(0xDFF2E4, 0x18392F);
+    static readonly Brush DoneBadgeBorder = SoftKeyTheme.Paint(0x8CC59D, 0x46785D);
+    static readonly Brush DoneBadgeText = SoftKeyTheme.Paint(0x175934, 0x6AE8A4);
+    static readonly Brush PadCheckStroke = SoftKeyTheme.Paint(0x1E6B42, 0x78E3A9);
 
     readonly Settings cfg;
     readonly Func<bool> save;
@@ -107,13 +107,6 @@ partial class MouseSettingsWindow : Window
 
     internal HeadMouseCalibrationWindow Calibration => calibration;
     internal bool IsPointerOverSignInHelp => false;
-
-    static Brush Rgb(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     public MouseSettingsWindow(Settings cfg, Func<bool> save, Func<AutoclickTimingSettings, Task> shareTiming = null)
     {

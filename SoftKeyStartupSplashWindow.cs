@@ -40,16 +40,16 @@ sealed class SoftKeyStartupSplashWindow : Window
     static readonly Brush OkBg = SoftKeyPopupDesign.SuccessSurface;
     static readonly Brush OkBorder = SoftKeyPopupDesign.SuccessBorder;
     static readonly Brush OkFg = SoftKeyPopupDesign.SuccessText;
-    static readonly Brush LagBg = FrozenBrush(0xFB, 0xF1, 0xDC);
-    static readonly Brush LagBorder = FrozenBrush(0xDF, 0xC3, 0x88);
-    static readonly Brush LagFg = FrozenBrush(0x7A, 0x4E, 0x0B);
-    static readonly Brush LagCalloutBody = FrozenBrush(0x5B, 0x3A, 0x08);
-    static readonly Brush LagFill = FrozenBrush(0xB8, 0x7A, 0x19);
+    static readonly Brush LagBg = SoftKeyTheme.Paint(0xFBF1DC, 0x413526);
+    static readonly Brush LagBorder = SoftKeyTheme.Paint(0xDFC388, 0x917448);
+    static readonly Brush LagFg = SoftKeyTheme.Paint(0x7A4E0B, 0xF5C373);
+    static readonly Brush LagCalloutBody = SoftKeyTheme.Paint(0x5B3A08, 0xFFDA92);
+    static readonly Brush LagFill = SoftKeyTheme.Paint(0xB87A19, 0xE3A648);
     static readonly Brush NeutralBg = SoftKeyKeyDesign.ModifierFace;
     static readonly Brush NeutralBorder = SoftKeyPopupDesign.CardBorder;
     static readonly Brush NeutralFg = SoftKeyPopupDesign.SecondaryText;
-    static readonly Brush StepDividerBrush = FrozenBrush(0xE6, 0xE2, 0xD9);
-    static readonly Brush BadgeBorder = FrozenBrush(0xB5, 0xCB, 0xE0);
+    static readonly Brush StepDividerBrush = SoftKeyTheme.Paint(0xE6E2D9, 0x3A414B);
+    static readonly Brush BadgeBorder = SoftKeyTheme.Paint(0xB5CBE0, 0x466988);
 
     internal static readonly StartupStepDefinition[] DefaultSteps =
     {
@@ -623,12 +623,6 @@ sealed class SoftKeyStartupSplashWindow : Window
         }
     };
 
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 }
 
 sealed class SoftKeyStartupRunner

@@ -6,6 +6,7 @@
   <ItemGroup>
     <Compile Include="../../*.cs" Exclude="../../Program.cs" /><Compile Include="Program.cs" />
     <Compile Include="DesktopReserveChecks.cs" />
+    <Compile Include="ThemeChecks.cs" />
     <EmbeddedResource Include="../../words.json" LogicalName="words.json" />
   </ItemGroup>
 </Project>

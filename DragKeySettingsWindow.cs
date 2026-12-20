@@ -27,10 +27,10 @@ sealed class DragKeySettingsWindow : Window
         "EdgeBarVisibility", typeof(Visibility), typeof(DragKeySettingsWindow),
         new PropertyMetadata(Visibility.Visible));
     static readonly Brush SelectedCardFill = SoftKeyPopupDesign.FieldSelected;
-    static readonly Brush PresetIdleSurface = FrozenBrush(0xEC, 0xE8, 0xDF);
+    static readonly Brush PresetIdleSurface = SoftKeyTheme.Paint(0xECE8DF, 0x313946);
     static readonly Brush ClickLegendBrush = FrozenBrush(0xE8, 0xB1, 0x2B);
     static readonly Brush DragLegendBrush = FrozenBrush(0xC9, 0x3F, 0x32);
-    static readonly Brush DockTabBorder = FrozenBrush(0xCF, 0xCB, 0xC2);
+    static readonly Brush DockTabBorder = SoftKeyTheme.Paint(0xCFCBC2, 0x465264);
     static readonly Brush DockTabEdgeHighlight = FrozenBrush(0x89, 0xBC, 0xE0);
     static readonly ControlTemplate TopDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Top);
     static readonly ControlTemplate BottomDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Bottom);
@@ -661,7 +661,7 @@ sealed class DragKeySettingsWindow : Window
             Viewbox = new Rect(0, 0, 11, 11), ViewboxUnits = BrushMappingMode.Absolute,
             TileMode = TileMode.Tile
         };
-        dots.Freeze();
+        if (dots.CanFreeze) dots.Freeze();
         var board = new Grid { Height = 316, Background = dots };
         var stage = new Border
         {

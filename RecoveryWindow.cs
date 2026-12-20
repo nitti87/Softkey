@@ -47,10 +47,10 @@ sealed class RecoveryWindow : Window
     static readonly Brush NeutralBorder = SoftKeyPopupDesign.CardBorder;
     static readonly Brush NeutralFg = SoftKeyPopupDesign.SecondaryText;
     static readonly Brush InsetSurface = SoftKeyKeyDesign.WindowSurface;
-    static readonly Brush LoadingSurface = FrozenBrush(0xF7, 0xF5, 0xF0);
-    static readonly Brush SoftDivider = FrozenBrush(0xEC, 0xE9, 0xE1);
+    static readonly Brush LoadingSurface = SoftKeyTheme.Paint(0xF7F5F0, 0x1B2028);
+    static readonly Brush SoftDivider = SoftKeyTheme.Paint(0xECE9E1, 0x363D47);
     static readonly Brush OlderTileBg = SoftKeyKeyDesign.ModifierFace;
-    static readonly Brush CardIdleBorder = FrozenBrush(0xDF, 0xDB, 0xD2);
+    static readonly Brush CardIdleBorder = SoftKeyTheme.Paint(0xDFDBD2, 0x3B4552);
     static readonly Style PointCardStyle = CreatePointCardStyle();
 
     readonly SoftKeySmoothScroller smoothScroll = new();
@@ -939,7 +939,7 @@ sealed class RecoveryWindow : Window
         hoverLayer.SetValue(UIElement.OpacityProperty, 0.0);
         hoverLayer.SetValue(UIElement.EffectProperty, new DropShadowEffect
         {
-            Color = ((SolidColorBrush)SoftKeyPopupDesign.ActionText).Color,
+            Color = SoftKeyTheme.Rgb(0x194965),
             Opacity = 0.20,
             BlurRadius = 8,
             ShadowDepth = 2,
@@ -1059,13 +1059,6 @@ sealed class RecoveryWindow : Window
         VerticalAlignment = VerticalAlignment.Center,
         IsHitTestVisible = false
     };
-
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     internal static bool OpenEaseOfAccess()
     {

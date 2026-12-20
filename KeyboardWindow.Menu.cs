@@ -56,9 +56,9 @@ partial class KeyboardWindow
     static readonly Geometry SaveWordMenuIcon = FrozenGeometry(
         "M 2.2,4.5 H 10.2 M 2.2,8.5 H 8.2 M 2.2,12.5 H 8.2 M 11.8,8.8 V 13.6 M 9.4,11.2 H 14.2");
 
-    static readonly Brush MenuText = SoftKeyKeyDesign.FrozenBrush(0x25, 0x33, 0x42);
+    static readonly Brush MenuText = SoftKeyTheme.Paint(0x253342, 0xDAE4F0);
     static readonly Brush MenuStroke = SoftKeyKeyDesign.Outline;
-    static readonly Brush MenuSeparatorBrush = new SolidColorBrush(Color.FromRgb(0xE6, 0xE3, 0xDC));
+    static readonly Brush MenuSeparatorBrush = SoftKeyTheme.Paint(0xE6E3DC, 0x39424D);
     static readonly Brush MenuHeaderHover = SoftKeyKeyDesign.HeaderHover;
     static readonly Brush ActiveMenu = SoftKeyKeyDesign.KeyHeld;
     static readonly Brush ActiveMenuBorder = SoftKeyKeyDesign.SlateOutline;
@@ -285,7 +285,7 @@ partial class KeyboardWindow
             UseLayoutRounding = true,
             Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
-                Color = ((SolidColorBrush)PrimaryText).Color, Opacity = 0.16, BlurRadius = 16,
+                Color = SoftKeyTheme.Rgb(0x202B35), Opacity = 0.16, BlurRadius = 16,
                 ShadowDepth = 4, Direction = 270
             }
         };
@@ -554,6 +554,7 @@ partial class KeyboardWindow
             menuTextControls.Add(alwaysOnTop);
             alwaysOnTop.Click += (_, _) => { ToggleAlwaysOnTop(); CloseMenu(); };
             items.Children.Add(alwaysOnTop);
+            if (!safeDesktop && !secureMode) items.Children.Add(MenuAction("Tema…", OpenTheme, ThemeIcon));
         }
         else if (index == WordMenuIndex)
         {
@@ -737,6 +738,7 @@ partial class KeyboardWindow
             || IsPointInside(wordListWin?.RemovalConfirmation, screen)
             || IsPointInside(startupWin, screen)
             || IsPointInside(keyboardSettingsWin, screen)
+            || IsPointInside(themeWindow, screen)
             || IsPointInside(dragKeySettingsWin, screen)
             || IsPointInside(emojiSettingsWin, screen)
             || IsPointInside(emojiPickerWin, screen)
