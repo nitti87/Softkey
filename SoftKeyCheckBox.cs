@@ -7,8 +7,8 @@ using System.Windows.Shapes;
 // Gemensam checkbox med layout för menyer och inställningsrutor.
 class SoftKeyCheckBox : CheckBox
 {
-    static readonly Brush ToggleOffTrack = Rgb(0x82, 0x88, 0x89);
-    static readonly Brush ToggleOffBorder = Rgb(0x76, 0x7E, 0x80);
+    static readonly Brush ToggleOffTrack = SoftKeyTheme.Paint(0x828889, 0x3D4654);
+    static readonly Brush ToggleOffBorder = SoftKeyTheme.Paint(0x767E80, 0x546072);
     public static readonly DependencyProperty MenuIconProperty = DependencyProperty.RegisterAttached(
         "MenuIcon", typeof(Geometry), typeof(SoftKeyCheckBox), new PropertyMetadata(null));
     static readonly ControlTemplate MenuTemplate = CreateTemplate(menu: true);
@@ -19,13 +19,6 @@ class SoftKeyCheckBox : CheckBox
     internal static readonly ControlTemplate HighlightedRadioRowTemplate = CreateTemplate(menu: false, settingsRow: true, radio: true,
         selectedFill: SoftKeyPopupDesign.FieldSelected);
     static readonly ControlTemplate PreviewTemplate = CreateTemplate(menu: false, settingsRow: true, radio: true, preview: true);
-
-    static Brush Rgb(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     SoftKeyCheckBox()
     {
@@ -168,8 +161,8 @@ class SoftKeyCheckBox : CheckBox
         var checkedSwitch = new Trigger { Property = IsCheckedProperty, Value = true };
         checkedSwitch.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right, "Mark"));
         checkedSwitch.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0, 0, 2, 0), "Mark"));
-        checkedSwitch.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyPopupDesign.Accent, "Box"));
-        checkedSwitch.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyPopupDesign.Accent, "Box"));
+        checkedSwitch.Setters.Add(new Setter(Border.BackgroundProperty, new Binding { Source = SoftKeyPopupDesign.Accent }, "Box"));
+        checkedSwitch.Setters.Add(new Setter(Border.BorderBrushProperty, new Binding { Source = SoftKeyPopupDesign.Accent }, "Box"));
         template.Triggers.Add(checkedSwitch);
 
         var switchHover = new MultiTrigger { Conditions = { new(IsMouseOverProperty, true), new(IsEnabledProperty, true) } };
@@ -283,8 +276,8 @@ class SoftKeyCheckBox : CheckBox
         {
             checkedState.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "Mark"));
         }
-        checkedState.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyPopupDesign.Accent, "Box"));
-        checkedState.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyPopupDesign.Accent, "Box"));
+        checkedState.Setters.Add(new Setter(Border.BackgroundProperty, new Binding { Source = SoftKeyPopupDesign.Accent }, "Box"));
+        checkedState.Setters.Add(new Setter(Border.BorderBrushProperty, new Binding { Source = SoftKeyPopupDesign.Accent }, "Box"));
         if (radio)
         {
             checkedState.Setters.Add(new Setter(rowBorder, SoftKeyPopupDesign.ActionBorder, "Root"));

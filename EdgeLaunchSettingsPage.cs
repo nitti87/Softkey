@@ -442,10 +442,9 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         var radio = new RadioButton
         {
             GroupName = "EdgeLaunchPosition",
-            Template = ChipRadioTemplate,
+            Style = ChipRadioStyle,
             Height = 36, FontSize = 13,
             Padding = new Thickness(7, 3, 7, 3),
-            Foreground = SoftKeyPopupDesign.PrimaryText,
             Focusable = false,
             Content = new DockPanel
             {
@@ -456,6 +455,17 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         };
         AutomationProperties.SetName(radio, label);
         return radio;
+    }
+
+    static readonly Style ChipRadioStyle = CreateChipRadioStyle();
+
+    static Style CreateChipRadioStyle()
+    {
+        var style = new Style(typeof(RadioButton));
+        style.Setters.Add(new Setter(Control.TemplateProperty, ChipRadioTemplate));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, SoftKeyPopupDesign.PrimaryText));
+        style.Seal();
+        return style;
     }
 
     static ControlTemplate CreateChipRadioTemplate()

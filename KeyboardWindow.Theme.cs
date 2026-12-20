@@ -33,6 +33,15 @@ partial class KeyboardWindow
         }
     }
 
+    void OnThemeChanged()
+    {
+        if (secureMode || Dispatcher.HasShutdownStarted) return;
+        UpdateEmojiKeyIcon(force: true);
+        if (!IsLoaded) return;
+        foreach (var key in btn.Keys) UpdateKeyVisual(key);
+        RefreshEmojiKeyVisual();
+    }
+
     bool SaveTheme(bool dark)
     {
         if (desktopSessionSuspended || desktopSessionClosing || settingsReadOnly) return false;

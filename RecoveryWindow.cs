@@ -541,7 +541,7 @@ sealed class RecoveryWindow : Window
             Background = SoftKeyPopupDesign.ActionSurface,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = Glyph(IconGeometry, 18, SoftKeyPopupDesign.Accent, 1.6)
+            Child = Glyph(IconGeometry, 18, SoftKeyPopupDesign.ActionText, 1.6)
         };
         DockPanel.SetDock(iconTile, Dock.Left);
 
@@ -639,7 +639,7 @@ sealed class RecoveryWindow : Window
             Background = newest ? SoftKeyPopupDesign.ActionSurface : OlderTileBg,
             Margin = new Thickness(0, 0, 11, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = Glyph(IconGeometry, 16, newest ? SoftKeyPopupDesign.Accent : NeutralFg, 1.6)
+            Child = Glyph(IconGeometry, 16, newest ? SoftKeyPopupDesign.ActionText : NeutralFg, 1.6)
         };
         DockPanel.SetDock(tile, Dock.Left);
 
@@ -648,7 +648,7 @@ sealed class RecoveryWindow : Window
             Text = "Granska",
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
-            Foreground = SoftKeyPopupDesign.Accent,
+            Foreground = SoftKeyPopupDesign.ActionText,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 3, 0),
             Opacity = 0.0
@@ -757,7 +757,7 @@ sealed class RecoveryWindow : Window
                     EasingFunction = SoftKeyHoverTransition.Easing()
                 });
             }
-            chevron.Stroke = active ? SoftKeyPopupDesign.Accent : NeutralFg;
+            chevron.Stroke = active ? SoftKeyPopupDesign.ActionText : NeutralFg;
         }
 
         button.MouseEnter += (_, _) => { if (button.IsEnabled) UpdateCue(true); };

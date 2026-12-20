@@ -21,7 +21,7 @@ static class EmojiRenderer
     const uint D2D1DrawTextOptionsEnableColorFont = 4;
 
     static readonly object RenderLock = new();
-    static readonly Dictionary<(string Symbol, int PixelSize, bool Color), BitmapSource> Cache = new();
+    static readonly Dictionary<(string Symbol, int PixelSize, bool Color, bool Dark), BitmapSource> Cache = new();
 
     static Guid ClsidWicImagingFactory = new("cacaf262-9370-4615-a13b-9f5539da4c0a");
     static Guid IidWicImagingFactory = new("ec5ec8a9-c395-4314-9c77-54d7a935ff70");
@@ -152,12 +152,13 @@ static class EmojiRenderer
         double safeDpi = double.IsFinite(dpiScale) && dpiScale > 0 ? dpiScale : 1.0;
         double safeDip = double.IsFinite(dipSize) && dipSize > 0 ? dipSize : 20.0;
         int pixelSize = Math.Clamp((int)Math.Round(safeDip * safeDpi * Supersample), 32, 256);
-        var key = (symbol, pixelSize, color);
+        bool dark = !color && SoftKeyTheme.Dark;
+        var key = (symbol, pixelSize, color, dark);
 
         lock (RenderLock)
         {
             if (Cache.TryGetValue(key, out var cached)) return cached;
-            var bitmap = RenderCore(symbol, pixelSize, safeDpi, color);
+            var bitmap = RenderCore(symbol, pixelSize, safeDpi, color, dark);
             if (bitmap != null)
             {
                 if (Cache.Count >= MaxCacheEntries) Cache.Clear();
@@ -202,7 +203,7 @@ static class EmojiRenderer
         return fallback;
     }
 
-    static BitmapSource RenderCore(string symbol, int pixelSize, double dpiScale, bool color)
+    static BitmapSource RenderCore(string symbol, int pixelSize, double dpiScale, bool color, bool dark)
     {
         if (!EnsureFactories()) return null;
 
@@ -231,12 +232,13 @@ static class EmojiRenderer
             if (createRt(d2dFactory, wicBitmap, ref rtProps, out renderTarget) < 0 || renderTarget == IntPtr.Zero)
                 return null;
 
-            // SoftKey PrimaryText (#23211E) gives crisp monochrome glyphs when color fonts are disabled.
+            // Match SoftKey PrimaryText so monochrome glyphs stay crisp in both themes.
+            var ink = dark ? SoftKeyTheme.Rgb(0xF4F7FA) : SoftKeyTheme.Rgb(0x23211E);
             var inkColor = new D2D1ColorF
             {
-                R = 0x23 / 255f,
-                G = 0x21 / 255f,
-                B = 0x1E / 255f,
+                R = ink.R / 255f,
+                G = ink.G / 255f,
+                B = ink.B / 255f,
                 A = 1f
             };
             var createBrush = VtableMethod<CreateSolidColorBrushDelegate>(renderTarget, 8);

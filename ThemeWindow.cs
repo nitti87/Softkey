@@ -100,7 +100,7 @@ sealed class ThemeWindow : Window
         {
             Children =
             {
-                SoftKeySettingsDesign.Icon(glyph),
+                SoftKeySettingsDesign.Icon(glyph, highlightedCard: true),
                 new TextBlock { Text = name, FontSize = 15, FontWeight = FontWeights.SemiBold,
                     VerticalAlignment = VerticalAlignment.Center }
             }
@@ -146,6 +146,7 @@ sealed class ThemeWindow : Window
         Saving = true;
         bool saved = false;
         choices.IsEnabled = cancel.IsEnabled = apply.IsEnabled = ok.IsEnabled = false;
+        cancel.Opacity = ok.Opacity = apply.Opacity = 0.45;
         label.Text = next ? "Byter till mörkt tema" : "Byter till ljust tema";
         choices.Visibility = Visibility.Hidden;
         loading.Visibility = Visibility.Visible;
@@ -180,6 +181,7 @@ sealed class ThemeWindow : Window
                 loading.Visibility = Visibility.Collapsed;
                 choices.Visibility = Visibility.Visible;
                 choices.IsEnabled = cancel.IsEnabled = ok.IsEnabled = true;
+                cancel.Opacity = ok.Opacity = 1;
                 SoftKeyButtonDesign.SetApplyState(apply, next != appliedDark);
                 if (!saved)
                 {

@@ -50,13 +50,13 @@ sealed class SoftKeyUpdateWindow : Window
     readonly TextBlock sizeMeta = new() { FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText, VerticalAlignment = VerticalAlignment.Center };
     readonly System.Windows.Shapes.Path statusGlyph = new()
     {
-        Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 1.7,
+        Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.7,
         StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
     };
     readonly System.Windows.Shapes.Path sparkleGlyph = new()
     {
         Data = Geometry.Parse(DownloadSparkleOutline),
-        Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 1.2, Opacity = 0.78,
+        Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.2, Opacity = 0.78,
         StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
         Visibility = Visibility.Collapsed
     };
@@ -484,7 +484,7 @@ sealed class SoftKeyUpdateWindow : Window
     void SetGlyph(string outline, bool showSparkle)
     {
         statusGlyph.Data = Geometry.Parse(outline);
-        statusGlyph.Stroke = showSparkle ? SoftKeyPopupDesign.Accent : SoftKeyPopupDesign.ActionText;
+        statusGlyph.Stroke = SoftKeyPopupDesign.ActionText;
         sparkleGlyph.Visibility = showSparkle ? Visibility.Visible : Visibility.Collapsed;
     }
 

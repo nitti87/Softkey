@@ -12,8 +12,15 @@ static class SoftKeySettingsDesign
 {
     public const double Width = 488;
     public const string LockGlyph = "M 6,10 V 7 A 4,4 0 0 1 14,7 V 10 M 6,10 H 14 Q 16,10 16,12 V 16 Q 16,18 14,18 H 6 Q 4,18 4,16 V 12 Q 4,10 6,10 Z M 10,13 V 15";
+    static readonly Brush IconTileUnchecked = SoftKeyTheme.Paint(0xEBEAE5, 0x303845);
+    static readonly Brush IconTileHighlightedChecked = SoftKeyTheme.Paint(0xD2E4F2, 0x294C6C);
+    static readonly Brush SliderTrack = SoftKeyTheme.Paint(0xDFDED8, 0x343D4B);
+    static readonly Brush SliderThumbFill = SoftKeyTheme.Paint(0xFFFEFB, 0x2E3846);
+    static readonly Brush SliderThumbBorder = SoftKeyTheme.Paint(0x285879, 0x7EC2F8);
     static readonly Style IconTileStyle = CreateAncestorCheckedStyle(typeof(Border),
-        Border.BackgroundProperty, SoftKeyKeyDesign.ModifierFace, SoftKeyPopupDesign.ActionSurface);
+        Border.BackgroundProperty, IconTileUnchecked, SoftKeyPopupDesign.ActionSurface);
+    static readonly Style HighlightedIconTileStyle = CreateAncestorCheckedStyle(typeof(Border),
+        Border.BackgroundProperty, IconTileUnchecked, IconTileHighlightedChecked);
     static readonly Style IconGlyphStyle = CreateAncestorCheckedStyle(typeof(Path),
         Shape.StrokeProperty, SoftKeyPopupDesign.SecondaryText, SoftKeyPopupDesign.ActionText);
 
@@ -86,19 +93,19 @@ static class SoftKeySettingsDesign
         return new DockPanel { Children = { icon, text } };
     }
 
-    public static Border Icon(string outline) => Icon(new Path
+    public static Border Icon(string outline, bool highlightedCard = false) => Icon(new Path
     {
         Data = Geometry.Parse(outline), Style = IconGlyphStyle, StrokeThickness = 1.6,
         Width = 20, Height = 20, Stretch = Stretch.Uniform, StrokeLineJoin = PenLineJoin.Round,
         StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-    });
+    }, highlightedCard);
 
-    public static Border Icon(UIElement artwork) => new()
+    public static Border Icon(UIElement artwork, bool highlightedCard = false) => new()
     {
         MinWidth = 38, Height = 38, CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 0, 7, 0),
         Margin = new Thickness(0, 0, 13, 0), VerticalAlignment = VerticalAlignment.Center,
-        Style = IconTileStyle, Child = artwork, IsHitTestVisible = false
+        Style = highlightedCard ? HighlightedIconTileStyle : IconTileStyle, Child = artwork, IsHitTestVisible = false
     };
 
     public static Border Card(UIElement content) => new()
@@ -131,11 +138,12 @@ static class SoftKeySettingsDesign
         slider.IsMoveToPointEnabled = true;
         slider.Template = SliderTemplate;
         slider.Height = 36;
-        slider.Background = SoftKeyKeyDesign.TraySurface;
+        slider.Background = SliderTrack;
         slider.Foreground = SoftKeyPopupDesign.Accent;
-        slider.Resources["SliderThumb"] = SoftKeyPopupDesign.CardSurface;
+        slider.Resources["SliderThumb"] = SliderThumbFill;
         slider.Resources["SliderThumbHover"] = SoftKeyPopupDesign.ActionSurface;
         slider.Resources["SliderThumbPressed"] = SoftKeyPopupDesign.ActionHover;
+        slider.Resources["SliderThumbBorder"] = SliderThumbBorder;
         AutomationProperties.SetName(slider, label);
     }
 
@@ -262,7 +270,7 @@ static class SoftKeySettingsDesign
                                 <ControlTemplate TargetType="{x:Type Thumb}">
                                     <Grid Background="Transparent">
                                         <Ellipse x:Name="Handle" Width="19" Height="19" Fill="{DynamicResource SliderThumb}" StrokeThickness="2"
-                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}"/>
+                                                 Stroke="{DynamicResource SliderThumbBorder}"/>
                                     </Grid>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">

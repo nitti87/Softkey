@@ -665,7 +665,7 @@ partial class MouseSettingsWindow : Window
         {
             MaxLength = maxLength, MinWidth = minWidth, BorderThickness = new Thickness(0),
             Background = Brushes.Transparent, Padding = new Thickness(0),
-            FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.Accent,
+            FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.ActionText,
             TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center,
             HorizontalContentAlignment = HorizontalAlignment.Right, IsInactiveSelectionHighlightEnabled = true
         };
@@ -686,7 +686,7 @@ partial class MouseSettingsWindow : Window
                 new TextBlock
                 {
                     Text = " " + unit, FontSize = 14, FontWeight = FontWeights.SemiBold,
-                    Foreground = SoftKeyPopupDesign.Accent, VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = SoftKeyPopupDesign.ActionText, VerticalAlignment = VerticalAlignment.Center,
                     IsHitTestVisible = false
                 }
             }
@@ -1136,7 +1136,7 @@ partial class MouseSettingsWindow : Window
             button.Tag = active;
             button.Background = active ? SoftKeyPopupDesign.FieldSelected : PresetIdleSurface;
             button.BorderBrush = active ? SoftKeyPopupDesign.Accent : SoftKeyPopupDesign.CardBorder;
-            button.Foreground = active ? SoftKeyPopupDesign.Accent : SoftKeyPopupDesign.PrimaryText;
+            button.Foreground = active ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.PrimaryText;
             button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
     }
@@ -1165,7 +1165,7 @@ partial class MouseSettingsWindow : Window
         }
         else if (previewProgress > 0)
         {
-            SetStageBadge("Mäter…", SoftKeyPopupDesign.FieldSelected, SoftKeyPopupDesign.ActionBorder, SoftKeyPopupDesign.Accent);
+            SetStageBadge("Mäter…", SoftKeyPopupDesign.FieldSelected, SoftKeyPopupDesign.ActionBorder, SoftKeyPopupDesign.ActionText);
             jitterBoxRect.Stroke = SoftKeyPopupDesign.Accent;
         }
         else

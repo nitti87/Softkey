@@ -28,10 +28,10 @@ sealed class DragKeySettingsWindow : Window
         new PropertyMetadata(Visibility.Visible));
     static readonly Brush SelectedCardFill = SoftKeyPopupDesign.FieldSelected;
     static readonly Brush PresetIdleSurface = SoftKeyTheme.Paint(0xECE8DF, 0x313946);
-    static readonly Brush ClickLegendBrush = FrozenBrush(0xE8, 0xB1, 0x2B);
-    static readonly Brush DragLegendBrush = FrozenBrush(0xC9, 0x3F, 0x32);
+    static readonly Brush ClickLegendBrush = SoftKeyTheme.Paint(0x506D89, 0x87B2DD);
+    static readonly Brush DragLegendBrush = SoftKeyTheme.Paint(0xA45E3C, 0xE2A17B);
     static readonly Brush DockTabBorder = SoftKeyTheme.Paint(0xCFCBC2, 0x465264);
-    static readonly Brush DockTabEdgeHighlight = FrozenBrush(0x89, 0xBC, 0xE0);
+    static readonly Brush DockTabEdgeHighlight = SoftKeyTheme.Paint(0x89BCE0, 0xA8DCFF);
     static readonly ControlTemplate TopDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Top);
     static readonly ControlTemplate BottomDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Bottom);
     static readonly ControlTemplate LeftDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Left);
@@ -74,13 +74,6 @@ sealed class DragKeySettingsWindow : Window
         TextWrapping = TextWrapping.Wrap, MinHeight = 18
     };
     DragKeySymbol? inspectedSymbol;
-
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     public DragKeySettingsWindow(Settings settings, Func<bool, bool, bool, Task<bool>> save)
         : this(settings, (_, right, middle, small, _, _) => save(right, middle, small))

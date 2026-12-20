@@ -50,13 +50,6 @@ sealed class EmojiArrowGrid : Grid
     public string RangeText { get; private set; } = "";
     public Border PagerControl { get; }
 
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
-
     public EmojiArrowGrid(
         int columns,
         int visibleRows,
@@ -541,9 +534,14 @@ sealed class EmojiArrowGrid : Grid
         return button;
     }
 
-    static readonly Brush Graphite = FrozenBrush(0x35, 0x39, 0x3D);
-    static readonly Brush GraphiteHover = FrozenBrush(0x49, 0x50, 0x55);
-    static readonly Brush GraphitePressed = FrozenBrush(0x20, 0x24, 0x27);
+    static readonly Brush PillPrimary = SoftKeyTheme.Paint(0x35393D, 0x23659A);
+    static readonly Brush PillPrimaryHover = SoftKeyTheme.Paint(0x495055, 0x2873AA);
+    static readonly Brush PillPrimaryPressed = SoftKeyTheme.Paint(0x202427, 0x17476F);
+    static readonly Brush PillPrimaryBorder = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x5094C7));
+    static readonly Brush PillSecondaryHover = SoftKeyTheme.Paint(0x35393D, 0x35495E);
+    static readonly Brush PillSecondaryPressed = SoftKeyTheme.Paint(0x202427, 0x225D8E);
+    static readonly Brush PillSecondaryBorder = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x39424D));
+    static readonly Brush PillSecondaryHoverBorder = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x6BAFE5));
 
     internal static Button CreatePill(string label, string geometry, bool iconRight = false, bool primary = false)
     {
@@ -564,19 +562,25 @@ sealed class EmojiArrowGrid : Grid
         {
             Content = row, Focusable = false, Padding = new Thickness(0), Height = primary ? 30 : 34,
             Foreground = primary ? Brushes.White : SoftKeyPopupDesign.PrimaryText,
-            Background = primary ? Graphite : SoftKeyPopupDesign.CardSurface,
-            BorderThickness = new Thickness(0),
+            Background = primary ? PillPrimary : SoftKeyPopupDesign.CardSurface,
+            BorderBrush = primary ? PillPrimaryBorder : PillSecondaryBorder,
+            BorderThickness = new Thickness(1),
             Template = SoftKeyButtonDesign.ButtonTemplate(primary ? 15 : 17)
         };
         icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Button.Foreground)) { Source = button });
         AutomationProperties.SetName(button, label);
         void Paint(bool hover, bool pressed = false, bool animate = true)
         {
-            bool dark = primary || hover || pressed;
-            Brush surface = pressed ? GraphitePressed : primary && hover ? GraphiteHover
-                : dark ? Graphite : SoftKeyPopupDesign.CardSurface;
+            Brush surface = primary
+                ? (pressed ? PillPrimaryPressed : hover ? PillPrimaryHover : PillPrimary)
+                : (pressed ? PillSecondaryPressed : hover ? PillSecondaryHover : SoftKeyPopupDesign.CardSurface);
+            Brush border = primary
+                ? PillPrimaryBorder
+                : (hover || pressed ? PillSecondaryHoverBorder : PillSecondaryBorder);
+            Brush foreground = (primary || hover || pressed) ? Brushes.White : SoftKeyPopupDesign.PrimaryText;
             SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, surface, animate);
-            SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, dark ? Brushes.White : SoftKeyPopupDesign.PrimaryText, animate);
+            SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, border, animate);
+            SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, foreground, animate);
             offset.BeginAnimation(TranslateTransform.YProperty, SystemParameters.ClientAreaAnimation && animate
                 ? new DoubleAnimation(pressed ? 1 : 0, TimeSpan.FromMilliseconds(70)) : null);
         }

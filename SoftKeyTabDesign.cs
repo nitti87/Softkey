@@ -109,7 +109,7 @@ static class SoftKeyTabDesign
         var hover = new MultiTrigger();
         hover.Conditions.Add(new Condition(UIElement.IsMouseOverProperty, true));
         hover.Conditions.Add(new Condition(TabItem.IsSelectedProperty, false));
-        hover.Setters.Add(new Setter(SoftKeyHoverTransition.ForegroundProperty, SoftKeyPopupDesign.Accent, "TabLabel"));
+        hover.Setters.Add(new Setter(SoftKeyHoverTransition.ForegroundProperty, SoftKeyPopupDesign.ActionText, "TabLabel"));
         hover.Setters.Add(new Setter(SoftKeyHoverTransition.BackgroundProperty, SoftKeyPopupDesign.CardHoverSurface, "TabSurface"));
         hover.Setters.Add(new Setter(SoftKeyHoverTransition.BorderBrushProperty, SoftKeyPopupDesign.CardHoverBorder, "TabSurface"));
         template.Triggers.Add(hover);

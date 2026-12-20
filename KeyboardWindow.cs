@@ -25,8 +25,8 @@ partial class KeyboardWindow : Window
     static readonly Brush KeyHover = SoftKeyKeyDesign.KeyHover;
     static readonly Brush KeyFlash = SoftKeyKeyDesign.KeyFlash;
     static readonly Brush KeyHeld = SoftKeyKeyDesign.KeyHeld;
-    static readonly Brush KeyLocked = SoftKeyKeyDesign.SlateAccent;
-    static readonly Brush KeyActiveBorder = SoftKeyKeyDesign.SlateAccent;
+    static readonly Brush KeyLocked = SoftKeyKeyDesign.KeyLockedFace;
+    static readonly Brush KeyActiveBorder = SoftKeyKeyDesign.KeyPressedBorder;
     static readonly Brush AltGrValueColor = SoftKeyTheme.Paint(0x2A587E, 0x8ACBFF);
     static readonly ControlTemplate KeyTemplate = KeyButtonTemplate(raised: true);
 
@@ -226,6 +226,11 @@ partial class KeyboardWindow : Window
             }
         };
 
+        if (!secureMode)
+        {
+            SoftKeyTheme.Changed += OnThemeChanged;
+            Closed += (_, _) => SoftKeyTheme.Changed -= OnThemeChanged;
+        }
         topmostTimer.Tick += (_, _) => KeepSoftKeyOnTop();
         dwellTimer.Tick += Dwell;   // Dwell finns i KeyboardWindow.Autoclick.cs
         ApplyAutoclickSettings();
@@ -344,7 +349,7 @@ partial class KeyboardWindow : Window
         Brush indicator = null;
         if (isLocked) indicator = SoftKeyKeyDesign.HeldIndicator;
         else if (isSelected || isDepressed)
-            indicator = isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccent;
+            indicator = isEnter ? Brushes.White : SoftKeyKeyDesign.KeyActiveIndicator;
         else if (key.Label == "Cap")
             indicator = SoftKeyKeyDesign.CapsInactiveIndicator;
 
@@ -352,27 +357,27 @@ partial class KeyboardWindow : Window
         {
             background = KeyLocked;
             foreground = Brushes.White;
-            border = SoftKeyKeyDesign.EnterBorder;
+            border = SoftKeyKeyDesign.KeyLockedBorder;
         }
         else if (isSelected)
         {
             background = KeyHeld;
             foreground = SoftKeyKeyDesign.SlateAccentText;
-            border = KeyActiveBorder;
+            border = SoftKeyKeyDesign.KeyHeldBorder;
         }
         else if (isDepressed)
         {
             background = isEnter ? EnterKeyPressed : KeyFlash;
-            foreground = isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccentText;
-            border = isEnter ? SoftKeyKeyDesign.EnterBorder : KeyActiveBorder;
+            foreground = isEnter ? Brushes.White : SoftKeyKeyDesign.KeyPressedText;
+            border = isEnter ? SoftKeyKeyDesign.EnterPressedBorder : SoftKeyKeyDesign.KeyPressedBorder;
         }
         else if (isHovered)
         {
             background = isEnter ? EnterKeyHover : KeyHover;
             foreground = isEnter ? Brushes.White
                 : DisplayModifier("AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
-                    ? AltGrValueColor : SoftKeyKeyDesign.SlateAccentText;
-            border = isEnter ? SoftKeyKeyDesign.EnterBorder : SoftKeyKeyDesign.HoverBorder;
+                    ? AltGrValueColor : SoftKeyKeyDesign.KeyHoverText;
+            border = isEnter ? SoftKeyKeyDesign.EnterHoverBorder : SoftKeyKeyDesign.HoverBorder;
         }
         Brush edge = isDark ? SoftKeyKeyDesign.EnterShadow
             : isDepressed ? SoftKeyKeyDesign.PressedShadow
@@ -383,6 +388,8 @@ partial class KeyboardWindow : Window
         button.BorderThickness = new Thickness(1);
         button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, indicator);
         button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, edge);
+        button.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isDepressed && !isLocked && !isSelected);
+        button.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, isHovered && !isDepressed && !isLocked && !isSelected);
         button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, isDark);
     }
 
@@ -680,12 +687,17 @@ partial class KeyboardWindow : Window
     }
 
     // ---------- Gränssnitt ----------
-    static Button KeySurface(string text, Brush foreground) => new()
+    static Button KeySurface(string text, Brush foreground)
     {
-        Content = text, Foreground = foreground, Background = KeyFace, BorderBrush = KeyBorder,
-        BorderThickness = new Thickness(1), Padding = new Thickness(0.5, 0, 0.5, 0), FontWeight = FontWeights.SemiBold, FontSize = 15,
-        Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Center, Template = KeyTemplate
-    };
+        var button = new Button
+        {
+            Content = text, Foreground = foreground, Background = KeyFace, BorderBrush = KeyBorder,
+            BorderThickness = new Thickness(1), Padding = new Thickness(0.5, 0, 0.5, 0), FontWeight = FontWeights.SemiBold, FontSize = 15,
+            Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Center, Template = KeyTemplate
+        };
+        button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, KeyShadow);
+        return button;
+    }
 
     Button Btn(string text, Brush fg, Action click)
     {
@@ -713,10 +725,13 @@ partial class KeyboardWindow : Window
         {
             bool isDepressed = hovered && pressed;
             button.Background = hovered ? (pressed ? KeyFlash : KeyHover) : SoftKeyKeyDesign.FunctionFace;
+            button.Foreground = isDepressed ? SoftKeyKeyDesign.KeyPressedText : hovered ? SoftKeyKeyDesign.KeyHoverText : SoftKeyKeyDesign.SecondaryText;
             button.BorderBrush = hovered ? (pressed ? KeyActiveBorder : SoftKeyKeyDesign.HoverBorder) : KeyBorder;
             button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, isDepressed ? SoftKeyKeyDesign.PressedShadow
                 : hovered ? SoftKeyKeyDesign.HoverShadow : KeyShadow);
-            button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, isDepressed ? SoftKeyKeyDesign.SlateAccent : null);
+            button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, isDepressed ? SoftKeyKeyDesign.KeyActiveIndicator : null);
+            button.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isDepressed);
+            button.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, hovered && !isDepressed);
             return;
         }
         string text = button.Content as string ?? (button.Content as TextBlock)?.Text;
@@ -730,7 +745,7 @@ partial class KeyboardWindow : Window
             return;
         }
         bool isTop = ReferenceEquals(button, sugg[0]);
-        button.Background = hovered ? (pressed ? KeyFlash : KeyHover)
+        button.Background = hovered ? (pressed ? SoftKeyPopupDesign.ActionHover : SoftKeyPopupDesign.CardHoverSurface)
             : (isTop ? SoftKeyPopupDesign.FieldSelected : Brushes.Transparent);
         button.BorderBrush = SuggestionDividerBrush;
         button.Foreground = (isTop || hovered) ? SoftKeyKeyDesign.SlateAccentText : SoftKeyPopupDesign.PrimaryText;
@@ -1447,9 +1462,27 @@ partial class KeyboardWindow : Window
             var indicatorInactive = new Trigger { Property = SoftKeyKeyDesign.IndicatorBrushProperty, Value = null };
             indicatorInactive.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed, "KeyIndicator"));
             template.Triggers.Add(indicatorInactive);
+            var defaultEdge = new Trigger { Property = SoftKeyKeyDesign.EdgeBrushProperty, Value = null };
+            defaultEdge.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyKeyDesign.Shadow, "KeyEdge"));
+            template.Triggers.Add(defaultEdge);
+            var defaultTopLeftBrush = new Trigger { Property = SoftKeyKeyDesign.TopLeftLegendBrushProperty, Value = null };
+            defaultTopLeftBrush.Setters.Add(new Setter(TextBlock.ForegroundProperty, SoftKeyKeyDesign.CornerLegendStandard, "TopLeftLegend"));
+            template.Triggers.Add(defaultTopLeftBrush);
+            var defaultBottomRightBrush = new Trigger { Property = SoftKeyKeyDesign.BottomRightLegendBrushProperty, Value = null };
+            defaultBottomRightBrush.Setters.Add(new Setter(TextBlock.ForegroundProperty, SoftKeyKeyDesign.CornerLegendAltGrStandard, "BottomRightLegend"));
+            template.Triggers.Add(defaultBottomRightBrush);
+            var hoveredTrigger = new Trigger { Property = SoftKeyKeyDesign.KeyHoveredProperty, Value = true };
+            hoveredTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenHoverTopBorder, "KeySheen"));
+            template.Triggers.Add(hoveredTrigger);
             var darkSurfaceTrigger = new Trigger { Property = SoftKeyKeyDesign.KeyDarkSurfaceProperty, Value = true };
             darkSurfaceTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenDarkTopBorder, "KeySheen"));
             template.Triggers.Add(darkSurfaceTrigger);
+            var pressedTrigger = new Trigger { Property = SoftKeyKeyDesign.KeyPressedProperty, Value = true };
+            pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(0, 1, 0, 0), "KeyFace"));
+            pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(1, 2, 1, 1), "KeySheen"));
+            pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(1, 2, 1, 1), "SecondaryLegendsOverlay"));
+            pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 0, 1.5), "KeyIndicator"));
+            template.Triggers.Add(pressedTrigger);
             template.VisualTree = raisedSurface;
         }
         else

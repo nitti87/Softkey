@@ -991,11 +991,7 @@ sealed class KeyboardSettingsWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Effect = new DropShadowEffect
-            {
-                Color = SoftKeyTheme.Rgb(0x202B35),
-                Opacity = 0.10, BlurRadius = 12, ShadowDepth = 2, Direction = 270
-            },
+            Effect = SoftKeyTheme.Shadow(0.10, 0.42, blur: 12, depth: 2),
             Child = new StackPanel { Children = { titleBar, tray, statusRow } }
         };
     }
@@ -1285,7 +1281,7 @@ sealed class KeyboardSettingsWindow : Window
                 FontWeight = top ? FontWeights.SemiBold : FontWeights.Normal,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            tb.Inlines.Add(new Run("b") { FontWeight = FontWeights.Bold, Foreground = SoftKeyPopupDesign.Accent });
+            tb.Inlines.Add(new Run("b") { FontWeight = FontWeights.Bold, Foreground = SoftKeyPopupDesign.ActionText });
             tb.Inlines.Add(new Run(rest));
             return tb;
         }

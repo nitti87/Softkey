@@ -98,14 +98,7 @@ class StartupSettingsWindow : Window
         recoveryHeading.Margin = new Thickness(2, 14, 0, 8);
         heading.FontSize = recoveryHeading.FontSize = 15;
         foreach (var option in new[] { login, automatic, afterUnlock, cornerLaunch })
-        {
             option.FontSize = 14;
-            if (option.Content is DockPanel row && row.Children[0] is Border { Child: Path symbol } tile)
-            {
-                tile.Background = SoftKeyKeyDesign.ModifierFace;
-                symbol.Stroke = SoftKeyPopupDesign.SecondaryText;
-            }
-        }
         login.MinHeight = automatic.MinHeight = afterUnlock.MinHeight = cornerLaunch.MinHeight = 72;
         login.Margin = afterUnlock.Margin = cornerLaunch.Margin = new Thickness(0);
         automatic.Margin = new Thickness(0, 9, 0, 9);
@@ -229,9 +222,7 @@ class StartupSettingsWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center, SnapsToDevicePixels = true
         };
         TextOptions.SetTextFormattingMode(miniature, TextFormattingMode.Display);
-        var face = new LinearGradientBrush(((SolidColorBrush)SoftKeyKeyDesign.LetterFace).Color,
-            ((SolidColorBrush)SoftKeyKeyDesign.FunctionFace).Color, 90);
-        face.Freeze();
+        var face = SoftKeyKeyDesign.LetterFace;
         string[] rows = pin ? ["123", "456", "789"] : ["qwertyuiopå", "asdfghjklöä", "⇧zxcvbnm", " "];
         foreach (string row in rows)
         {

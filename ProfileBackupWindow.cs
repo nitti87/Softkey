@@ -620,7 +620,7 @@ sealed class ProfileBackupWindow : Window
             int availableCount = CountFlags(selected.AvailableParts);
             selectedFileSubtitle.Text = selected.IsLocked ? $"Krypterad kopia · {availableCount} delar" : $"Innehåller {availableCount} av {CategoryDefinitions.Length} delar · Kontrollerad fil";
             openIconTile.Background = SoftKeyPopupDesign.ActionSurface;
-            openIconPath.Stroke = SoftKeyPopupDesign.Accent;
+            openIconPath.Stroke = SoftKeyPopupDesign.ActionText;
             openIconPath.Data = Geometry.Parse(FileCheckGlyph);
             ClearError();
             RefreshRestoreRowsFromSelected();

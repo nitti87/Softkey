@@ -6,18 +6,12 @@ using System.Windows.Media;
 // Shared button appearance and placement for SoftKey popup windows.
 static class SoftKeyButtonDesign
 {
-    internal static readonly Brush DestructiveFace = FrozenBrush(0x9F, 0x30, 0x24);
-    static readonly Brush DestructiveHover = FrozenBrush(0x88, 0x28, 0x1D);
-    static readonly Brush DestructivePressed = FrozenBrush(0x72, 0x20, 0x17);
-    static readonly Brush DestructiveBorder = FrozenBrush(0x82, 0x25, 0x1B);
+    internal static readonly Brush DestructiveFace = SoftKeyTheme.Paint(0x9F3024, 0xB83B30);
+    static readonly Brush DestructiveHover = SoftKeyTheme.Paint(0x88281D, 0xCE463A);
+    internal static readonly Brush DestructivePressed = SoftKeyTheme.Paint(0x722017, 0x992D24);
+    static readonly Brush DestructiveBorder = SoftKeyTheme.Paint(0x82251B, 0xDF6D62);
+    static readonly Brush DestructiveHoverBorder = SoftKeyTheme.Paint(0x82251B, 0xF0857B);
     static readonly Style ActionFocusStyle = CreateFocusStyle();
-
-    static Brush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 
     public static Button Destructive(string text)
     {
@@ -29,8 +23,11 @@ static class SoftKeyButtonDesign
             BorderBrush = DestructiveBorder, BorderThickness = new Thickness(1),
             FocusVisualStyle = ActionFocusStyle, Template = ButtonTemplate(8, HorizontalAlignment.Center)
         };
-        void ChangeHover(bool hovered) => SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty,
-            hovered ? DestructiveHover : DestructiveFace);
+        void ChangeHover(bool hovered)
+        {
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, hovered ? DestructiveHover : DestructiveFace);
+            SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, hovered ? DestructiveHoverBorder : DestructiveBorder);
+        }
         button.MouseEnter += (_, _) => ChangeHover(true);
         button.PreviewMouseLeftButtonDown += (_, _) => button.Background = DestructivePressed;
         button.PreviewMouseLeftButtonUp += (_, _) => ChangeHover(button.IsMouseOver);

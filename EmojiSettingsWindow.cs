@@ -338,6 +338,7 @@ sealed class EmojiSettingsWindow : Window
         InputAvailabilityChanged?.Invoke();
         errorText.Visibility = Visibility.Collapsed;
         cancelButton.IsEnabled = okButton.IsEnabled = enableToggle.IsEnabled = styleSection.IsEnabled = pickerCard.IsEnabled = false;
+        cancelButton.Opacity = okButton.Opacity = 0.45;
         SoftKeyButtonDesign.SetApplyState(applyButton, hasChanges: true, saving: true);
 
         bool saved = false;
@@ -356,6 +357,7 @@ sealed class EmojiSettingsWindow : Window
             if (!closed)
             {
                 cancelButton.IsEnabled = okButton.IsEnabled = enableToggle.IsEnabled = true;
+                cancelButton.Opacity = okButton.Opacity = 1;
                 InputAvailabilityChanged?.Invoke();
             }
         }

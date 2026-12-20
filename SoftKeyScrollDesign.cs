@@ -85,14 +85,7 @@ static class SoftKeyScrollDesign
             Visibility = Visibility.Collapsed,
             Opacity = 0,
             RenderTransform = new TranslateTransform(0, 6),
-            Effect = new DropShadowEffect
-            {
-                Color = SoftKeyTheme.Rgb(0x202B35),
-                Opacity = 0.14,
-                BlurRadius = 8,
-                ShadowDepth = 2,
-                Direction = 270
-            },
+            Effect = SoftKeyTheme.Shadow(0.14, 0.42, blur: 8, depth: 2),
             SnapsToDevicePixels = true
         };
     }

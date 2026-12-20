@@ -13,7 +13,7 @@ sealed class EdgeStartupCard : Grid
     internal const int SmallWidth = 224, SmallHeight = 62, FullWidth = 432, FullHeight = 164, Shadow = 12;
     static readonly Brush Petrol = SoftKeyTheme.Paint(0x327182, 0x74C5DA);
     static readonly Brush Amber = SoftKeyTheme.Paint(0x995810, 0xF7BE76);
-    static readonly Brush Warm = SoftKeyKeyDesign.FrozenBrush(0xFB, 0xEF, 0xDB);
+    static readonly Brush Warm = SoftKeyTheme.Paint(0xFBEFDB, 0x413526);
     readonly Image keyboard = new() { Width = 32, Height = 32, Source = DragKeySymbols.KeyboardImage(32, SoftKeyPopupDesign.PrimaryText) };
     readonly Viewbox retryIcon = SoftKeyPopupDesign.TitleIcon(Geometry.Parse(SoftKeyPopupDesign.RetryOutline));
     readonly Border tile = new() { CornerRadius = new CornerRadius(11) };
@@ -23,7 +23,7 @@ sealed class EdgeStartupCard : Grid
     internal readonly TextBlock Heading = new() { FontWeight = FontWeights.SemiBold };
     internal readonly TextBlock Remaining = new()
     {
-        FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.Accent,
+        FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.ActionText,
         HorizontalAlignment = HorizontalAlignment.Right
     };
     internal readonly ProgressBar Progress = new()
@@ -39,11 +39,7 @@ sealed class EdgeStartupCard : Grid
         var shadow = new Border
         {
             Background = SoftKeyPopupDesign.CardSurface, CornerRadius = new CornerRadius(14),
-            Effect = new DropShadowEffect
-            {
-                Color = SoftKeyTheme.Rgb(0x202B35),
-                BlurRadius = 12, ShadowDepth = 2, Direction = 270, Opacity = 0.22
-            }
+            Effect = SoftKeyTheme.Shadow(0.22, 0.50)
         };
         Children.Add(shadow);
         Children.Add(new Border

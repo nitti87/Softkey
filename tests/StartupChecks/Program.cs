@@ -3701,12 +3701,12 @@ static partial class StartupChecks
             foreach (var key in ordinaryKeys) Call(keyboard, "UpdateKeyVisual", key, true, true);
             Check(ordinaryKeys.All(key => dots[key].Visibility == Visibility.Visible && !dots[key].IsHitTestVisible),
                 "the shared Caps Lock dot appears on every pressed key without intercepting input");
-            Check(dots[enter].Background == Brushes.White && dots[shift].Background == SoftKeyKeyDesign.SlateAccent,
+            Check(dots[enter].Background == Brushes.White && dots[shift].Background == SoftKeyKeyDesign.KeyActiveIndicator,
                 "a press dot is legible on both light key faces and the dark Enter key");
             foreach (var key in ordinaryKeys) Call(keyboard, "UpdateKeyVisual", key, false, false);
 
             Call(keyboard, "Press", shift);
-            Check(dots[shift].Visibility == Visibility.Visible && dots[shift].Background == SoftKeyKeyDesign.SlateAccent,
+            Check(dots[shift].Visibility == Visibility.Visible && dots[shift].Background == SoftKeyKeyDesign.KeyActiveIndicator,
                 "a one-shot modifier keeps its slate indicator until the next key");
             Call(keyboard, "Press", enter);
             Check(dots[shift].Visibility == Visibility.Collapsed && dots[enter].Visibility == Visibility.Visible,
@@ -3727,7 +3727,7 @@ static partial class StartupChecks
             Pump(250);
             bool ShowsActiveCaps() => capsButton.Background == SoftKeyKeyDesign.KeyFlash
                 && capsButton.GetValue(SoftKeyKeyDesign.EdgeBrushProperty) == SoftKeyKeyDesign.PressedShadow
-                && dots[caps].Background == SoftKeyKeyDesign.SlateAccent;
+                && dots[caps].Background == SoftKeyKeyDesign.KeyActiveIndicator;
             Call(keyboard, "UpdateKeyVisual", caps, true, false);
             Check(ShowsActiveCaps(), "active Caps Lock keeps the pressed appearance on hover after the click flash ends");
             Call(keyboard, "UpdateKeyVisual", caps, false, false);
@@ -6999,8 +6999,8 @@ static partial class StartupChecks
             var suggestionHeader = Field<Border>(keyboard, "suggestionHeader");
             var suggestionHeaderPrefix = Field<TextBlock>(keyboard, "suggestionHeaderPrefix");
             Check(suggestionCard.Background == SoftKeyKeyDesign.EmptySuggestionFace
-                && suggestionCard.BorderBrush == suggestionCard.Background && suggestionHeader.Visibility == Visibility.Collapsed
-                && Field<TextBlock>(keyboard, "emptySuggestionsLabel").Foreground == SoftKeyPopupDesign.ActionText,
+                && suggestionCard.BorderBrush == SoftKeyKeyDesign.EmptySuggestionBorder && suggestionHeader.Visibility == Visibility.Collapsed
+                && Field<TextBlock>(keyboard, "emptySuggestionsLabel").Foreground == SoftKeyKeyDesign.EmptySuggestionLabel,
                 "idle suggestions use a continuous blue-grey surface with a dark label and no header");
             Check(Field<IntPtr>(keyboard, "outsideClickHook") == IntPtr.Zero,
                 "the low-level mouse hook stays detached while idle without open menus, drags or active words");
@@ -7793,13 +7793,14 @@ static partial class StartupChecks
             var switchThumb = (System.Windows.Shapes.Ellipse)repeat.Template.FindName("Mark", repeat);
             var switchTrack = (Border)repeat.Template.FindName("Box", repeat);
             var onSize = switchThumb.RenderSize;
+            var accentColor = ((SolidColorBrush)SoftKeyPopupDesign.Accent).Color;
             Check(switchThumb.Fill == Brushes.White && switchThumb.HorizontalAlignment == HorizontalAlignment.Right
-                && switchTrack.Background == SoftKeyPopupDesign.Accent && onSize.Width > 0,
+                && switchTrack.Background is SolidColorBrush onTrack && onTrack.Color == accentColor && onSize.Width > 0,
                 "active switches show a white thumb on the right of a slate track");
             repeat.IsChecked = false;
             mouse.UpdateLayout();
             Check(switchThumb.HorizontalAlignment == HorizontalAlignment.Left && switchThumb.RenderSize == onSize
-                && switchTrack.Background != SoftKeyPopupDesign.Accent && switchThumb.Fill == Brushes.White,
+                && switchTrack.Background is SolidColorBrush offTrack && offTrack.Color != accentColor && switchThumb.Fill == Brushes.White,
                 "switches change position and track color without shrinking the thumb");
             Check(mouseApply.IsEnabled, "changing only Autoclick repeat enables Apply");
             repeat.IsChecked = true;

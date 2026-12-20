@@ -91,6 +91,70 @@ static partial class StartupChecks
                 ((SolidColorBrush)letter.Foreground).Color == SoftKeyTheme.Rgb(0xF4F7FA),
                 "the existing letter key matches the preview after Apply");
             Capture(keyboard, "tangentbord");
+            var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
+            var keyA = keys.Single(p => p.Key.Label == "a");
+            var keyS = keys.Single(p => p.Key.Label == "s");
+            var keyD = keys.Single(p => p.Key.Label == "d");
+            var keyEnter = keys.Single(p => p.Key.Label == "Enter");
+            var heldShift = keys.First(p => p.Key.Label == "Sft");
+            var lockedShift = keys.Last(p => p.Key.Label == "Sft");
+            var heldSet = Field<HashSet<KeyDef>>(keyboard, "held");
+            var lockedSet = Field<HashSet<KeyDef>>(keyboard, "lockedModifiers");
+            Call(keyboard, "UpdateKeyVisual", keyA.Key, true, false);
+            Check(((SolidColorBrush)keyA.Value.Background).Color == SoftKeyTheme.Rgb(0x38414F)
+                && ((SolidColorBrush)keyA.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
+                && ((SolidColorBrush)keyA.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x6B788B)
+                && (bool)keyA.Value.GetValue(SoftKeyKeyDesign.KeyHoveredProperty),
+                "dark mode hover uses Alt C graphite lift with white text and crisp border");
+            Call(keyboard, "UpdateKeyVisual", keyS.Key, true, true);
+            Check(((SolidColorBrush)keyS.Value.Background).Color == SoftKeyTheme.Rgb(0x225D8E)
+                && ((SolidColorBrush)keyS.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
+                && ((SolidColorBrush)keyS.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x6CB6F0)
+                && ((SolidColorBrush)keyS.Value.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty)).Color == SoftKeyTheme.Rgb(0x96D3FF)
+                && (bool)keyS.Value.GetValue(SoftKeyKeyDesign.KeyPressedProperty),
+                "dark mode click uses Alt C blue confirmation with light indicator and press shift");
+            Call(keyboard, "UpdateKeyVisual", keyEnter.Key, true, false);
+            Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x3084C4),
+                "dark mode Enter hover visibly lifts");
+            Call(keyboard, "UpdateKeyVisual", keyEnter.Key, true, true);
+            Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x16456C),
+                "dark mode Enter pressed deepens clearly");
+            Call(keyboard, "UpdateKeyVisual", keyEnter.Key, true, false);
+            heldSet.Add(heldShift.Key);
+            heldSet.Add(lockedShift.Key);
+            lockedSet.Add(lockedShift.Key);
+            Call(keyboard, "UpdateKeyVisual", heldShift.Key, false, false);
+            Call(keyboard, "UpdateKeyVisual", lockedShift.Key, false, false);
+            Call(keyboard, "UpdateKeyVisual", keyD.Key, false, false);
+            Capture(keyboard, "tangentbord-hover-klick");
+            heldSet.Remove(heldShift.Key);
+            heldSet.Remove(lockedShift.Key);
+            lockedSet.Remove(lockedShift.Key);
+            Call(keyboard, "UpdateKeyVisual", heldShift.Key, false, false);
+            Call(keyboard, "UpdateKeyVisual", lockedShift.Key, false, false);
+            Call(keyboard, "UpdateKeyVisual", keyA.Key, false, false);
+            Call(keyboard, "UpdateKeyVisual", keyS.Key, false, false);
+            Call(keyboard, "UpdateKeyVisual", keyEnter.Key, false, false);
+            var darkEmoji = EmojiRenderer.Render("😊", 24, 1.0, color: false);
+            if (darkEmoji != null)
+            {
+                var px = new byte[darkEmoji.PixelWidth * darkEmoji.PixelHeight * 4];
+                darkEmoji.CopyPixels(px, darkEmoji.PixelWidth * 4, 0);
+                int maxRed = 0;
+                for (int i = 0; i < px.Length; i += 4)
+                    if (px[i + 3] > 200 && px[i + 2] > maxRed) maxRed = px[i + 2];
+                Check(maxRed > 200, "monochrome emojis render with light ink in dark mode");
+            }
+            var edgeCard = new EdgeStartupCard();
+            edgeCard.Problem(timedOut: false);
+            var edgeTile = Field<Border>(edgeCard, "tile");
+            Check(((SolidColorBrush)edgeTile.Background).Color == SoftKeyTheme.Rgb(0x413526),
+                "EdgeStartupCard warning tile uses dark amber surface in dark mode");
+            var toggle = SoftKeyCheckBox.SettingsRow("Test", "Detail");
+            toggle.ApplyTemplate();
+            var toggleTrack = (Border)toggle.Template.FindName("Box", toggle);
+            Check(((SolidColorBrush)toggleTrack.Background).Color == SoftKeyTheme.Rgb(0x3D4654),
+                "SoftKeyCheckBox off track uses dark slate surface in dark mode");
             keyboard.EnablePreviewClose();
             keyboard.Close();
             Pump();
@@ -124,6 +188,16 @@ static partial class StartupChecks
             Check(!dialog.IsVisible && !cfg.DarkTheme && !SoftKeyTheme.Dark && surface.Color == SoftKeyTheme.Rgb(0xF4F3EF)
                 && !storage.Load("settings.json", new Settings()).DarkTheme, "OK saves light again and closes");
             Capture(keyboard, "ljust");
+            var lightEmoji = EmojiRenderer.Render("😊", 24, 1.0, color: false);
+            if (lightEmoji != null)
+            {
+                var px = new byte[lightEmoji.PixelWidth * lightEmoji.PixelHeight * 4];
+                lightEmoji.CopyPixels(px, lightEmoji.PixelWidth * 4, 0);
+                int maxRed = 0;
+                for (int i = 0; i < px.Length; i += 4)
+                    if (px[i + 3] > 200 && px[i + 2] > maxRed) maxRed = px[i + 2];
+                Check(maxRed < 80, "monochrome emojis render with dark ink in light mode");
+            }
         }
         finally
         {

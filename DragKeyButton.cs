@@ -19,6 +19,7 @@ sealed class DragKeyButton : Button
     static readonly CornerRadius SignInFaceCornerRadius = new(8);
     static readonly ControlTemplate ButtonTemplate = CreateTemplate(FaceCornerRadius);
     static readonly ControlTemplate SignInButtonTemplate = CreateTemplate(SignInFaceCornerRadius);
+    static readonly Brush PointerHighlightBrush = SoftKeyTheme.Paint(0x285879, 0x96D3FF);
     static readonly DependencyProperty FaceInsetProperty = DependencyProperty.Register(
         nameof(FaceInset), typeof(Thickness), typeof(DragKeyButton), new PropertyMetadata(new Thickness()));
     readonly bool signIn;
@@ -55,7 +56,7 @@ sealed class DragKeyButton : Button
         if (followsButtonState)
         {
             var style = new Style(typeof(Image));
-            style.Setters.Add(new Setter(Image.SourceProperty, DragKeySymbols.Image(symbol)));
+            style.Setters.Add(new Setter(Image.SourceProperty, new Binding { Source = DragKeySymbols.Image(symbol) }));
             var paused = new DataTrigger
             {
                 Binding = new Binding(nameof(IsEnabled))
@@ -64,7 +65,7 @@ sealed class DragKeyButton : Button
                 },
                 Value = false
             };
-            paused.Setters.Add(new Setter(Image.SourceProperty, DragKeySymbols.Image(symbol, paused: true)));
+            paused.Setters.Add(new Setter(Image.SourceProperty, new Binding { Source = DragKeySymbols.Image(symbol, paused: true) }));
             style.Triggers.Add(paused);
             artwork.Style = style;
         }
@@ -138,7 +139,7 @@ sealed class DragKeyButton : Button
         face.AppendChild(sheen);
         var highlight = new FrameworkElementFactory(typeof(Border), "PointerHighlight");
         highlight.SetValue(Border.CornerRadiusProperty, cornerRadius);
-        highlight.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.SlateAccent);
+        highlight.SetValue(Border.BackgroundProperty, PointerHighlightBrush);
         highlight.SetValue(IsHitTestVisibleProperty, false);
         highlight.SetValue(OpacityProperty, 0d);
         face.AppendChild(highlight);
@@ -180,8 +181,8 @@ sealed class DragKeyButton : Button
         target.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         target.AppendChild(faceWithShadow);
         template.VisualTree = target;
-        template.Triggers.Add(PointerState(IsMouseOverProperty, 0.14));
-        template.Triggers.Add(PointerState(ButtonBase.IsPressedProperty, 0.24));
+        template.Triggers.Add(PointerState(IsMouseOverProperty, 0.16));
+        template.Triggers.Add(PointerState(ButtonBase.IsPressedProperty, 0.28));
         return template;
 
         static MultiTrigger PointerState(DependencyProperty property, double opacity)

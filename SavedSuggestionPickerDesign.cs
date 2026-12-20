@@ -375,13 +375,13 @@ static class SavedSuggestionPickerDesign
         var fillCue = new TextBlock
         {
             Text = "Fyll i", FontSize = 12.5, FontWeight = FontWeights.SemiBold,
-            Foreground = SoftKeyPopupDesign.Accent, VerticalAlignment = VerticalAlignment.Center,
+            Foreground = SoftKeyPopupDesign.ActionText, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 4, 0), Opacity = 0.0
         };
         var arrow = new Path
         {
             Data = Geometry.Parse("M 3,2 L 7,6 L 3,10"), Width = 10, Height = 11,
-            Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.35, StrokeStartLineCap = PenLineCap.Round,
+            Stroke = SoftKeyPopupDesign.SecondaryText, StrokeThickness = 1.35, StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform,
             Margin = new Thickness(2, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
         };
@@ -437,7 +437,7 @@ static class SavedSuggestionPickerDesign
                     To = target, Duration = duration, EasingFunction = SoftKeyHoverTransition.Easing()
                 });
             }
-            arrow.Stroke = active ? SoftKeyPopupDesign.Accent : SoftKeyPopupDesign.ActionText;
+            arrow.Stroke = active ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.SecondaryText;
         }
         button.MouseEnter += (_, _) => { if (button.IsEnabled) UpdateCue(true); };
         button.MouseLeave += (_, _) => UpdateCue(button.IsKeyboardFocused && button.IsEnabled);

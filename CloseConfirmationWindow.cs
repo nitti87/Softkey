@@ -19,7 +19,7 @@ class CloseConfirmationWindow : Window
             Foreground = SoftKeyPopupDesign.PrimaryText, TextWrapping = TextWrapping.Wrap
         };
         var card = SoftKeyPopupDesign.PromptCard(
-            SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.Accent, PowerIconOutline,
+            SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.ActionText, PowerIconOutline,
             heading, "Tangentbordet och DragKey stängs tills du öppnar programmet igen.");
 
         var cancel = SoftKeyButtonDesign.Action("Avbryt");

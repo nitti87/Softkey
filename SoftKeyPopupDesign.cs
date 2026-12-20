@@ -29,11 +29,11 @@ static class SoftKeyPopupDesign
     public static readonly Brush Accent = SoftKeyKeyDesign.SlateAccent;
     public static readonly Brush ActionText = SoftKeyKeyDesign.SlateAccentText;
     public static readonly Brush ActionSurface = SoftKeyKeyDesign.AccentFace;
-    public static readonly Brush ActionHover = SoftKeyKeyDesign.KeyFlash;
+    public static readonly Brush ActionHover = SoftKeyTheme.Paint(0xC3D6E6, 0x315477);
     public static readonly Brush ActionPressed = SoftKeyTheme.Paint(0xBACDDC, 0x30516C);
     public static readonly Brush ActionBorder = SoftKeyKeyDesign.SlateOutline;
     public static readonly Brush FieldSelected = ActionSurface;
-    public static readonly Brush CardHoverSurface = SoftKeyKeyDesign.KeyHover;
+    public static readonly Brush CardHoverSurface = SoftKeyTheme.Paint(0xE5EFF6, 0x35495E);
     public static readonly Brush CardHoverBorder = ActionBorder;
     public static readonly Brush SuccessSurface = SoftKeyTheme.Paint(0xE7F1EB, 0x193B35);
     public static readonly Brush SuccessBorder = SoftKeyTheme.Paint(0xB9D5C4, 0x377B68);
@@ -244,10 +244,7 @@ static class SoftKeyPopupDesign
     {
         Margin = new Thickness(8), CornerRadius = new CornerRadius(FrameCornerRadius),
         Background = surface, BorderBrush = CardBorder, BorderThickness = new Thickness(1),
-        Effect = new DropShadowEffect
-        {
-            Color = SoftKeyTheme.Rgb(0x202B35), Opacity = 0.18, BlurRadius = 12, ShadowDepth = 2, Direction = 270
-        },
+        Effect = SoftKeyTheme.Shadow(0.18, 0.48),
         Child = content
     };
 
@@ -341,7 +338,7 @@ static class SoftKeyPopupDesign
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         Child = new System.Windows.Shapes.Path
         {
-            Data = geometry, Stroke = Accent, StrokeThickness = 1.55,
+            Data = geometry, Stroke = ActionText, StrokeThickness = 1.55,
             Width = 16, Height = 16, Stretch = Stretch.Uniform,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
         }

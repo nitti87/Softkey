@@ -283,11 +283,7 @@ partial class KeyboardWindow
             Visibility = Visibility.Collapsed,
             SnapsToDevicePixels = true,
             UseLayoutRounding = true,
-            Effect = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                Color = SoftKeyTheme.Rgb(0x202B35), Opacity = 0.16, BlurRadius = 16,
-                ShadowDepth = 4, Direction = 270
-            }
+            Effect = SoftKeyTheme.Shadow(0.16, 0.46, blur: 16, depth: 4)
         };
         TextOptions.SetTextFormattingMode(menuPanel, TextFormattingMode.Display);
         TextOptions.SetTextRenderingMode(menuPanel, TextRenderingMode.Grayscale);

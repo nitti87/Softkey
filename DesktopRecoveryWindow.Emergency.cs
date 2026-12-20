@@ -15,7 +15,7 @@ sealed partial class DesktopRecoveryWindow
     const string KeyboardTip = "Skriv utan klick i Windows skärmtangentbord\nAlternativ → Hovra över tangenter";
     static readonly SoftKeyButtonDesign.ActionColors RestartColors = new(
         SoftKeyPopupDesign.ErrorSurface, SoftKeyPopupDesign.ErrorText, SoftKeyPopupDesign.ErrorText,
-        SoftKeyKeyDesign.FrozenBrush(0xF5, 0xDC, 0xD4), SoftKeyPopupDesign.ErrorBorder);
+        SoftKeyTheme.Paint(0xF5DCD4, 0x563438), SoftKeyPopupDesign.ErrorBorder);
     static readonly SoftKeyButtonDesign.ActionColors RetryColors = new(
         SoftKeyPopupDesign.PracticeSurface, SoftKeyPopupDesign.ActionText, SoftKeyPopupDesign.Accent,
         SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.ActionPressed);

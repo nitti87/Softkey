@@ -742,7 +742,7 @@ sealed class SavedSuggestionsPage : UserControl
             Conditions = { new(IsMouseOverProperty, true), new(ToggleButton.IsCheckedProperty, false) }
         };
         hover.Setters.Add(new Setter(SoftKeyHoverTransition.BackgroundProperty, SoftKeyPopupDesign.CardHoverSurface, "Surface"));
-        hover.Setters.Add(new Setter(Control.ForegroundProperty, SoftKeyPopupDesign.Accent));
+        hover.Setters.Add(new Setter(Control.ForegroundProperty, SoftKeyPopupDesign.ActionText));
         template.Triggers.Add(hover);
 
         var active = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
@@ -762,7 +762,7 @@ sealed class SavedSuggestionsPage : UserControl
         };
         iconCanvas.Children.Add(new Path
         {
-            Data = Geometry.Parse(iconGeometry), Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 1.45,
+            Data = Geometry.Parse(iconGeometry), Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.45,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
         });
         DockPanel.SetDock(iconCanvas, Dock.Left);

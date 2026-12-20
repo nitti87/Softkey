@@ -184,7 +184,7 @@ partial class KeyboardWindow
             suggestionCard = new Border
             {
                 Background = SoftKeyKeyDesign.EmptySuggestionFace,
-                BorderBrush = SoftKeyKeyDesign.EmptySuggestionFace,
+                BorderBrush = SoftKeyKeyDesign.EmptySuggestionBorder,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Margin = new Thickness(0, -1, 6, 0),
@@ -259,7 +259,7 @@ partial class KeyboardWindow
         var emptySuggestionsDrawing = new GeometryDrawing
         {
             Geometry = Geometry.Parse("M 6.2,3.5 V 7.5 M 4.2,5.5 H 8.2 M 11,5.5 H 19 M 5,11 H 19 M 5,16.5 H 15.5"),
-            Pen = new Pen(SoftKeyKeyDesign.SlateAccent, 1.55)
+            Pen = new Pen(SoftKeyKeyDesign.SlateAccentText, 1.55)
             {
                 StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
             }
@@ -284,7 +284,7 @@ partial class KeyboardWindow
         emptySuggestionsLabel = new TextBlock
         {
             Text = "Ordförslag", FontSize = 10.5, FontWeight = FontWeights.SemiBold,
-            Foreground = SoftKeyPopupDesign.ActionText, TextAlignment = TextAlignment.Center,
+            Foreground = SoftKeyKeyDesign.EmptySuggestionLabel, TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 6, 0, 0), IsHitTestVisible = false
         };

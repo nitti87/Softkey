@@ -425,7 +425,7 @@ partial class KeyboardWindow
             label.Inlines.Add(new Run(word[..prefix.Length])
             {
                 FontWeight = FontWeights.Bold,
-                Foreground = SoftKeyKeyDesign.SlateAccent
+                Foreground = SoftKeyKeyDesign.SlateAccentText
             });
             label.Inlines.Add(new Run(word[prefix.Length..]));
         }
@@ -558,7 +558,7 @@ partial class KeyboardWindow
         if (suggestionCard != null)
         {
             suggestionCard.Background = hasSuggestions ? SoftKeyPopupDesign.CardSurface : SoftKeyKeyDesign.EmptySuggestionFace;
-            suggestionCard.BorderBrush = hasSuggestions ? SoftKeyPopupDesign.CardBorder : SoftKeyKeyDesign.EmptySuggestionFace;
+            suggestionCard.BorderBrush = hasSuggestions ? SoftKeyPopupDesign.CardBorder : SoftKeyKeyDesign.EmptySuggestionBorder;
         }
         if (suggestionHeader != null)
         {

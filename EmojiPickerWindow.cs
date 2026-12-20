@@ -124,7 +124,7 @@ sealed class EmojiPickerWindow : Window
             Width = 1.6,
             Height = SearchFontSize,
             CornerRadius = new CornerRadius(0.8),
-            Background = SoftKeyPopupDesign.Accent,
+            Background = SoftKeyPopupDesign.PrimaryText,
             Margin = new Thickness(1, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,

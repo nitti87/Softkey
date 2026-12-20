@@ -19,6 +19,7 @@ partial class KeyboardWindow
     double emojiKeyIconDpi = 1.0;
     string emojiKeyDisplayedSymbol;
     bool emojiKeyDisplayedColor;
+    bool emojiKeyDisplayedDark;
 
     bool IsDesktopEmojiKeyActive => !secureMode && cfg.EmojiKeyEnabled;
 
@@ -42,13 +43,15 @@ partial class KeyboardWindow
         string symbol = EmojiCatalog.NormalizeSymbol(cfg.EmojiKeySymbol);
         bool color = cfg.EmojiColorEnabled;
         if (!force && Math.Abs(targetDip - emojiKeyIconDipSize) < 0.5 && Math.Abs(dpi - emojiKeyIconDpi) < 0.01
-            && string.Equals(symbol, emojiKeyDisplayedSymbol, StringComparison.Ordinal) && color == emojiKeyDisplayedColor)
+            && string.Equals(symbol, emojiKeyDisplayedSymbol, StringComparison.Ordinal)
+            && color == emojiKeyDisplayedColor && emojiKeyDisplayedDark == SoftKeyTheme.Dark)
             return;
 
         emojiKeyIconDipSize = targetDip;
         emojiKeyIconDpi = dpi;
         emojiKeyDisplayedSymbol = symbol;
         emojiKeyDisplayedColor = color;
+        emojiKeyDisplayedDark = SoftKeyTheme.Dark;
         emojiKey.Content = EmojiRenderer.CreateVisual(symbol, targetDip, dpi, color);
     }
 
@@ -111,8 +114,8 @@ partial class KeyboardWindow
             : isDepressed ? KeyFlash
             : hovered ? KeyHover
             : KeyFace;
-        Brush border = open ? KeyActiveBorder
-            : isDepressed ? KeyActiveBorder
+        Brush border = open ? SoftKeyKeyDesign.KeyHeldBorder
+            : isDepressed ? SoftKeyKeyDesign.KeyPressedBorder
             : hovered ? SoftKeyKeyDesign.HoverBorder
             : KeyBorder;
         Brush edge = open || isDepressed ? SoftKeyKeyDesign.PressedShadow
@@ -120,11 +123,13 @@ partial class KeyboardWindow
             : KeyShadow;
 
         emojiKey.Background = background;
-        emojiKey.Foreground = KeyText;
+        emojiKey.Foreground = isDepressed ? SoftKeyKeyDesign.KeyPressedText : hovered ? SoftKeyKeyDesign.KeyHoverText : KeyText;
         emojiKey.BorderBrush = border;
         emojiKey.BorderThickness = new Thickness(1);
         emojiKey.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, edge);
-        emojiKey.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, open || isDepressed ? SoftKeyKeyDesign.SlateAccent : null);
+        emojiKey.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, open || isDepressed ? SoftKeyKeyDesign.KeyActiveIndicator : null);
+        emojiKey.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isDepressed && !open);
+        emojiKey.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, hovered && !isDepressed && !open);
         emojiKey.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, false);
     }
 
