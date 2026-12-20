@@ -16,7 +16,7 @@ using System.Windows.Threading;
 sealed class KeyboardSettingsWindow : Window
 {
     const double PreviewKeyboardHeight = 216;
-    const double KeyboardPageWidth = 552, OtherSettingsPageWidth = SoftKeySettingsDesign.Width;
+    const double KeyboardPageWidth = 552;
     static readonly Brush SuggestionStageSurface = SoftKeyPopupDesign.PracticeSurface;
     static readonly Brush SuggestionStageBorder = FrozenBrush(0xEC, 0xE9, 0xE1);
     static readonly Brush SelectedCardFill = FrozenBrush(0xEE, 0xF3, 0xF8);
@@ -45,7 +45,7 @@ sealed class KeyboardSettingsWindow : Window
     readonly Border suggestionPreviewStage = new()
     {
         Background = SuggestionStageSurface, BorderBrush = SuggestionStageBorder, BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(8), Padding = new Thickness(12), MinHeight = 158
+        CornerRadius = new CornerRadius(8), Padding = new Thickness(12), Height = 216
     };
     readonly TextBlock suggestionBadgeText = new()
     {
@@ -53,8 +53,8 @@ sealed class KeyboardSettingsWindow : Window
     };
     readonly TextBlock suggestionCaption = new()
     {
-        FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText, TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(0, 9, 0, 0)
+        FontSize = 13, Foreground = SoftKeyPopupDesign.SecondaryText, TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 9, 0, 0), MinHeight = 36
     };
     readonly Border secondaryBadge = new()
     {
@@ -114,23 +114,23 @@ sealed class KeyboardSettingsWindow : Window
 
         var controls = new StackPanel();
         controls.Children.Add(BuildPreview());
-        var spacing = new StackPanel { Children = { SoftKeySettingsDesign.Heading("Tangentavstånd") } };
+        var spacing = new StackPanel { Children = { CardTitle("Tangentavstånd") } };
         spacing.Children.Add(SoftKeySettingsDesign.SliderRow("Horisontellt mellanrum", horizontal, settings.HorizontalKeyGap,
-            Settings.MinKeyGap, Settings.MaxKeyGap, 1, "px", scaleWith: fontSize));
+            Settings.MinKeyGap, Settings.MaxKeyGap, 1, "px", scaleWith: fontSize, headingIcon: "↔", shortLabel: "Horisontellt"));
         spacing.Children.Add(SoftKeyPopupDesign.Separator(new Thickness(0, 8, 0, 8)));
         spacing.Children.Add(SoftKeySettingsDesign.SliderRow("Vertikalt mellanrum", vertical, settings.VerticalKeyGap,
-            Settings.MinKeyGap, Settings.MaxKeyGap, 1, "px", scaleWith: fontSize));
+            Settings.MinKeyGap, Settings.MaxKeyGap, 1, "px", scaleWith: fontSize, headingIcon: "↕", shortLabel: "Vertikalt"));
         var spacingCard = SoftKeySettingsDesign.Card(spacing);
         spacingCard.Margin = new Thickness(0, 0, 0, 10);
         controls.Children.Add(spacingCard);
         controls.Children.Add(SoftKeySettingsDesign.Card(SoftKeySettingsDesign.SliderRow("Teckenstorlek", fontSize, settings.KeyFontSizePercent,
-            Settings.MinKeyFontSizePercent, Settings.MaxKeyFontSizePercent, 5, "%")));
+            Settings.MinKeyFontSizePercent, Settings.MaxKeyFontSizePercent, 5, "%", headingIcon: "Aa")));
         SoftKeyCheckBox signIn = null;
         if (canApplyToSignIn)
         {
-            const string label = "Använd samma inställningar vid Windows-inloggning";
+            const string label = "Använd även vid Windows-inloggning";
             signIn = SoftKeySettingsDesign.CheckOption(label,
-                "Spara tangenternas mått, mellanrum och teckenstorlek även för låsskärmen och PIN-skärmen.",
+                "Gäller tangentavstånd och teckenstorlek.",
                 SoftKeySettingsDesign.Icon(SoftKeySettingsDesign.LockGlyph));
             signIn.Margin = new Thickness(0, 10, 0, 0);
             signIn.IsChecked = settings.ShareKeyboardLayoutAtSignIn;
@@ -148,23 +148,29 @@ sealed class KeyboardSettingsWindow : Window
         suggestionPlacements[initialSuggestionPlacement].IsChecked = true;
 
         var placementGrid = new UniformGrid { Columns = 2 };
+        placementGrid.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            bool narrow = e.NewSize.Width < 400;
+            placementGrid.Columns = narrow ? 1 : 2;
+            foreach (var (place, card) in suggestionPlacements)
+                card.Margin = narrow ? new Thickness(0, 0, 0, 8)
+                    : new Thickness(place is WordSuggestionPlacement.Right or WordSuggestionPlacement.Bottom ? 4 : 0,
+                        place is WordSuggestionPlacement.Top or WordSuggestionPlacement.Bottom ? 4 : 0,
+                        place is WordSuggestionPlacement.Left or WordSuggestionPlacement.Top ? 4 : 0,
+                        place is WordSuggestionPlacement.Left or WordSuggestionPlacement.Right ? 4 : 0);
+        };
         foreach (var place in new[] { WordSuggestionPlacement.Left, WordSuggestionPlacement.Right,
             WordSuggestionPlacement.Top, WordSuggestionPlacement.Bottom })
         {
-            var card = suggestionPlacements[place];
-            card.Margin = new Thickness(place is WordSuggestionPlacement.Right or WordSuggestionPlacement.Bottom ? 4 : 0,
-                place is WordSuggestionPlacement.Top or WordSuggestionPlacement.Bottom ? 4 : 0,
-                place is WordSuggestionPlacement.Left or WordSuggestionPlacement.Top ? 4 : 0,
-                place is WordSuggestionPlacement.Left or WordSuggestionPlacement.Right ? 4 : 0);
-            placementGrid.Children.Add(card);
+            placementGrid.Children.Add(suggestionPlacements[place]);
         }
 
-        var suggestionsHeading = SoftKeySettingsDesign.Heading("Placering runt tangentbordet");
+        var suggestionsHeading = CardTitle("Placering runt tangentbordet");
         suggestionsHeading.Margin = new Thickness(2, 12, 0, 7);
 
-        var backupNote = new StackPanel
+        var backupNote = new DockPanel
         {
-            Orientation = Orientation.Horizontal,
             Margin = new Thickness(2, 10, 0, 0),
             Children =
             {
@@ -180,6 +186,7 @@ sealed class KeyboardSettingsWindow : Window
                 new TextBlock
                 {
                     Text = "Gäller enbart skrivbordet och ingår i Arkiv → Säkerhetskopia…",
+                    TextWrapping = TextWrapping.Wrap,
                     FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText, VerticalAlignment = VerticalAlignment.Center
                 }
             }
@@ -221,6 +228,13 @@ sealed class KeyboardSettingsWindow : Window
         };
         var styleButtons = new List<(RadioButton Button, TextBlock AltGrCorner, bool SlateAltGr, bool HighContrast)>(3);
         var styleGrid = new UniformGrid { Columns = 3 };
+        styleGrid.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            styleGrid.Columns = e.NewSize.Width < 470 ? 1 : 3;
+            foreach (RadioButton card in styleGrid.Children)
+                card.Margin = styleGrid.Columns == 1 ? new Thickness(0, 0, 0, 6) : new Thickness(3, 0, 3, 0);
+        };
         for (int i = 0; i < styleOptions.Length; i++)
         {
             var opt = styleOptions[i];
@@ -280,7 +294,6 @@ sealed class KeyboardSettingsWindow : Window
                 Content = new DockPanel { Children = { miniKey, textStack } },
                 Padding = new Thickness(9, 7, 9, 7),
                 MinHeight = 50,
-                Margin = new Thickness(i == 0 ? 0 : 3, 0, i == 2 ? 0 : 3, 0),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Focusable = false,
                 Template = SuggestionCardTemplate
@@ -293,7 +306,7 @@ sealed class KeyboardSettingsWindow : Window
         int initialStyleIndex = settings.SecondaryKeyLegendsHighContrast ? 2 : !settings.SecondaryAltGrSlateColor ? 1 : 0;
         styleButtons[initialStyleIndex].Button.IsChecked = true;
 
-        var secondaryStyleHeading = SoftKeySettingsDesign.Heading("Stil på hörntecken");
+        var secondaryStyleHeading = CardTitle("Stil på hörntecken");
         secondaryStyleHeading.Margin = new Thickness(2, 0, 0, 6);
 
         var secondaryAltGr = CreateInlineSwitch(secondaryAltGrLabel,
@@ -318,9 +331,8 @@ sealed class KeyboardSettingsWindow : Window
         secondaryOptionsCard.Padding = new Thickness(8, 6, 8, 6);
         secondaryOptionsCard.Margin = new Thickness(0, 10, 0, 0);
 
-        var secondaryBackupNote = new StackPanel
+        var secondaryBackupNote = new DockPanel
         {
-            Orientation = Orientation.Horizontal,
             Margin = new Thickness(2, 9, 0, 0),
             Children =
             {
@@ -336,6 +348,7 @@ sealed class KeyboardSettingsWindow : Window
                 new TextBlock
                 {
                     Text = "Följer Windows aktiva tangentbordslayout och ingår i Arkiv \u2192 Säkerhetskopia\u2026",
+                    TextWrapping = TextWrapping.Wrap,
                     FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText, VerticalAlignment = VerticalAlignment.Center
                 }
             }
@@ -358,49 +371,48 @@ sealed class KeyboardSettingsWindow : Window
             }
         };
 
-        // Flik 4: Övriga inställningar
-        var beside = SoftKeySettingsDesign.RadioOption("DesktopMenuPlacement", "Bredvid DragKey", "Menyn ligger kvar när titelraden döljs.",
-            SoftKeySettingsDesign.Icon(
-                "M 2.5,5.8 H 7.5 " +
-                "M 10.8,4.2 H 16.5 Q 17.5,4.2 17.5,5.2 V 6.4 Q 17.5,7.4 16.5,7.4 H 10.8 Q 9.8,7.4 9.8,6.4 V 5.2 Q 9.8,4.2 10.8,4.2 Z " +
-                "M 3.5,10.5 H 16.5 Q 17.5,10.5 17.5,11.5 V 16.5 Q 17.5,17.5 16.5,17.5 H 3.5 Q 2.5,17.5 2.5,16.5 V 11.5 Q 2.5,10.5 3.5,10.5 Z " +
-                "M 6.2,14.2 H 13.8"));
-        var above = SoftKeySettingsDesign.RadioOption("DesktopMenuPlacement", "Ovanför DragKey", "Menyn döljs tillsammans med titelraden.",
-            SoftKeySettingsDesign.Icon(
-                "M 2.5,2.5 H 9.5 " +
-                "M 10.8,5.4 H 16.5 Q 17.5,5.4 17.5,6.4 V 7.4 Q 17.5,8.4 16.5,8.4 H 10.8 Q 9.8,8.4 9.8,7.4 V 6.4 Q 9.8,5.4 10.8,5.4 Z " +
-                "M 3.5,11.0 H 16.5 Q 17.5,11.0 17.5,12.0 V 16.5 Q 17.5,17.5 16.5,17.5 H 3.5 Q 2.5,17.5 2.5,16.5 V 12.0 Q 2.5,11.0 3.5,11.0 Z " +
-                "M 6.2,14.4 H 13.8"));
+        var menuPreview = new KeyboardMenuPreview(settings);
+        var beside = KeyboardMenuPreview.Option(false);
+        var above = KeyboardMenuPreview.Option(true);
         beside.IsChecked = !settings.MenuAboveDragKey;
         above.IsChecked = settings.MenuAboveDragKey;
-        beside.Margin = new Thickness(0, 0, 0, 10);
-        var otherSettings = new StackPanel
+        beside.Checked += (_, _) => menuPreview.ShowAbove(false);
+        above.Checked += (_, _) => menuPreview.ShowAbove(true);
+        var menuCard = SoftKeySettingsDesign.Card(new StackPanel
         {
-            Margin = new Thickness(0, 4, 0, 6),
+            Children = { CardTitle("Menyn på skrivbordet"), beside, above, KeyboardMenuPreview.Legend() }
+        });
+        menuCard.Margin = new Thickness(0, 10, 0, 0);
+        var menuSettings = new StackPanel
+        {
             Children =
             {
-                SoftKeySettingsDesign.Heading("Menyplacering på skrivbordet"),
-                beside,
-                above
+                SoftKeySettingsDesign.Card(new StackPanel
+                {
+                    Children = { CardTitle("Förhandsvisning"), new Viewbox { Child = menuPreview, IsHitTestVisible = false } }
+                }),
+                menuCard
             }
         };
 
-        var tabs = SoftKeyTabDesign.Headers("Tangentbord", "Ordförslag", "Sekundära tecken", "Övriga inställningar");
-        var keyboardPage = new ScrollViewer { Content = controls, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var suggestionsPage = new ScrollViewer
-        {
-            Content = suggestionsSettings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed
-        };
-        var secondaryPage = new ScrollViewer
-        {
-            Content = secondarySettings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed
-        };
-        var otherPage = new ScrollViewer
-        {
-            Content = otherSettings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed
-        };
-        var pages = new Grid { Margin = new Thickness(0, 12, 0, 0), Children = { keyboardPage, suggestionsPage, secondaryPage, otherPage } };
+        var tabs = SoftKeyTabDesign.Headers("Tangentbord", "Ordförslag", "Sekundära tecken", "Menyplacering");
+        SoftKeyTabDesign.WrapHeadersBelow(tabs, 476);
         tabs.SelectedIndex = 0;
+        // Reserve the same space on every tab. Each page keeps its own scroll position.
+        var pages = new Grid { Margin = new Thickness(0, 12, 0, 0), Height = 584 };
+        foreach (var page in new[] { controls, suggestionsSettings, secondarySettings, menuSettings })
+            pages.Children.Add(new ScrollViewer
+            {
+                Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Visibility = page == controls ? Visibility.Visible : Visibility.Collapsed
+            });
+        tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.Source != tabs) return;
+            for (int i = 0; i < pages.Children.Count; i++)
+                pages.Children[i].Visibility = i == tabs.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+        };
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
         UpdatePreview();
         RenderSuggestionsPreview(initialSuggestionPlacement);
@@ -591,39 +603,19 @@ sealed class KeyboardSettingsWindow : Window
             Close();
         };
 
-        var pageViewport = new StackPanel { ClipToBounds = true, Children = { pages } };
-        var content = new StackPanel { Children = { tabs, pageViewport, error } };
+        var content = new StackPanel { Children = { tabs, pages, error } };
         var panel = SoftKeyPopupDesign.Sections(KeyboardPageWidth, content, SoftKeyButtonDesign.Row(cancel, apply, ok));
-        double availableWidth = KeyboardPageWidth;
-        tabs.SelectionChanged += (_, e) =>
-        {
-            if (e.Source == tabs) FitActiveTab(animate: true);
-        };
         Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!IsSaving) DragMove(); },
             SoftKeyPopupDesign.TitleIcon(KeyboardWindow.KeyboardSettingsMenuIcon));
         SoftKeyPopupDesign.ConfigureWindow(this, available =>
         {
-            availableWidth = Math.Max(280, available.Width - 20);
-            pages.MaxHeight = Math.Max(80, available.Height - 200);
-            FitActiveTab();
+            panel.Width = Math.Min(KeyboardPageWidth, Math.Max(280, available.Width - 20));
+            void FitPages() => pages.MaxHeight = Math.Max(80, available.Height - 167 - tabs.ActualHeight);
+            tabs.SizeChanged += (_, e) => { if (e.HeightChanged) FitPages(); };
+            FitPages();
+            cancel.Width = apply.Width = ok.Width = Math.Min(90, (panel.Width - 44) / 3);
         });
         SoftKeyPopupDesign.KeepResizeInWorkArea(this);
-
-        void FitActiveTab(bool animate = false)
-        {
-            double oldWidth = panel.ActualWidth, contentInset = oldWidth - content.ActualWidth;
-            int selected = tabs.SelectedIndex;
-            keyboardPage.Visibility = selected == 0 ? Visibility.Visible : Visibility.Collapsed;
-            suggestionsPage.Visibility = selected == 1 ? Visibility.Visible : Visibility.Collapsed;
-            secondaryPage.Visibility = selected == 2 ? Visibility.Visible : Visibility.Collapsed;
-            otherPage.Visibility = selected == 3 ? Visibility.Visible : Visibility.Collapsed;
-            double newWidth = Math.Min(selected is 0 or 2 ? KeyboardPageWidth : OtherSettingsPageWidth, availableWidth);
-            panel.Width = newWidth;
-            cancel.Width = apply.Width = ok.Width = Math.Min(90, (newWidth - 44) / 3);
-
-            SoftKeyTabDesign.ResizePage(pageViewport, pages, newWidth - contentInset, animate);
-            SoftKeyTabDesign.AnimateSize(panel, WidthProperty, oldWidth, newWidth, animate);
-        }
     }
 
     static SoftKeyCheckBox CreateInlineSwitch(string title, string detail, bool isChecked)
@@ -669,8 +661,8 @@ sealed class KeyboardSettingsWindow : Window
                 new TextBlock
                 {
                     Text = "Förhandsvisning",
-                    FontSize = 13,
-                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 15,
+                    FontWeight = FontWeights.Bold,
                     Foreground = SoftKeyPopupDesign.PrimaryText,
                     VerticalAlignment = VerticalAlignment.Center
                 }
@@ -707,7 +699,10 @@ sealed class KeyboardSettingsWindow : Window
             secondaryCaption.Text = "Endast huvudtecknet visas på tangenterna när inställningen är av.";
         }
 
-        secondaryPreviewStage.Child = BuildSecondaryMiniWindow(settings, refresh);
+        secondaryPreviewStage.Child = new Viewbox
+        {
+            StretchDirection = StretchDirection.DownOnly, Child = BuildSecondaryMiniWindow(settings, refresh)
+        };
     }
 
     Border BuildSecondaryMiniWindow(SecondaryKeyLegendsSettings settings, Action refresh)
@@ -1028,12 +1023,21 @@ sealed class KeyboardSettingsWindow : Window
                 new TextBlock
                 {
                     Text = "Förhandsvisning",
-                    FontSize = 13,
-                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 15, TextWrapping = TextWrapping.Wrap,
+                    FontWeight = FontWeights.Bold,
                     Foreground = SoftKeyPopupDesign.PrimaryText,
                     VerticalAlignment = VerticalAlignment.Center
                 }
             }
+        };
+        header.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            bool narrow = e.NewSize.Width < 324;
+            DockPanel.SetDock(badge, narrow ? Dock.Bottom : Dock.Right);
+            badge.HorizontalAlignment = HorizontalAlignment.Left;
+            badge.Margin = new Thickness(0, narrow ? 6 : 0, 0, 0);
+            suggestionPreviewStage.Height = narrow ? 146 : 216;
         };
 
         return new Border
@@ -1068,7 +1072,7 @@ sealed class KeyboardSettingsWindow : Window
         };
 
         var miniWindow = BuildMiniatureSoftKeyWindow(placement);
-        suggestionPreviewStage.Child = miniWindow;
+        suggestionPreviewStage.Child = new Viewbox { Child = miniWindow };
     }
 
     static Border BuildMiniatureSoftKeyWindow(WordSuggestionPlacement placement)
@@ -1181,11 +1185,6 @@ sealed class KeyboardSettingsWindow : Window
             CornerRadius = new CornerRadius(9),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Effect = new DropShadowEffect
-            {
-                Color = ((SolidColorBrush)SoftKeyPopupDesign.PrimaryText).Color,
-                Opacity = 0.14, BlurRadius = 14, ShadowDepth = 3, Direction = 270
-            },
             Child = new StackPanel { Children = { titleBar, workspace, statusRow } }
         };
     }
@@ -1296,12 +1295,7 @@ sealed class KeyboardSettingsWindow : Window
             Background = SoftKeyPopupDesign.CardSurface,
             BorderBrush = SoftKeyPopupDesign.Accent,
             BorderThickness = new Thickness(1.5),
-            CornerRadius = new CornerRadius(7),
-            Effect = new DropShadowEffect
-            {
-                Color = ((SolidColorBrush)SoftKeyPopupDesign.Accent).Color,
-                Opacity = 0.20, BlurRadius = 8, ShadowDepth = 1, Direction = 270
-            }
+            CornerRadius = new CornerRadius(7)
         };
 
         if (horizontal)
@@ -1406,7 +1400,7 @@ sealed class KeyboardSettingsWindow : Window
 
     RadioButton CreateSuggestionOption(WordSuggestionPlacement placement, string title, string subtitle)
     {
-        var diagram = CreatePlacementDiagram(placement);
+        var diagram = new Viewbox { Child = CreatePlacementDiagram(placement), Width = 62 };
         DockPanel.SetDock(diagram, Dock.Left);
         var textStack = new StackPanel
         {
@@ -1414,14 +1408,15 @@ sealed class KeyboardSettingsWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText },
-                new TextBlock { Text = subtitle, FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText, Margin = new Thickness(0, 1, 0, 0) }
+                new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText },
+                new TextBlock { Text = subtitle, FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText, Margin = new Thickness(0, 1, 0, 0) }
             }
         };
         var body = new DockPanel { Children = { diagram, textStack } };
         var button = new RadioButton
         {
             GroupName = "DesktopWordSuggestionPlacement",
+            MinHeight = 84,
             Content = body,
             Padding = new Thickness(11, 9, 11, 9),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -1523,6 +1518,12 @@ sealed class KeyboardSettingsWindow : Window
         return template;
     }
 
+    static TextBlock CardTitle(string text) => new()
+    {
+        Text = text, FontSize = 15, FontWeight = FontWeights.Bold,
+        Foreground = SoftKeyPopupDesign.PrimaryText, Margin = new Thickness(1, 0, 0, 9)
+    };
+
     FrameworkElement BuildPreview()
     {
         Button previewEmojiKey = null;
@@ -1537,11 +1538,7 @@ sealed class KeyboardSettingsWindow : Window
         sample.Height = PreviewKeyboardHeight;
         sample.UseLayoutRounding = sample.SnapsToDevicePixels = true;
         var content = new StackPanel();
-        content.Children.Add(new TextBlock
-        {
-            Text = "Förhandsvisning", FontSize = 13, FontWeight = FontWeights.SemiBold,
-            Foreground = SoftKeyPopupDesign.PrimaryText, Margin = new Thickness(1, 0, 0, 9)
-        });
+        content.Children.Add(CardTitle("Förhandsvisning"));
         content.Children.Add(new Viewbox { StretchDirection = StretchDirection.DownOnly, Child = sample, IsEnabled = false });
         return new Border
         {

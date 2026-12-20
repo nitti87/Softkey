@@ -20,6 +20,15 @@ static class SoftKeyTabDesign
         return tabs;
     }
 
+    public static void WrapHeadersBelow(TabControl tabs, double width)
+    {
+        tabs.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged && tabs.Template.FindName("Headers", tabs) is UniformGrid headers)
+                headers.Rows = e.NewSize.Width < width ? 2 : 1;
+        };
+    }
+
     public static void ResizePage(FrameworkElement viewport, FrameworkElement page, double width, bool animate = true)
     {
         double oldHeight = viewport.ActualHeight;
@@ -53,7 +62,7 @@ static class SoftKeyTabDesign
         band.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.ModifierFace);
         band.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
         band.SetValue(Border.PaddingProperty, new Thickness(4));
-        var headers = new FrameworkElementFactory(typeof(UniformGrid));
+        var headers = new FrameworkElementFactory(typeof(UniformGrid), "Headers");
         headers.SetValue(UniformGrid.RowsProperty, 1);
         headers.SetValue(Panel.IsItemsHostProperty, true);
         headers.SetValue(KeyboardNavigation.TabNavigationProperty, KeyboardNavigationMode.Once);

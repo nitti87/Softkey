@@ -15,6 +15,12 @@ De övriga skisserna från 15 december 2026 visar hur kontrollerna grupperas. An
 
 Välj varmvit och ljus sten för stora ytor och grafit för text och ikoner. Använd dämpad skifferblå sparsamt för aktiva val och huvudknappar. Behåll terrakotta för varningar och borttagning. Undvik stora blå bakgrundsfält.
 
+## Tangentbordsinställningar
+
+Följ skissen **Swedish keyboard settings duo.png**. Tangentbord, Ordförslag, Sekundära tecken och Menyplacering delar samma ram. Behåll flikarnas och sidfotens positioner vid flikbyte så att användaren kan vila kvar med HeadMouse. Anpassa ramen efter arbetsytan och låt varje flik rulla separat när höjden är begränsad.
+
+På Menyplacering visas menyn tillsammans med en toppdockad DragKey. Behåll DragKeys symboler. Rita tangentbordet med sex jämna rader utan tecken, blå Enter och en navigeringstangent per rad. Den detaljerade förhandsvisningen på Tangentbord visar fortfarande valda avstånd och teckenstorlek. Animera bara förhandsvisningen och följ Windows inställning för animationer. Vid snabba val börjar rörelsen där den förra slutade. Håll de båda valkorten stilla. Verkställ och OK tillämpar valet på skrivbordet.
+
 ## DragKey
 
 Placering, Panel & knappar och Mellanrum delar en fast flikrad och sidfot. Låt även de dolda sidorna delta i mätningen så att användaren kan byta flik utan att behöva sikta om med HeadMouse. På smala skärmar ligger de fyra riktningsvalen under bilden. Fristående har en egen rad.

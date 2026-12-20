@@ -16,6 +16,8 @@ class SoftKeyCheckBox : CheckBox
     static readonly ControlTemplate SettingsRowTemplate = CreateTemplate(menu: false, settingsRow: true);
     static readonly ControlTemplate InlineSwitchTemplate = CreateTemplate(menu: false, settingsRow: true, inlineSwitch: true);
     static readonly ControlTemplate RadioRowTemplate = CreateTemplate(menu: false, settingsRow: true, radio: true);
+    internal static readonly ControlTemplate HighlightedRadioRowTemplate = CreateTemplate(menu: false, settingsRow: true, radio: true,
+        selectedFill: SoftKeyPopupDesign.FieldSelected);
     static readonly ControlTemplate PreviewTemplate = CreateTemplate(menu: false, settingsRow: true, radio: true, preview: true);
 
     static Brush Rgb(byte r, byte g, byte b)
@@ -185,7 +187,8 @@ class SoftKeyCheckBox : CheckBox
         return template;
     }
 
-    static ControlTemplate CreateTemplate(bool menu, bool settingsRow = false, bool radio = false, bool inlineSwitch = false, bool preview = false)
+    static ControlTemplate CreateTemplate(bool menu, bool settingsRow = false, bool radio = false, bool inlineSwitch = false, bool preview = false,
+        Brush selectedFill = null)
     {
         var template = new ControlTemplate(radio ? typeof(RadioButton) : typeof(SoftKeyCheckBox));
         Binding TemplateBinding(string property) => new(property)
@@ -283,7 +286,10 @@ class SoftKeyCheckBox : CheckBox
         checkedState.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyPopupDesign.Accent, "Box"));
         checkedState.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyPopupDesign.Accent, "Box"));
         if (radio)
+        {
             checkedState.Setters.Add(new Setter(rowBorder, SoftKeyPopupDesign.ActionBorder, "Root"));
+            if (selectedFill != null) checkedState.Setters.Add(new Setter(rowBackground, selectedFill, "Root"));
+        }
         else if (!settingsRow)
         {
             checkedState.Setters.Add(new Setter(rowBackground, SoftKeyPopupDesign.FieldSelected, "Root"));

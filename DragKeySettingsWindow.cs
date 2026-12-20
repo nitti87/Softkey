@@ -20,11 +20,22 @@ sealed class DragKeySettingsWindow : Window
         "M 8,1.8 L 6,3.8 M 8,1.8 L 10,3.8 M 8,14.2 L 6,12.2 M 8,14.2 L 10,12.2 " +
         "M 1.8,8 L 3.8,6 M 1.8,8 L 3.8,10 M 14.2,8 L 12.2,6 M 14.2,8 L 12.2,10";
 
+    static readonly DependencyProperty TabCornerRadiusProperty = DependencyProperty.RegisterAttached(
+        "TabCornerRadius", typeof(CornerRadius), typeof(DragKeySettingsWindow),
+        new PropertyMetadata(new CornerRadius(SoftKeyPopupDesign.CardCornerRadius)));
+    static readonly DependencyProperty EdgeBarVisibilityProperty = DependencyProperty.RegisterAttached(
+        "EdgeBarVisibility", typeof(Visibility), typeof(DragKeySettingsWindow),
+        new PropertyMetadata(Visibility.Visible));
     static readonly Brush SelectedCardFill = SoftKeyPopupDesign.FieldSelected;
     static readonly Brush PresetIdleSurface = FrozenBrush(0xEC, 0xE8, 0xDF);
     static readonly Brush ClickLegendBrush = FrozenBrush(0xE8, 0xB1, 0x2B);
     static readonly Brush DragLegendBrush = FrozenBrush(0xC9, 0x3F, 0x32);
-    static readonly ControlTemplate PlacementCardTemplate = CreatePlacementCardTemplate();
+    static readonly Brush DockTabBorder = FrozenBrush(0xCF, 0xCB, 0xC2);
+    static readonly Brush DockTabEdgeHighlight = FrozenBrush(0x89, 0xBC, 0xE0);
+    static readonly ControlTemplate TopDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Top);
+    static readonly ControlTemplate BottomDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Bottom);
+    static readonly ControlTemplate LeftDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Left);
+    static readonly ControlTemplate RightDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Right);
     static readonly ControlTemplate SizeCardTemplate = CreatePlacementCardTemplate(stretch: true);
     static readonly ControlTemplate PreviewKeyTemplate = CreatePreviewKeyTemplate();
 
@@ -669,16 +680,56 @@ sealed class DragKeySettingsWindow : Window
                 if (position == DragKeyPlacement.Floating) continue;
                 if (radio.Parent is Panel old) old.Children.Remove(radio);
                 bool side = position is DragKeyPlacement.Left or DragKeyPlacement.Right;
-                radio.Width = compact ? double.NaN : side ? 84 : 136;
-                radio.HorizontalAlignment = compact ? HorizontalAlignment.Stretch :
-                    position == DragKeyPlacement.Left ? HorizontalAlignment.Left :
-                    position == DragKeyPlacement.Right ? HorizontalAlignment.Right : HorizontalAlignment.Center;
-                radio.VerticalAlignment = compact ? VerticalAlignment.Stretch :
-                    position == DragKeyPlacement.Top ? VerticalAlignment.Top :
-                    position == DragKeyPlacement.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Center;
-                radio.Margin = new Thickness(compact ? 3 : 6);
-                if (compact) compactChoices.Children.Add(radio);
-                else board.Children.Add(radio);
+                if (compact)
+                {
+                    radio.Width = double.NaN;
+                    radio.Height = double.NaN;
+                    radio.MinHeight = 38;
+                    radio.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    radio.VerticalAlignment = VerticalAlignment.Stretch;
+                    radio.Margin = new Thickness(3);
+                    radio.BorderThickness = new Thickness(1);
+                    radio.SetValue(TabCornerRadiusProperty, new CornerRadius(SoftKeyPopupDesign.CardCornerRadius));
+                    radio.SetValue(EdgeBarVisibilityProperty, Visibility.Collapsed);
+                    if (side && radio.Content is StackPanel stack)
+                    {
+                        stack.Orientation = Orientation.Horizontal;
+                        ((FrameworkElement)stack.Children[0]).Margin = new Thickness(0, 0, 7, 0);
+                    }
+                    compactChoices.Children.Add(radio);
+                }
+                else
+                {
+                    radio.Width = side ? 72 : 156;
+                    radio.Height = side ? 94 : 38;
+                    radio.MinHeight = 38;
+                    radio.HorizontalAlignment = position == DragKeyPlacement.Left ? HorizontalAlignment.Left :
+                        position == DragKeyPlacement.Right ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+                    radio.VerticalAlignment = position == DragKeyPlacement.Top ? VerticalAlignment.Top :
+                        position == DragKeyPlacement.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Center;
+                    radio.Margin = new Thickness(0);
+                    radio.BorderThickness = position switch
+                    {
+                        DragKeyPlacement.Top => new Thickness(1, 0, 1, 1),
+                        DragKeyPlacement.Bottom => new Thickness(1, 1, 1, 0),
+                        DragKeyPlacement.Left => new Thickness(0, 1, 1, 1),
+                        _ => new Thickness(1, 1, 0, 1)
+                    };
+                    radio.SetValue(TabCornerRadiusProperty, position switch
+                    {
+                        DragKeyPlacement.Top => new CornerRadius(0, 0, 12, 12),
+                        DragKeyPlacement.Bottom => new CornerRadius(12, 12, 0, 0),
+                        DragKeyPlacement.Left => new CornerRadius(0, 12, 12, 0),
+                        _ => new CornerRadius(12, 0, 0, 12)
+                    });
+                    radio.SetValue(EdgeBarVisibilityProperty, Visibility.Visible);
+                    if (side && radio.Content is StackPanel stack)
+                    {
+                        stack.Orientation = Orientation.Vertical;
+                        ((FrameworkElement)stack.Children[0]).Margin = new Thickness(0, 0, 0, 5);
+                    }
+                    board.Children.Add(radio);
+                }
             }
         }
         ArrangeChoices(false);
@@ -718,30 +769,74 @@ sealed class DragKeySettingsWindow : Window
         }
         else
         {
-            string arrow = placement switch
+            string chevronData = placement switch
             {
-                DragKeyPlacement.Top => "↑",
-                DragKeyPlacement.Bottom => "↓",
-                DragKeyPlacement.Right => "→",
-                _ => "←"
+                DragKeyPlacement.Top => "M 4,10 L 8,6 L 12,10",
+                DragKeyPlacement.Bottom => "M 4,6 L 8,10 L 12,6",
+                DragKeyPlacement.Right => "M 6,4 L 10,8 L 6,12",
+                _ => "M 10,4 L 6,8 L 10,12"
             };
-            bool right = placement == DragKeyPlacement.Right;
-            var glyph = new TextBlock
+            var chevronPath = new Path
             {
-                Text = arrow, FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 15,
-                Width = 17, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(right ? 5 : 0, 0, right ? 0 : 5, 0)
+                Data = Geometry.Parse(chevronData), Stretch = Stretch.None, StrokeThickness = 2.1,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round, IsHitTestVisible = false
             };
-            DockPanel.SetDock(glyph, right ? Dock.Right : Dock.Left);
-            var text = new TextBlock { Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center };
+            chevronPath.SetBinding(Shape.StrokeProperty, new Binding
+            {
+                Path = new PropertyPath(TextElement.ForegroundProperty),
+                RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(RadioButton), 1)
+            });
+            var chevron = new Canvas
+            {
+                Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false,
+                Children = { chevronPath }
+            };
+            var text = new TextBlock
+            {
+                Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
+            };
+            var contentStack = new StackPanel
+            {
+                IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            if (placement == DragKeyPlacement.Top)
+            {
+                contentStack.Orientation = Orientation.Horizontal;
+                chevron.Margin = new Thickness(0, 0, 7, 0);
+                contentStack.Children.Add(chevron);
+                contentStack.Children.Add(text);
+            }
+            else if (placement == DragKeyPlacement.Bottom)
+            {
+                contentStack.Orientation = Orientation.Horizontal;
+                chevron.Margin = new Thickness(7, 0, 0, 0);
+                contentStack.Children.Add(text);
+                contentStack.Children.Add(chevron);
+            }
+            else
+            {
+                contentStack.Orientation = Orientation.Vertical;
+                chevron.Margin = new Thickness(0, 0, 0, 5);
+                contentStack.Children.Add(chevron);
+                contentStack.Children.Add(text);
+            }
             radio = new RadioButton
             {
-                GroupName = group, Template = PlacementCardTemplate, MinHeight = 38,
-                Content = new DockPanel { IsHitTestVisible = false, Children = { glyph, text } }
+                GroupName = group,
+                Template = placement switch
+                {
+                    DragKeyPlacement.Top => TopDockTabTemplate,
+                    DragKeyPlacement.Bottom => BottomDockTabTemplate,
+                    DragKeyPlacement.Left => LeftDockTabTemplate,
+                    _ => RightDockTabTemplate
+                },
+                Content = contentStack
             };
-            radio.Checked += (_, _) => glyph.Text = "✓";
-            radio.Unchecked += (_, _) => glyph.Text = arrow;
         }
         AutomationProperties.SetName(radio, label);
         radio.Focusable = false;
@@ -841,6 +936,108 @@ sealed class DragKeySettingsWindow : Window
         var focused = new Trigger { Property = IsKeyboardFocusedProperty, Value = true };
         focused.Setters.Add(new Setter(SoftKeyHoverTransition.BorderBrushProperty, SoftKeyPopupDesign.Accent, "Root"));
         template.Triggers.Add(focused);
+        return template;
+    }
+
+    static ControlTemplate CreateDockTabTemplate(DragKeyPlacement placement)
+    {
+        var surface = new FrameworkElementFactory(typeof(Border), "Root");
+        surface.SetBinding(Border.CornerRadiusProperty, new Binding
+        {
+            Path = new PropertyPath(TabCornerRadiusProperty),
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        });
+        surface.SetBinding(Border.BorderThicknessProperty, new Binding(nameof(Control.BorderThickness))
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        });
+        surface.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+        surface.SetValue(SoftKeyHoverTransition.BackgroundProperty, SoftKeyPopupDesign.CardSurface);
+        surface.SetValue(SoftKeyHoverTransition.BorderBrushProperty, DockTabBorder);
+
+        var grid = new FrameworkElementFactory(typeof(Grid));
+        var edgeBar = new FrameworkElementFactory(typeof(Border), "EdgeBar");
+        edgeBar.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        edgeBar.SetBinding(UIElement.VisibilityProperty, new Binding
+        {
+            Path = new PropertyPath(EdgeBarVisibilityProperty),
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        });
+        edgeBar.SetValue(Border.BackgroundProperty, SoftKeyPopupDesign.Accent);
+        edgeBar.SetValue(UIElement.OpacityProperty, 0.0);
+        switch (placement)
+        {
+            case DragKeyPlacement.Top:
+                edgeBar.SetValue(FrameworkElement.HeightProperty, 3.0);
+                edgeBar.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
+                edgeBar.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);
+                edgeBar.SetValue(FrameworkElement.MarginProperty, new Thickness(28, 0, 28, 0));
+                edgeBar.SetValue(Border.CornerRadiusProperty, new CornerRadius(0, 0, 2, 2));
+                break;
+            case DragKeyPlacement.Bottom:
+                edgeBar.SetValue(FrameworkElement.HeightProperty, 3.0);
+                edgeBar.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
+                edgeBar.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
+                edgeBar.SetValue(FrameworkElement.MarginProperty, new Thickness(28, 0, 28, 0));
+                edgeBar.SetValue(Border.CornerRadiusProperty, new CornerRadius(2, 2, 0, 0));
+                break;
+            case DragKeyPlacement.Left:
+                edgeBar.SetValue(FrameworkElement.WidthProperty, 3.0);
+                edgeBar.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Left);
+                edgeBar.SetValue(VerticalAlignmentProperty, VerticalAlignment.Stretch);
+                edgeBar.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 20, 0, 20));
+                edgeBar.SetValue(Border.CornerRadiusProperty, new CornerRadius(0, 2, 2, 0));
+                break;
+            default:
+                edgeBar.SetValue(FrameworkElement.WidthProperty, 3.0);
+                edgeBar.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Right);
+                edgeBar.SetValue(VerticalAlignmentProperty, VerticalAlignment.Stretch);
+                edgeBar.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 20, 0, 20));
+                edgeBar.SetValue(Border.CornerRadiusProperty, new CornerRadius(2, 0, 0, 2));
+                break;
+        }
+        grid.AppendChild(edgeBar);
+
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetBinding(FrameworkElement.MarginProperty, new Binding(nameof(Control.Padding))
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        });
+        grid.AppendChild(content);
+        surface.AppendChild(grid);
+
+        var template = new ControlTemplate(typeof(RadioButton)) { VisualTree = surface };
+
+        var hovered = new MultiTrigger
+        {
+            Conditions =
+            {
+                new(IsMouseOverProperty, true),
+                new(IsEnabledProperty, true),
+                new(ToggleButton.IsCheckedProperty, false)
+            }
+        };
+        hovered.Setters.Add(new Setter(SoftKeyHoverTransition.BackgroundProperty, SoftKeyPopupDesign.CardHoverSurface, "Root"));
+        hovered.Setters.Add(new Setter(SoftKeyHoverTransition.BorderBrushProperty, SoftKeyPopupDesign.CardHoverBorder, "Root"));
+        hovered.Setters.Add(new Setter(Control.ForegroundProperty, SoftKeyPopupDesign.ActionText));
+        hovered.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45, "EdgeBar"));
+        hovered.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyPopupDesign.Accent, "EdgeBar"));
+        template.Triggers.Add(hovered);
+
+        var selected = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
+        selected.Setters.Add(new Setter(SoftKeyHoverTransition.BackgroundProperty, SoftKeyKeyDesign.EnterFace, "Root"));
+        selected.Setters.Add(new Setter(SoftKeyHoverTransition.BorderBrushProperty, SoftKeyKeyDesign.EnterFace, "Root"));
+        selected.Setters.Add(new Setter(Control.ForegroundProperty, SoftKeyPopupDesign.OnAccentText));
+        selected.Setters.Add(new Setter(UIElement.OpacityProperty, 1.0, "EdgeBar"));
+        selected.Setters.Add(new Setter(Border.BackgroundProperty, DockTabEdgeHighlight, "EdgeBar"));
+        template.Triggers.Add(selected);
+
+        var focused = new Trigger { Property = IsKeyboardFocusedProperty, Value = true };
+        focused.Setters.Add(new Setter(SoftKeyHoverTransition.BorderBrushProperty, SoftKeyPopupDesign.Accent, "Root"));
+        template.Triggers.Add(focused);
+
         return template;
     }
 

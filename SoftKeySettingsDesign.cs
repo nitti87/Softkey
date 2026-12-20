@@ -153,7 +153,8 @@ static class SoftKeySettingsDesign
     }
 
     public static FrameworkElement SliderRow(string label, Slider slider, int value, int minimum, int maximum,
-        int step, string unit, Slider scaleWith = null, Func<int, string> formatValue = null, Border rowIcon = null)
+        int step, string unit, Slider scaleWith = null, Func<int, string> formatValue = null, Border rowIcon = null,
+        string headingIcon = null, string shortLabel = null)
     {
         ConfigureSlider(slider, label, value, minimum, maximum, step);
 
@@ -168,9 +169,23 @@ static class SoftKeySettingsDesign
         amount.TextAlignment = TextAlignment.Center;
         DockPanel.SetDock(badge, Dock.Right);
         header.Children.Add(rowIcon ?? badge);
+        if (headingIcon != null)
+        {
+            badge.Background = SoftKeyPopupDesign.ActionSurface;
+            badge.BorderBrush = SoftKeyPopupDesign.ActionBorder;
+            badge.CornerRadius = new CornerRadius(12);
+            amount.Foreground = SoftKeyPopupDesign.ActionText;
+            amount.FontSize = 13;
+            header.Children.Add(new TextBlock
+            {
+                Text = headingIcon, Width = 32, FontSize = 17, FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
         header.Children.Add(new TextBlock
         {
-            Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
+            Text = shortLabel ?? label, FontSize = headingIcon == null ? 13 : 14, FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, TextWrapping = headingIcon == null ? TextWrapping.NoWrap : TextWrapping.Wrap
         });
         var stepDown = CreateStepButton("−", "Minska " + label.ToLowerInvariant(), () => slider.Value -= step);
         var stepUp = CreateStepButton("+", "Öka " + label.ToLowerInvariant(), () => slider.Value += step);

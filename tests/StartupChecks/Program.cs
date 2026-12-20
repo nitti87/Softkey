@@ -4046,7 +4046,7 @@ static partial class StartupChecks
             }
             const string besideLabel = "Bredvid DragKey";
             const string aboveLabel = "Ovanför DragKey";
-            const string signInLabel = "Använd samma inställningar vid Windows-inloggning";
+            const string signInLabel = "Använd även vid Windows-inloggning";
             void WaitForUi(Func<bool> ready)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -4086,7 +4086,7 @@ static partial class StartupChecks
             Check(tabs.SelectedIndex == 0 && Equals(keyboardTab.Header, "Tangentbord")
                 && Equals(suggestionsTab.Header, "Ordförslag")
                 && Equals(secondaryTab.Header, "Sekundära tecken")
-                && Equals(otherTab.Header, "Övriga inställningar") && h.IsVisible && !compactOption.IsVisible,
+                && Equals(otherTab.Header, "Menyplacering") && h.IsVisible && !compactOption.IsVisible,
                 "the keyboard tab opens first and leaves both menu options on the other tab");
             Border SelectionMark(TabItem tab) => (Border)tab.Template.FindName("SelectionMark", tab);
             Check(Math.Abs(keyboardTab.ActualWidth - otherTab.ActualWidth) <= 1
@@ -4112,7 +4112,7 @@ static partial class StartupChecks
             }
             var tabCenter = otherTab.PointToScreen(new Point(otherTab.ActualWidth / 2, otherTab.ActualHeight / 2));
             Check((DwellTarget)Call(keyboard, "GetDwellTarget", new Native.POINT { X = (int)tabCenter.X, Y = (int)tabCenter.Y })
-                == DwellTarget.SoftKeyControl, "the other settings tab can be targeted by Autoclick");
+                == DwellTarget.SoftKeyControl, "the menu placement tab can be targeted by Autoclick");
             double previewBase = sample[0].FontSize;
             var roomy = sample.Single(key => Equals(key.Content, "a"));
             var tight = sample.Single(key => Equals(key.Content, "s"));
@@ -4188,56 +4188,86 @@ static partial class StartupChecks
             increment.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(h.Value == 4 && v.Value == 7 && sample[0].Margin == new Thickness(2, 4, 3, 5),
                 "the step button moves its slider by one pixel");
-            double dialogHeight = dialog.ActualHeight, dialogWidth = dialog.ActualWidth;
             var dialogHandle = new WindowInteropHelper(dialog).Handle;
             Native.GetWindowRect(dialogHandle, out var initialDialogBounds);
-            var tabSizes = new List<Size>();
-            void RecordTabSize(object sender, SizeChangedEventArgs change) => tabSizes.Add(change.NewSize);
+            var fixedTargets = tabs.Items.Cast<TabItem>().Cast<FrameworkElement>()
+                .Concat(new[] { ActionButton(dialog, "Avbryt"), applyButton, ActionButton(dialog, "OK") }).ToArray();
+            Point[] Locations() => fixedTargets.Select(t => t.PointToScreen(default)).ToArray();
+            var origins = Locations();
+            int resizes = 0;
+            void RecordTabSize(object sender, SizeChangedEventArgs change) => resizes++;
             dialog.SizeChanged += RecordTabSize;
-            OpenOtherSettings(dialog);
+            foreach (int index in new[] { 1, 2, 3 })
+            {
+                tabs.SelectedIndex = index;
+                FinishTabTransition();
+                Check(resizes == 0 && Locations().SequenceEqual(origins),
+                    $"tab {index} keeps all seven HeadMouse targets in place");
+                Render(dialog, Path.Combine(output, $"keyboard-settings-tab-{index}.png"));
+            }
             var pendingMenuPlacement = PlacementOption(dialog, aboveLabel);
-            double compactWidth = dialog.ActualWidth, compactHeight = dialog.ActualHeight;
-            Check(pendingMenuPlacement.IsVisible && !h.IsVisible && dialog.ActualHeight < dialogHeight
-                && dialog.ActualWidth <= dialogWidth && (dialogWidth <= 506 || dialog.ActualWidth < dialogWidth),
-                "the Other settings tab reduces the dialog to the space needed for its choices");
-            bool HasIntermediateSize() => tabSizes.Any(size => size.Height > compactHeight && size.Height < dialogHeight
-                && (compactWidth == dialogWidth || (size.Width > compactWidth && size.Width < dialogWidth)));
-            Check(HasIntermediateSize() == SystemParameters.ClientAreaAnimation,
-                "shrinking animates both dimensions when Windows animations are enabled");
-            Check(compactOption.ActualHeight >= 68 && pendingMenuPlacement.ActualHeight >= 68
+            Check(pendingMenuPlacement.IsVisible && !h.IsVisible
+                && compactOption.ActualHeight >= 90 && pendingMenuPlacement.ActualHeight >= 90
                 && Math.Abs(compactOption.ActualWidth - pendingMenuPlacement.ActualWidth) < 1
                 && pendingMenuPlacement.TranslatePoint(default, compactOption).Y - compactOption.ActualHeight >= 8,
                 "the menu options use separated full-width rows");
             Check(!SelectionMark(keyboardTab).IsVisible && SelectionMark(otherTab).IsVisible && applyButton.IsEnabled,
                 "the selection marker follows the active tab and pending changes stay actionable across tabs");
+            var preview = Descendants<KeyboardMenuPreview>(dialog).Single();
+            var menuStrip = Field<Border>(preview, "menu");
+            var toolStrip = Field<Border>(preview, "toolbar");
+            var menuDeck = Field<Border>(preview, "deck");
+            var artwork = (DrawingGroup)((DrawingBrush)menuDeck.Background).Drawing;
+            var caps = artwork.Children.Skip(1).Cast<GeometryDrawing>().ToArray();
+            var keyRows = caps.GroupBy(cap => cap.Geometry.Bounds.Top).OrderBy(row => row.Key).ToArray();
+            Check(menuDeck.Child == null && caps.All(cap => cap.Geometry is RectangleGeometry)
+                && caps.Count(cap => cap.Brush == SoftKeyKeyDesign.EnterFace) == 1
+                && keyRows[3].Any(cap => cap.Brush == SoftKeyKeyDesign.EnterFace),
+                "menu placement shows blank keycaps with a single blue Enter on the fourth row");
+            Check(keyRows.Length == 6 && caps.Select(cap => cap.Geometry.Bounds.Height).Distinct().Count() == 1
+                && keyRows.Select(row => row.Max(cap => cap.Geometry.Bounds.Right)).Distinct().Count() == 1
+                && keyRows.Select(row => row.Count()).SequenceEqual(KeyboardLayout.DesktopRows.Select(row => row.Length + 1)),
+                "all six rows have equal key heights and an aligned navigation key including the bottom row");
+            var optionOrigin = pendingMenuPlacement.PointToScreen(default);
+            Check(!preview.IsHitTestVisible && Canvas.GetTop(menuStrip) == Canvas.GetTop(toolStrip)
+                && menuStrip.ActualWidth + toolStrip.ActualWidth < preview.ActualWidth,
+                "menu preview starts beside the dock without overlapping or accepting clicks");
             pendingMenuPlacement.IsChecked = true;
+            Check(menuStrip.HasAnimatedProperties == SystemParameters.ClientAreaAnimation,
+                "only the preview animates and follows the Windows animation preference");
+            Pump(55);
+            compactOption.IsChecked = true;
+            Pump(35);
+            pendingMenuPlacement.IsChecked = true;
+            WaitForUi(() => Canvas.GetTop(menuStrip) + menuStrip.ActualHeight <= Canvas.GetTop(toolStrip)
+                && menuStrip.ActualWidth == preview.ActualWidth);
+            Check(Canvas.GetTop(menuStrip) + menuStrip.ActualHeight <= Canvas.GetTop(toolStrip)
+                && Canvas.GetTop(toolStrip) + toolStrip.Height <= Canvas.GetTop(menuDeck)
+                && Canvas.GetTop(menuDeck) + menuDeck.Height <= preview.Height
+                && menuStrip.ActualWidth == preview.ActualWidth && !settings.MenuAboveDragKey
+                && pendingMenuPlacement.PointToScreen(default) == optionOrigin && Locations().SequenceEqual(origins),
+                "rapid reversals finish above the dock without saving or moving controls");
             Render(dialog, Path.Combine(output, "keyboard-other-settings.png"));
-            Check(Native.GetWindowRect(dialogHandle, out var smallDialogBounds)
-                && smallDialogBounds.Left == initialDialogBounds.Left && smallDialogBounds.Top == initialDialogBounds.Top,
-                "shrinking keeps the title and tab strip at the same screen position");
             Check(WindowPositioning.TryWorkArea(initialDialogBounds, out var dialogWorkArea)
                 && Native.MoveWithoutActivation(dialogHandle,
-                    dialogWorkArea.Right - (smallDialogBounds.Right - smallDialogBounds.Left),
-                    dialogWorkArea.Bottom - (smallDialogBounds.Bottom - smallDialogBounds.Top)),
-                "the smaller dialog can be moved to the lower right edge of its monitor");
+                    dialogWorkArea.Right - (initialDialogBounds.Right - initialDialogBounds.Left),
+                    dialogWorkArea.Bottom - (initialDialogBounds.Bottom - initialDialogBounds.Top)),
+                "the dialog can be moved to the lower right edge of its monitor");
             Pump();
-            tabSizes.Clear();
+            origins = Locations();
             tabs.SelectedIndex = 0;
             FinishTabTransition();
-            Check(Math.Abs(dialog.ActualHeight - dialogHeight) < 1 && Math.Abs(dialog.ActualWidth - dialogWidth) < 1
-                && Native.GetWindowRect(dialogHandle, out var expandedDialogBounds)
-                && expandedDialogBounds.Right <= dialogWorkArea.Right && expandedDialogBounds.Bottom <= dialogWorkArea.Bottom,
-                "returning to the larger tab restores its dimensions and keeps the buttons on screen");
-            Check(HasIntermediateSize() == SystemParameters.ClientAreaAnimation,
-                "growing animates both dimensions when Windows animations are enabled");
-            dialog.SizeChanged -= RecordTabSize;
+            Check(resizes == 0 && Locations().SequenceEqual(origins)
+                && Native.GetWindowRect(dialogHandle, out var restoredBounds)
+                && restoredBounds.Right <= dialogWorkArea.Right && restoredBounds.Bottom <= dialogWorkArea.Bottom,
+                "a tab change at the monitor edge leaves the footer stationary and visible");
             Native.MoveWithoutActivation(dialogHandle, initialDialogBounds.Left, initialDialogBounds.Top);
             tabs.SelectedIndex = 1;
             Pump(35);
             tabs.SelectedIndex = 0;
             FinishTabTransition();
-            Check(Math.Abs(dialog.ActualHeight - dialogHeight) < 1 && Math.Abs(dialog.ActualWidth - dialogWidth) < 1,
-                "a quick reversal finishes at the size of the last selected tab");
+            dialog.SizeChanged -= RecordTabSize;
+            Check(resizes == 0, "rapid tab changes never resize the keyboard settings window");
             Check(h.IsVisible && h.Value == 4 && v.Value == 7 && pendingMenuPlacement.IsChecked == true
                 && !pendingMenuPlacement.IsVisible, "both tabs keep their pending changes while switching");
             Select(dialog, "Avbryt");
@@ -4423,6 +4453,29 @@ static partial class StartupChecks
                 ShowOffscreen(sharedDialog);
                 ShowOffscreen(otherDialog);
                 Render(sharedDialog, Path.Combine(output, "keyboard-spacing.png"));
+                var sharedTabs = Tabs(sharedDialog);
+                var sharedFrame = (StackPanel)((Border)((StackPanel)sharedTabs.Parent).Parent).Parent;
+                var fullWidth = sharedFrame.Width;
+                sharedFrame.Width = 350;
+                FinishTabTransition();
+                var narrowSize = sharedDialog.RenderSize;
+                var narrowOk = ActionButton(sharedDialog, "OK").PointToScreen(default);
+                Check(sharedTabs.Items.Cast<TabItem>().Select(item => item.TranslatePoint(default, sharedTabs).Y).Distinct().Count() == 2,
+                    "narrow keyboard settings use two rows of full-size tab targets");
+                foreach (int i in new[] { 0, 1, 2, 3 })
+                {
+                    sharedTabs.SelectedIndex = i;
+                    FinishTabTransition();
+                    var visiblePage = Descendants<ScrollViewer>(sharedDialog).Single(view => view.IsVisible);
+                    Check(sharedDialog.RenderSize == narrowSize && ActionButton(sharedDialog, "OK").PointToScreen(default) == narrowOk
+                        && visiblePage.ScrollableWidth == 0, $"narrow tab {i} keeps OK in place without horizontal scrolling");
+                    Render(sharedDialog, Path.Combine(output, $"keyboard-narrow-{i}.png"));
+                }
+                sharedTabs.SelectedIndex = 0;
+                sharedFrame.Width = fullWidth;
+                FinishTabTransition();
+                Check(sharedTabs.Items.Cast<TabItem>().Select(item => item.TranslatePoint(default, sharedTabs).Y).Distinct().Count() == 1,
+                    "widening restores the single keyboard tab row");
                 var signIn = Option(sharedDialog, signInLabel);
                 var sharedApply = ActionButton(sharedDialog, "Verkställ");
                 Select(sharedDialog, "Verkställ");
