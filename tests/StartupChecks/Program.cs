@@ -133,13 +133,14 @@ static partial class StartupChecks
                 DockDuration(seconds);
                 return 0;
             }
-            if (args.Length == 1 && args[0] == "--dragkey")
+            if (args.Length is 1 or 2 && args[0] == "--dragkey")
             {
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-                var output = Directory.CreateTempSubdirectory("SoftKey-dragkey-ui-");
+                var scratch = args.Length == 1 ? Directory.CreateTempSubdirectory("SoftKey-dragkey-ui-") : null;
+                var output = scratch ?? Directory.CreateDirectory(args[1]);
                 try { BottomDockProportions(); DragKeySettings(output.FullName); DragKeyRefreshChecks(); }
-                finally { app.Shutdown(); output.Delete(true); }
+                finally { app.Shutdown(); scratch?.Delete(true); }
                 Console.WriteLine($"All {checks} DragKey checks passed.");
                 return 0;
             }
@@ -5169,14 +5170,52 @@ static partial class StartupChecks
             var sizeApply = Command(dialog, "Verkställ");
             sizeApply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(!sizeApply.IsEnabled && dialog.IsVisible, "DragKey Apply begins disabled and does not close or save the clean dialog");
+            var diagram = Field<DragKeyPlacementPreview>(dialog, "placementPreview");
+            var bottomChoice = PlacementChoice("Nedanför");
+            var bottomOrigin = bottomChoice.PointToScreen(default);
+            var applyOrigin = sizeApply.PointToScreen(default);
+            var initialDialogSize = dialog.RenderSize;
+            bottomChoice.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
+            Check(diagram.Hovered == DragKeyPlacement.Bottom && !diagram.IsHitTestVisible
+                && !sizeApply.IsEnabled && PlacementChoice("Vänster").IsChecked == true,
+                "hover draws a non-interactive silhouette without selecting or applying");
+            Render(dialog, Path.Combine(output, "dragkey-settings-hover.png"));
+            static int CountImages(Drawing drawing) => drawing switch
+            {
+                ImageDrawing => 1,
+                DrawingGroup group => group.Children.Sum(CountImages),
+                _ => 0
+            };
+            Check(CountImages(VisualTreeHelper.GetDrawing(diagram)) == 11,
+                "the side preview draws the keyboard and all ten enabled icons in both columns");
+            bottomChoice.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseLeaveEvent });
+            Check(diagram.Hovered == null, "leaving the placement target removes the silhouette");
             PlacementChoice("Nedanför").IsChecked = true;
             Check(sizeApply.IsEnabled && Field<TextBlock>(dialog, "previewBadgeText").Text.StartsWith("Nedanför"),
                 "selecting Nedanför updates the live preview and enables Apply");
+            Pump(185);
+            Render(dialog, Path.Combine(output, "dragkey-settings-turn.png"));
+            Check(bottomChoice.PointToScreen(default) == bottomOrigin && dialog.RenderSize == initialDialogSize
+                && storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Left,
+                "the animated preview keeps placement targets stationary and leaves the saved placement alone");
+            PlacementChoice("Höger").IsChecked = true;
+            Pump(40);
             PlacementChoice("Vänster").IsChecked = true;
+            Pump(800);
+            Check(Math.Abs(Math.IEEERemainder(diagram.Position - 3, 4)) < .001 && diagram.Hovered == null,
+                "rapid placement changes settle at the last selected side");
             Check(!sizeApply.IsEnabled, "undoing a DragKey placement change disables Apply");
             dkTabs.SelectedIndex = 1;
             FinishTabTransition();
             Check(SizeChoice("Normal").IsChecked == true, "the Panel & knappar tab starts with Normal selected for older profiles");
+            Check(dialog.RenderSize == initialDialogSize && sizeApply.PointToScreen(default) == applyOrigin,
+                "Panel & knappar keeps the frame and Apply at the same screen coordinates");
+            Choice(DragKeyWindow.MiddleDragLabel).IsChecked = false;
+            Choice(DragKeyWindow.RightDragLabel).IsChecked = true;
+            FinishTabTransition();
+            Render(dialog, Path.Combine(output, "dragkey-settings-panel-normal.png"));
+            Choice(DragKeyWindow.RightDragLabel).IsChecked = false;
+            Choice(DragKeyWindow.MiddleDragLabel).IsChecked = true;
             SizeChoice("Liten").IsChecked = true;
             Check(sizeApply.IsEnabled, "changing DragKey size enables Apply");
             SizeChoice("Normal").IsChecked = true;
@@ -5192,11 +5231,34 @@ static partial class StartupChecks
                 $"the whole size choice is a dwell target ({target})");
             Call(small, "OnClick");
             var previewStage = Field<Border>(dialog, "previewStage");
-            var previewIcons = Descendants<Viewbox>(previewStage).ToArray();
+            var previewIcons = Descendants<Button>(previewStage).Select(key => (Viewbox)key.Content).ToArray();
             Check(SizeChoice("Normal").IsChecked == false
                 && previewIcons.Length >= 8
                 && previewIcons.All(icon => UsesIconSize(icon, true)),
                 "the two radio choices are exclusive and the small preview uses the compact glyphs at 20 DIP");
+            dkTabs.SelectedIndex = 2;
+            FinishTabTransition();
+            Check(Descendants<TextBlock>(Field<Border>(dialog, "spacingStage")).First().Text == "2 px",
+                "Small shows the effective compact gap below the toolbar");
+            dkTabs.SelectedIndex = 0;
+            var frame = (StackPanel)((Border)((StackPanel)dkTabs.Parent).Parent).Parent;
+            double originalWidth = frame.Width;
+            frame.Width = 350;
+            FinishTabTransition();
+            Check(Descendants<RadioButton>(dialog).Count(b => b.GroupName == "DragKeyPlacement" && b.IsVisible
+                    && b.ActualHeight >= 34 && b.ActualWidth >= 80) == 5 && PlacementChoice("Vänster").IsChecked == true,
+                "narrow placement view retains five full size targets and the current selection");
+            Render(dialog, Path.Combine(output, "dragkey-settings-narrow.png"));
+            dkTabs.SelectedIndex = 2;
+            FinishTabTransition();
+            Render(dialog, Path.Combine(output, "dragkey-settings-spacing-narrow.png"));
+            Check(Descendants<Button>(dialog).Count(b => b.IsVisible && b.Content is string text
+                && text.StartsWith("Standard\n") && b.ActualHeight >= 42) == 2,
+                "both narrow spacing presets keep their names and values on separate lines");
+            dkTabs.SelectedIndex = 0;
+            frame.Width = originalWidth;
+            FinishTabTransition();
+            Check(bottomChoice.PointToScreen(default) == bottomOrigin, "widening restores the placement target");
             Command(dialog, "Avbryt").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(!storage.Load("settings.json", new Settings()).SmallDragKeyIcons && UsesIconSize((Viewbox)leftIcon.Content, false),
                 "cancelling the size choice keeps the stored and live sizes");
@@ -5218,11 +5280,14 @@ static partial class StartupChecks
             dkTabs.SelectedIndex = 0;
             FinishTabTransition();
             PlacementChoice("Nedanför").IsChecked = true;
+            Pump(600);
             Render(dialog, Path.Combine(output, "dragkey-settings.png"));
             Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Bottom && !toolbar.IsVisible,
                 "DragKey Apply docks the toolbar to Bottom and persists the placement");
             PlacementChoice("Fristående").IsChecked = true;
+            Pump(450);
+            Render(dialog, Path.Combine(output, "dragkey-settings-floating.png"));
             Command(dialog, "Verkställ").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(storage.Load("settings.json", new Settings()).DragKeyPlacement == DragKeyPlacement.Floating && toolbar.IsVisible,
                 "DragKey Apply moves the toolbar to Floating and persists the placement");
@@ -5230,8 +5295,12 @@ static partial class StartupChecks
             dkTabs.SelectedIndex = 2;
             FinishTabTransition();
             Render(dialog, Path.Combine(output, "dragkey-settings-spacing.png"));
+            Check(dialog.RenderSize == initialDialogSize && Command(dialog, "Verkställ").PointToScreen(default) == applyOrigin,
+                "Mellanrum keeps the same frame and footer");
             Command(dialog, "Luftigt · 8 px").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Command(dialog, "Brett · 14 px").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var measures = Descendants<TextBlock>(Field<Border>(dialog, "spacingStage")).Select(t => t.Text).ToArray();
+            Check(measures.SequenceEqual(new[] { "8 px", "+14 px" }), "both measurement labels follow the spacing presets");
             Check(Command(dialog, "Verkställ").IsEnabled
                 && Field<TextBlock>(dialog, "previewBadgeText").Text.Contains("8 px / +14 px"),
                 "changing DragKey spacing presets updates the live preview and enables Apply");
@@ -5252,6 +5321,8 @@ static partial class StartupChecks
             FinishTabTransition();
             Choice(DragKeyWindow.RightDragLabel).IsChecked = Choice(DragKeyWindow.MiddleDragLabel).IsChecked = true;
             SizeChoice("Liten").IsChecked = true;
+            FinishTabTransition();
+            Check(dialog.RenderSize == initialDialogSize, "compact preview does not move the dialog footer");
             Render(dialog, Path.Combine(output, "dragkey-settings-panel.png"));
             Command(dialog, "OK").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             var settings = storage.Load("settings.json", new Settings());

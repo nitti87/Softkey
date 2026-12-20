@@ -15,6 +15,17 @@ De övriga skisserna från 15 december 2026 visar hur kontrollerna grupperas. An
 
 Välj varmvit och ljus sten för stora ytor och grafit för text och ikoner. Använd dämpad skifferblå sparsamt för aktiva val och huvudknappar. Behåll terrakotta för varningar och borttagning. Undvik stora blå bakgrundsfält.
 
+## DragKey
+
+Placering, Panel & knappar och Mellanrum delar en fast flikrad och sidfot. Låt även de dolda sidorna delta i mätningen så att användaren kan byta flik utan att behöva sikta om med HeadMouse. På smala skärmar ligger de fyra riktningsvalen under bilden. Fristående har en egen rad.
+
+På Placering är illustrationen skild från klickytorna. Hovring visar en siluett. När användaren väljer en plats följer miniatyren tangentbordets kant och byter till två kolumner på sidorna. Respektera Windows animationsinställning och börja ett nytt byte där den föregående rörelsen befinner sig. Bara Verkställ och OK ändrar panelen på skrivbordet.
+
+Följ skissen **Three-tab DragKey settings overview.png** för Panel & knappar och Mellanrum. Använd programmets faktiska knappar i båda förhandsvisningarna. Antalet ändras med användarens val.
+
+- **Panel & knappar** har en valcirkel till vänster om storleksnamnet, ljusblå markering på valt kort och en centrerad miniatyr på båda korten. Visa färgförklaringen under panelen. Vid hovring eller klick visas knappens beskrivning på samma plats. Rita musen med markerad högerknapp eller markerat hjul direkt på de två raderna i ett gemensamt kort.
+- **Mellanrum** visar en liggande panel med blå måttpilar under mellanrummen och mörka siffror därunder. Visa det faktiska knappavståndet och det extra gruppavståndet. Liten minskar det vanliga avståndet med upp till två pixlar. Behåll de sparade reglagevärdena vid storleksbyte. På smala skärmar får förvalens mått en egen rad.
+
 ## Färger och klickytor
 
 - Använd `SoftKeyPopupDesign` för dialogens ytor, text och statusfärger. Låt `SuccessSurface`, `SuccessBorder` och `SuccessText` markera bekräftade resultat. Kombinera färg med en symbol eller text så att tillståndet går att läsa även utan färg.
