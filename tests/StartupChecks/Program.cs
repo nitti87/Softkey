@@ -4630,6 +4630,18 @@ static partial class StartupChecks
         return clipped;
     }
 
+    static double Luminance(Brush brush)
+    {
+        var color = ((SolidColorBrush)brush).Color;
+        static double Linear(byte value)
+        {
+            double s = value / 255.0;
+            return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+    }
+    static double Contrast(double a, double b) => (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+
     static void CheckSmallKeyboard(KeyboardWindow keyboard, string mode, string output)
     {
         keyboard.Width = keyboard.MinWidth;
@@ -4639,17 +4651,6 @@ static partial class StartupChecks
         Check(clipped.Count == 0, $"{mode}: legends fit at the smallest keyboard size ({string.Join(", ", clipped)})");
         var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Values;
 
-        static double Luminance(Brush brush)
-        {
-            var color = ((SolidColorBrush)brush).Color;
-            static double Linear(byte value)
-            {
-                double s = value / 255.0;
-                return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-            }
-            return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
-        }
-        static double Contrast(double a, double b) => (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
         var deck = Field<Grid>(keyboard, "keyboardKeyGrid");
         var tray = deck.Children.OfType<Border>().Single(border => border.Background is SolidColorBrush { Color.A: 255 });
         var surround = Luminance(tray.Background);

@@ -568,7 +568,7 @@ partial class KeyboardWindow : Window
         if (!secureMode && !safeDesktop) StartDesktopTypingTracking();
         if (secureMode && !closeConfirmed) Native.SetWindowButtonsEnabled(handle, false);
         if (WindowStyle == WindowStyle.None) Native.RecalculateWindowFrame(handle);
-        Native.ApplyRoundedWindowFrame(handle, 0x00A4B0B5);
+        Native.ApplyRoundedWindowFrame(handle, FrameBorderColor);
         if (secureMode && RemovedCompactBottomPadding > 0)
         {
             UpdateKeyboardMinimumSize();
@@ -1482,6 +1482,8 @@ partial class KeyboardWindow : Window
             pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(1, 2, 1, 1), "KeySheen"));
             pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(1, 2, 1, 1), "SecondaryLegendsOverlay"));
             pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 0, 1.5), "KeyIndicator"));
+            pressedTrigger.Setters.Add(new Setter(TextBlock.ForegroundProperty, SoftKeyKeyDesign.KeyPressedText, "TopLeftLegend"));
+            pressedTrigger.Setters.Add(new Setter(TextBlock.ForegroundProperty, SoftKeyKeyDesign.KeyPressedText, "BottomRightLegend"));
             template.Triggers.Add(pressedTrigger);
             template.VisualTree = raisedSurface;
         }

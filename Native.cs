@@ -274,17 +274,17 @@ static class Native
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    internal static void ApplyRoundedWindowFrame(IntPtr window, int borderColorRef)
+    internal static bool ApplyRoundedWindowFrame(IntPtr window, int borderColorRef)
     {
-        if (window == IntPtr.Zero) return;
+        if (window == IntPtr.Zero) return false;
         try
         {
             int corner = DwmwcpRound;
             DwmSetWindowAttribute(window, DwmwaWindowCornerPreference, ref corner, sizeof(int));
             int border = borderColorRef;
-            DwmSetWindowAttribute(window, DwmwaBorderColor, ref border, sizeof(int));
+            return DwmSetWindowAttribute(window, DwmwaBorderColor, ref border, sizeof(int)) >= 0;
         }
-        catch { }
+        catch { return false; }
     }
 
     internal static IntPtr ActivateWithoutRepaintingFrame(IntPtr window, IntPtr active)

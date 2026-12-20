@@ -33,10 +33,15 @@ partial class KeyboardWindow
         }
     }
 
+    // DWM expects COLORREF (BGR). Keep the original frame for light mode and sign-in.
+    internal int FrameBorderColor => SoftKeyTheme.Dark && !secureMode && !safeDesktop
+        ? 0x004D4239 : 0x00A4B0B5;
+
     void OnThemeChanged()
     {
         if (secureMode || Dispatcher.HasShutdownStarted) return;
         UpdateEmojiKeyIcon(force: true);
+        Native.ApplyRoundedWindowFrame(new System.Windows.Interop.WindowInteropHelper(this).Handle, FrameBorderColor);
         if (!IsLoaded) return;
         foreach (var key in btn.Keys) UpdateKeyVisual(key);
         RefreshEmojiKeyVisual();

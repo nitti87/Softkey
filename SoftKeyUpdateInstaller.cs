@@ -19,6 +19,7 @@ using Microsoft.Win32;
 // Native C# elevated updater executed by signed SoftKey.Startup.exe without spawning PowerShell.
 static class SoftKeyUpdateInstaller
 {
+    internal const string DarkArgument = "--dark";
     public const string ApplyArgument = "--apply-update";
     public const string StagedArgument = "--apply-update-staged";
     internal const string RecoveryArgument = "--recover-update";
@@ -36,14 +37,13 @@ static class SoftKeyUpdateInstaller
     };
     static readonly Guid FolderIdLocalAppData = new("F1B32785-6FBA-4FCF-9D55-7B8E7F157091");
 
-    sealed record InstallRequest(long BuildNumber, string Commit, long InstalledBuild,
-        int DesktopPid, long DesktopStartedTicks, double Left, double Top, double Width, string CacheDirectory);
+    internal sealed record InstallRequest(long BuildNumber, string Commit, long InstalledBuild,
+        int DesktopPid, long DesktopStartedTicks, double Left, double Top, double Width, string CacheDirectory, bool Dark);
 
     sealed record StagedFile(string Name, string NextPath, string DestinationPath, bool SignIn, string ExpectedHash);
 
     public static int StageAndLaunch(string[] args)
     {
-        if (args.Length != 9 || args[0] != ApplyArgument) return 2;
         if (!IsAdministrator()) return 3;
         if (!TryParseRequest(args, hasCache: false, out var request)) return 2;
 
@@ -88,6 +88,7 @@ static class SoftKeyUpdateInstaller
             start.ArgumentList.Add(request.Top.ToString("R", CultureInfo.InvariantCulture));
             start.ArgumentList.Add(request.Width.ToString("R", CultureInfo.InvariantCulture));
             start.ArgumentList.Add(cacheDirectory);
+            if (request.Dark) start.ArgumentList.Add(DarkArgument);
 
             using var launched = Process.Start(start);
             return launched != null ? 0 : 1;
@@ -99,19 +100,10 @@ static class SoftKeyUpdateInstaller
         }
     }
 
-    public static int RunStaged(string[] args)
+    internal static (Window Window, SoftKeyUpdateProgressView Progress) CreateProgressWindow(InstallRequest request)
     {
-        if (args.Length != 10 || args[0] != StagedArgument) return 2;
-        if (!IsAdministrator()) return 3;
-        if (!TryParseRequest(args, hasCache: true, out var request)) return 2;
-
-        string main = ExpectedMainDirectory();
-        string current = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
-        if (!IsRunnerDirectory(main, current)) return 3;
-
-        StartupTrust.ProtectedDirectory(main);
-
-        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // The elevated runner can belong to a different account. Only pass the palette choice.
+        SoftKeyTheme.Apply(request.Dark);
         var progressView = new SoftKeyUpdateProgressView();
         progressView.Show(new SoftKeyUpdates.Progress(60, "Förbereder installationen", "Kontrollerar det signerade paketet."));
         double width = Math.Clamp(request.Width, 280, SoftKeySettingsDesign.Width);
@@ -126,6 +118,22 @@ static class SoftKeyUpdateInstaller
         SoftKeyPopupDesign.ConfigureWindow(window);
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Content = SoftKeyPopupDesign.Frame(window.Title, body, null, null);
+        return (window, progressView);
+    }
+
+    public static int RunStaged(string[] args)
+    {
+        if (!IsAdministrator()) return 3;
+        if (!TryParseRequest(args, hasCache: true, out var request)) return 2;
+
+        string main = ExpectedMainDirectory();
+        string current = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+        if (!IsRunnerDirectory(main, current)) return 3;
+
+        StartupTrust.ProtectedDirectory(main);
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var (window, progressView) = CreateProgressWindow(request);
 
         bool allowClose = false;
         window.Closing += (_, e) => { if (!allowClose) e.Cancel = true; };
@@ -529,9 +537,12 @@ static class SoftKeyUpdateInstaller
             && (dir.Attributes & FileAttributes.ReparsePoint) == 0;
     }
 
-    static bool TryParseRequest(string[] args, bool hasCache, out InstallRequest request)
+    internal static bool TryParseRequest(string[] args, bool hasCache, out InstallRequest request)
     {
         request = null;
+        int count = hasCache ? 10 : 9;
+        bool dark = args.Length == count + 1 && args[^1] == DarkArgument;
+        if ((!dark && args.Length != count) || args[0] != (hasCache ? StagedArgument : ApplyArgument)) return false;
         if (!long.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out long build) || build < 1
             || !CommitPattern.IsMatch(args[2])
             || !long.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out long installedBuild) || installedBuild < 0
@@ -544,7 +555,7 @@ static class SoftKeyUpdateInstaller
 
         string cache = hasCache ? args[9] : null;
         if (hasCache && string.IsNullOrWhiteSpace(cache)) return false;
-        request = new InstallRequest(build, args[2], installedBuild, desktopPid, desktopStartedTicks, left, top, width, cache);
+        request = new InstallRequest(build, args[2], installedBuild, desktopPid, desktopStartedTicks, left, top, width, cache, dark);
         return true;
     }
 

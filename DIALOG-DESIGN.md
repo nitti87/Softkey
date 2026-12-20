@@ -10,6 +10,8 @@ Dialogen visar ett svenskt exempeltangentbord med Shift aktivt. Ljust och Mörkt
 
 Under bytet ersätts valen av en förloppsindikator på samma plats. Procentsiffran visar hur många av tre steg som är klara. Färgbytet ger 33 %, layouten 67 % och en lyckad sparning 100 %. Vid skrivfel återställs föregående färger och dialogen visar ett felmeddelande. Temat följer med i säkerhetskopians **Tangentbord och DragKey**. Windows-inloggningen och felsäkert läge behåller ljusa färger.
 
+Installationsfönstret får skrivbordets temaval via `--dark` genom båda uppdateringsstegen. Utelämnad flagga betyder ljust tema. Öppna fönstret via `SoftKeyUpdateInstaller.CreateProgressWindow` så att temat är valt före första visningen.
+
 Använd `SoftKeyTheme.Paint` för nya färgpar. Behåll färgbindningen när WPF kopierar en pensel och kontrollera `CanFreeze` på grafik som innehåller temafärger. Kontrollera båda lägena och återgången vid skrivfel med `dotnet run --project tests/StartupChecks -c Release -- --theme`.
 
 ## Startup, ordlista, säkerhetskopiering och återställning
@@ -27,7 +29,7 @@ Välj varmvit och ljus sten för stora ytor och grafit för text och ikoner. Anv
 
 Följ skissen **Swedish keyboard settings duo.png**. Tangentbord, Ordförslag, Sekundära tecken och Menyplacering delar samma ram. Behåll flikarnas och sidfotens positioner vid flikbyte så att användaren kan vila kvar med HeadMouse. Anpassa ramen efter arbetsytan och låt varje flik rulla separat när höjden är begränsad.
 
-På Menyplacering visas menyn tillsammans med en toppdockad DragKey. Behåll DragKeys symboler. Rita tangentbordet med sex jämna rader utan tecken, blå Enter och en navigeringstangent per rad. Den detaljerade förhandsvisningen på Tangentbord visar fortfarande valda avstånd och teckenstorlek. Animera bara förhandsvisningen och följ Windows inställning för animationer. Vid snabba val börjar rörelsen där den förra slutade. Håll de båda valkorten stilla. Verkställ och OK tillämpar valet på skrivbordet.
+På Menyplacering visas menyn tillsammans med en toppdockad DragKey. Behåll DragKeys symboler. Menyplacering och DragKeys flik Placering använder `PlacementKeyboard` med sex jämna rader utan tecken, blå Enter och en navigeringstangent per rad. Separera menyn och panelen i höjdled innan menyn breddas. Vid återgång ska menyn först krympa. Den detaljerade förhandsvisningen på Tangentbord visar fortfarande valda avstånd och teckenstorlek. Animera bara förhandsvisningen och följ Windows inställning för animationer. Vid snabba val börjar rörelsen där den förra slutade. Håll de båda valkorten stilla. Verkställ och OK tillämpar valet på skrivbordet.
 
 ## DragKey
 
@@ -46,7 +48,7 @@ Följ skissen **Three-tab DragKey settings overview.png** för Panel & knappar o
 - Använd `PracticeSurface` för testytan i Autoklick, HeadMouse-övningar och förhandsvisningar av tangentbord och DragKey. Redigerbara värden i Autoklick har blå text. Markera det valda fältet med blå bakgrund och kant. Behåll måtten vid val och fel så att pekaren ligger kvar över samma klickyta.
 - Reglagens vita markör ligger till vänster på grå botten när funktionen är av och till höger på skifferblå botten när den är på. Behåll markörens storlek i båda lägena.
 - I rullgardinsmenyer är minsta radhöjd 39 och minsta teckenstorlek 13 i WPF:s enheter. Håll menyraden ovanför tangentbordet separat så att en öppnad meny aldrig flyttar tangentbordet.
-- Använd samma mörka DragKey-symboler på ljusa knappar i panelen, förhandsvisningarna och inloggningsvyn. Klick markeras med skifferblått och drag med koppar. Behåll den korta linjen under valda knappar på skrivbordet och den lilla punkten för aktivt Autoklick vid inloggning. Rita avdelaren i befintligt mellanrum.
+- Använd samma DragKey-symboler i panelen och förhandsvisningarna. Anpassa symbolernas kontrast till temat. Behåll mörka symboler på ljusa knappar vid inloggningen. Klick markeras med skifferblått och drag med koppar. Behåll den korta linjen under valda knappar på skrivbordet och den lilla punkten för aktivt Autoklick vid inloggning. Rita avdelaren i befintligt mellanrum.
 - Tangentbordsikonen har fyra fristående tangenter överst, tre på andra raden och ett centrerat mellanslag. Använd den gemensamma ritningen även på ABC och Visa vid inloggning. Beräkna pausstreckens bredd en gång i fysiska pixlar så att de förblir lika breda vid dockning och ändrad skärmskalning.
 
 ## Bygg dialogen uppifrån och ned

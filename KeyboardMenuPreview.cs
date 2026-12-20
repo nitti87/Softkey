@@ -10,7 +10,7 @@ using System.Windows.Media.Animation;
 sealed class KeyboardMenuPreview : Canvas
 {
     const double DeckWidth = 492, DeckHeight = 138;
-    static readonly DrawingBrush Keyboard = DrawKeyboard();
+    static readonly DrawingBrush Keyboard = new(PlacementKeyboard.Draw(DeckWidth, DeckHeight, compact: false));
     static readonly Brush MenuColor = SoftKeyPopupDesign.Accent;
     static readonly Brush ToolbarColor = SoftKeyPopupDesign.ControlOutline;
     readonly Border menu, toolbar, deck;
@@ -22,7 +22,8 @@ sealed class KeyboardMenuPreview : Canvas
         IsHitTestVisible = false;
         menu = new Border
         {
-            Background = SoftKeyPopupDesign.FieldSelected, CornerRadius = new CornerRadius(6), Height = 32,
+            Background = SoftKeyPopupDesign.FieldSelected, BorderBrush = SoftKeyPopupDesign.ActionBorder,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Height = 32,
             Padding = new Thickness(10, 0, 10, 0),
             Child = new Viewbox
             {
@@ -51,7 +52,8 @@ sealed class KeyboardMenuPreview : Canvas
         }
         toolbar = new Border
         {
-            Background = SoftKeyKeyDesign.TraySurface, CornerRadius = new CornerRadius(6),
+            Background = SoftKeyKeyDesign.TraySurface, BorderBrush = ToolbarColor,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
             Width = 262, Height = 32, Padding = new Thickness(3),
             Child = new Viewbox { Child = icons, StretchDirection = StretchDirection.DownOnly }
         };
@@ -63,65 +65,29 @@ sealed class KeyboardMenuPreview : Canvas
         ShowAbove(settings.MenuAboveDragKey);
     }
 
-    // Keep the silhouette independent of the detailed preview and its spacing controls.
-    static DrawingBrush DrawKeyboard()
-    {
-        const double inset = 5, gap = 4, navigationWidth = 40, gutter = 14;
-        var rows = KeyboardLayout.DesktopRows;
-        double rowPitch = (DeckHeight - 2 * inset + gap) / rows.Length;
-        double navigationX = DeckWidth - inset - navigationWidth;
-        double mainWidth = navigationX - gutter - inset;
-        var outline = new Pen(SoftKeyKeyDesign.Shadow, 1);
-        var drawing = new DrawingGroup();
-        using (var dc = drawing.Open())
-        {
-            dc.DrawRoundedRectangle(SoftKeyKeyDesign.ModifierFace, null, new Rect(0, 0, DeckWidth, DeckHeight), 7, 7);
-            for (int i = 0; i < rows.Length; i++)
-            {
-                var row = rows[i];
-                double unit = (mainWidth + gap) / row.Sum(key => key.W);
-                double x = inset;
-                double y = inset + i * rowPitch;
-                foreach (var key in row)
-                {
-                    double next = x + unit * key.W;
-                    DrawKey(Math.Round(x), Math.Round(next) - gap, key.Label == "Enter");
-                    x = next;
-                }
-                // One navigation key per row, with no empty slot for the phone shortcut.
-                DrawKey(navigationX, DeckWidth - inset, false);
-
-                void DrawKey(double left, double right, bool enter)
-                {
-                    var rect = new Rect(left + .5, y + .5, right - left - 1, rowPitch - gap - 1);
-                    dc.DrawRoundedRectangle(enter ? SoftKeyKeyDesign.EnterFace : SoftKeyKeyDesign.LetterFace,
-                        enter ? null : outline, rect, 4, 4);
-                }
-            }
-        }
-        var brush = new DrawingBrush(drawing);
-        if (brush.CanFreeze) brush.Freeze();
-        return brush;
-    }
-
     public void ShowAbove(bool above)
     {
-        Move(menu, WidthProperty, above ? DeckWidth : DeckWidth - toolbar.Width - 6);
-        Move(menu, TopProperty, above ? 0 : 18);
-        Move(toolbar, TopProperty, above ? 36 : 18);
-        Move(deck, TopProperty, above ? 73 : 55);
+        // Separate the two strips before widening the menu. Reverse that order on the way back.
+        // Each phase starts at the current animated values, including after rapid reversals.
+        Move(menu, WidthProperty, above ? DeckWidth : DeckWidth - toolbar.Width - 6, second: above);
+        Move(menu, TopProperty, above ? 0 : 18, second: !above);
+        Move(toolbar, TopProperty, above ? 36 : 18, second: !above);
+        Move(deck, TopProperty, above ? 73 : 55, second: !above);
 
-        void Move(FrameworkElement element, DependencyProperty property, double to)
+        void Move(FrameworkElement element, DependencyProperty property, double to, bool second)
         {
-            // Read the current animated value so reversing direction never jumps.
             double from = (double)element.GetValue(property);
             element.SetValue(property, to);
-            element.BeginAnimation(property, IsVisible && SystemParameters.ClientAreaAnimation && double.IsFinite(from) && from != to
-                ? new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(280))
-                {
-                    FillBehavior = FillBehavior.Stop, EasingFunction = SoftKeyHoverTransition.Easing()
-                }
-                : null);
+            DoubleAnimationUsingKeyFrames animation = null;
+            if (IsVisible && SystemParameters.ClientAreaAnimation && double.IsFinite(from) && from != to)
+            {
+                animation = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+                animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, TimeSpan.Zero));
+                if (second) animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, TimeSpan.FromMilliseconds(155)));
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame(to, TimeSpan.FromMilliseconds(second ? 310 : 155),
+                    SoftKeyHoverTransition.Easing()));
+            }
+            element.BeginAnimation(property, animation);
         }
     }
 
@@ -129,10 +95,7 @@ sealed class KeyboardMenuPreview : Canvas
     {
         var title = above ? "Ovanför DragKey" : "Bredvid DragKey";
         var detail = above ? "Menyn döljs tillsammans med titelraden." : "Menyn syns även när titelraden är dold.";
-        var keys = new UniformGrid { Rows = 4, Columns = 11 };
-        for (int i = 0; i < keys.Rows * keys.Columns; i++)
-            keys.Children.Add(new Border { Background = SoftKeyPopupDesign.CardBorder, CornerRadius = new CornerRadius(1.5),
-                Margin = new Thickness(1) });
+        var keys = new Border { Background = Keyboard };
         var strips = new UniformGrid { Rows = above ? 2 : 1, Columns = above ? 1 : 2, Height = above ? 21 : 13 };
         foreach (var color in new[] { MenuColor, ToolbarColor })
             strips.Children.Add(new Border { Background = color, CornerRadius = new CornerRadius(2), Margin = new Thickness(1) });

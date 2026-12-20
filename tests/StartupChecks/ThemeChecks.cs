@@ -6,8 +6,55 @@ using System.Windows.Threading;
 
 static partial class StartupChecks
 {
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int color, int size);
+
+    static void CheckThemeFrame(KeyboardWindow keyboard, int expected)
+    {
+        Check(keyboard.FrameBorderColor == expected, "keyboard frame color follows the applied theme");
+        var handle = new System.Windows.Interop.WindowInteropHelper(keyboard).Handle;
+        if (DwmGetWindowAttribute(handle, 34, out int actual, sizeof(int)) == 0)
+            Check(actual == expected, "Windows reports the requested keyboard frame color");
+        else if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            Check(Native.ApplyRoundedWindowFrame(handle, expected), "Windows accepts the keyboard border color");
+    }
+
+    static void CheckInstallPalette(string output)
+    {
+        string[] fields = ["9", new string('a', 40), "8", "17", "123", "50", "60", "488"];
+        string[] main = [SoftKeyUpdateInstaller.ApplyArgument, .. fields];
+        string[] staged = [SoftKeyUpdateInstaller.StagedArgument, .. fields, "test-cache"];
+        const string dark = SoftKeyUpdateInstaller.DarkArgument;
+        Check(SoftKeyUpdateInstaller.TryParseRequest(main, false, out var light) && !light.Dark
+            && SoftKeyUpdateInstaller.TryParseRequest([.. main, dark], false, out var first) && first.Dark,
+            "the updater accepts both legacy and dark desktop requests");
+        Check(!SoftKeyUpdateInstaller.TryParseRequest([.. main, "--other"], false, out _)
+            && !SoftKeyUpdateInstaller.TryParseRequest([.. staged, dark, dark], true, out _),
+            "unknown and repeated installer options are rejected");
+        foreach (bool useDark in new[] { true, false })
+        {
+            string[] arguments = useDark ? [.. staged, dark] : staged;
+            Check(SoftKeyUpdateInstaller.TryParseRequest(arguments, true, out var request)
+                && request.Dark == useDark && request.CacheDirectory == "test-cache",
+                "the staged request preserves the palette and cache argument");
+            var (window, progress) = SoftKeyUpdateInstaller.CreateProgressWindow(request);
+            try
+            {
+                ShowOffscreen(window);
+                progress.Show(new SoftKeyUpdates.Progress(78, "Installerar uppdateringen", "SoftKey.dll"));
+                Pump();
+                Check(((SolidColorBrush)progress.Content.Background).Color == SoftKeyTheme.Rgb(useDark ? 0x272D36 : 0xFFFEFB)
+                    && Field<ProgressBar>(progress, "bar").Value == 78 && SoftKeyTheme.Dark == useDark,
+                    "the actual installer progress window uses the requested theme while reporting progress");
+                if (output != null) Render(window, Path.Combine(output, useDark ? "uppdatering.png" : "uppdatering-ljust.png"));
+            }
+            finally { window.Close(); }
+        }
+    }
+
     static void ThemeChecks(string output)
     {
+        CheckInstallPalette(output);
         var dir = Directory.CreateTempSubdirectory("SoftKey-theme-");
         var storage = new JsonFileStorage(dir.FullName);
         File.WriteAllText(Path.Combine(dir.FullName, "settings.json"), "{\"AlwaysOnTop\":false,\"DwellMs\":800}");
@@ -90,6 +137,7 @@ static partial class StartupChecks
             Check(((SolidColorBrush)letter.Background).Color == sample.Color &&
                 ((SolidColorBrush)letter.Foreground).Color == SoftKeyTheme.Rgb(0xF4F7FA),
                 "the existing letter key matches the preview after Apply");
+            CheckThemeFrame(keyboard, 0x004D4239);
             Capture(keyboard, "tangentbord");
             var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
             var keyA = keys.Single(p => p.Key.Label == "a");
@@ -98,14 +146,34 @@ static partial class StartupChecks
             var keyEnter = keys.Single(p => p.Key.Label == "Enter");
             var heldShift = keys.First(p => p.Key.Label == "Sft");
             var lockedShift = keys.Last(p => p.Key.Label == "Sft");
+            var symbol = keys.Single(p => p.Key.Label == "2");
+            static double Ratio(Brush a, Brush b) => Contrast(Luminance(a), Luminance(b));
+            foreach (var key in new[] { keyA, keyEnter, symbol, heldShift })
+            {
+                foreach (var state in new[] { (false, false), (true, false), (true, true) })
+                {
+                    Call(keyboard, "UpdateKeyVisual", key.Key, state.Item1, state.Item2);
+                    var button = key.Value;
+                    double text = Ratio(button.Foreground, button.Background);
+                    double border = Ratio(button.BorderBrush, button.Background);
+                    Check(text >= 4.5 && (!state.Item1 || border >= 3),
+                        $"dark {key.Key.Label}, hover={state.Item1}, pressed={state.Item2}: text {text:F2}, outline {border:F2}");
+                    if (key.Key == symbol.Key)
+                    {
+                        var corner = (TextBlock)button.Template.FindName("BottomRightLegend", button);
+                        Check(Ratio(corner.Foreground, button.Background) >= 4.5, "AltGr corner ink remains readable");
+                    }
+                }
+                Call(keyboard, "UpdateKeyVisual", key.Key, false, false);
+            }
             var heldSet = Field<HashSet<KeyDef>>(keyboard, "held");
             var lockedSet = Field<HashSet<KeyDef>>(keyboard, "lockedModifiers");
             Call(keyboard, "UpdateKeyVisual", keyA.Key, true, false);
             Check(((SolidColorBrush)keyA.Value.Background).Color == SoftKeyTheme.Rgb(0x38414F)
                 && ((SolidColorBrush)keyA.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
-                && ((SolidColorBrush)keyA.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x6B788B)
+                && ((SolidColorBrush)keyA.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x8394AB)
                 && (bool)keyA.Value.GetValue(SoftKeyKeyDesign.KeyHoveredProperty),
-                "dark mode hover uses Alt C graphite lift with white text and crisp border");
+                "dark mode hover uses graphite with white text and crisp border");
             Call(keyboard, "UpdateKeyVisual", keyS.Key, true, true);
             Check(((SolidColorBrush)keyS.Value.Background).Color == SoftKeyTheme.Rgb(0x225D8E)
                 && ((SolidColorBrush)keyS.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
@@ -114,7 +182,7 @@ static partial class StartupChecks
                 && (bool)keyS.Value.GetValue(SoftKeyKeyDesign.KeyPressedProperty),
                 "dark mode click uses Alt C blue confirmation with light indicator and press shift");
             Call(keyboard, "UpdateKeyVisual", keyEnter.Key, true, false);
-            Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x3084C4),
+            Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x2777B3),
                 "dark mode Enter hover visibly lifts");
             Call(keyboard, "UpdateKeyVisual", keyEnter.Key, true, true);
             Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x16456C),
@@ -126,6 +194,11 @@ static partial class StartupChecks
             Call(keyboard, "UpdateKeyVisual", heldShift.Key, false, false);
             Call(keyboard, "UpdateKeyVisual", lockedShift.Key, false, false);
             Call(keyboard, "UpdateKeyVisual", keyD.Key, false, false);
+            Check(new[] { heldShift, lockedShift }.All(p =>
+                Ratio(p.Value.Foreground, p.Value.Background) >= 4.5 &&
+                Ratio(p.Value.BorderBrush, p.Value.Background) >= 3 &&
+                Ratio((Brush)p.Value.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty), p.Value.Background) >= 3),
+                "held and locked modifiers retain distinct readable labels, borders and indicators");
             Capture(keyboard, "tangentbord-hover-klick");
             heldSet.Remove(heldShift.Key);
             heldSet.Remove(lockedShift.Key);
@@ -171,12 +244,51 @@ static partial class StartupChecks
             Check(options.IsVisible && ((SolidColorBrush)options.Foreground).Color == SoftKeyTheme.Rgb(0xF4F7FA),
                 "new settings dialogs use the selected palette");
             Capture(options, "installningar");
+            var tabs = Descendants<TabControl>(options).Single();
+            foreach (int i in new[] { 1, 2, 3 })
+            {
+                tabs.SelectedIndex = i;
+                Pump(350);
+                Capture(options, "installningar-" + i);
+            }
+            var preview = Descendants<KeyboardMenuPreview>(options).Single();
+            var above = Descendants<RadioButton>(options).Single(r => r.GroupName == "DesktopMenuPlacement" && r.IsChecked != true);
+            var menu = Field<Border>(preview, "menu");
+            var toolbar = Field<Border>(preview, "toolbar");
+            var tray = Field<Border>(preview, "deck");
+            var drawing = (DrawingGroup)((DrawingBrush)tray.Background).Drawing;
+            var panel = (GeometryDrawing)drawing.Children[0];
+            Check(drawing.Children.Skip(1).Cast<GeometryDrawing>().All(cap => Ratio(cap.Pen.Brush, panel.Brush) >= 3),
+                "dark preview key outlines stand out against the keyboard tray");
+            bool separated = true;
+            foreach (var next in new[] { true, false, true })
+            {
+                Descendants<RadioButton>(options).Single(r => r.GroupName == above.GroupName && (r == above) == next).IsChecked = true;
+                for (int i = 0; i < 16; i++)
+                {
+                    Pump(22);
+                    if (menu.ActualWidth + toolbar.ActualWidth > preview.ActualWidth + 1
+                        && Canvas.GetTop(menu) + menu.ActualHeight > Canvas.GetTop(toolbar) + 1)
+                        separated = false;
+                }
+            }
+            Check(separated && Canvas.GetTop(menu) < Canvas.GetTop(toolbar),
+                "menu placement keeps both strips apart throughout the animation");
+            Capture(options, "meny-ovanfor");
             options.Close();
             Pump();
             Call(keyboard, "OpenDragKeySettings");
             Pump();
             var dragSettings = Field<DragKeySettingsWindow>(keyboard, "dragKeySettingsWin");
             Capture(dragSettings, "dragkey-installningar-mork");
+            var placement = Field<DragKeyPlacementPreview>(dragSettings, "placementPreview");
+            placement.Hover(DragKeyPlacement.Right);
+            Pump();
+            Capture(dragSettings, "dragkey-hovring");
+            Check(placement.Hovered == DragKeyPlacement.Right && !placement.IsHitTestVisible
+                && !Descendants<Button>(dragSettings).Single(b => Equals(b.Content, "Verkställ")).IsEnabled,
+                "dark placement hover previews the target without editing the saved choice");
+            placement.Hover(null);
             var dragTabs = Descendants<TabControl>(dragSettings).Single();
             dragTabs.SelectedIndex = 1;
             Pump(150);
@@ -218,6 +330,7 @@ static partial class StartupChecks
             Pump();
             Check(!dialog.IsVisible && !cfg.DarkTheme && !SoftKeyTheme.Dark && surface.Color == SoftKeyTheme.Rgb(0xF4F3EF)
                 && !storage.Load("settings.json", new Settings()).DarkTheme, "OK saves light again and closes");
+            CheckThemeFrame(keyboard, 0x00A4B0B5);
             Capture(keyboard, "ljust");
             var lightEmoji = EmojiRenderer.Render("😊", 24, 1.0, color: false);
             if (lightEmoji != null)
