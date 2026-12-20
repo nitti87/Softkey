@@ -173,6 +173,37 @@ static partial class StartupChecks
             Capture(options, "installningar");
             options.Close();
             Pump();
+            Call(keyboard, "OpenDragKeySettings");
+            Pump();
+            var dragSettings = Field<DragKeySettingsWindow>(keyboard, "dragKeySettingsWin");
+            Capture(dragSettings, "dragkey-installningar-mork");
+            var dragTabs = Descendants<TabControl>(dragSettings).Single();
+            dragTabs.SelectedIndex = 1;
+            Pump(150);
+            Capture(dragSettings, "dragkey-panel-mork");
+            dragSettings.Close();
+            Pump();
+            Click(Field<Button[]>(keyboard, "menuHeaders")[0]);
+            Pump();
+            Capture(Field<Border>(keyboard, "menuPanel"), "arkiv-meny-mork");
+            Call(keyboard, "CloseMenu");
+            Pump();
+            var previewToolbar = new DragKeyWindow(() => { }, () => { }, () => { }, () => { });
+            try
+            {
+                previewToolbar.SetDragOptions(right: true, middle: true);
+                previewToolbar.Refresh(true, MouseAction.Drag, dragging: false, actionsAvailable: true);
+                ShowOffscreen(previewToolbar);
+                Pump();
+                Capture(previewToolbar, "dragkey-panel-tillstand-mork");
+                previewToolbar.Refresh(true, MouseAction.Right, dragging: false, actionsAvailable: true);
+                Pump();
+                Capture(previewToolbar, "dragkey-klick-mork");
+                previewToolbar.Refresh(false, MouseAction.Left, dragging: false, actionsAvailable: true);
+                Pump();
+                Capture(previewToolbar, "dragkey-pausad-mork");
+            }
+            finally { previewToolbar.CloseWithApplication(); }
             var failed = Open();
             using (File.Open(Path.Combine(dir.FullName, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
                 stages = Switch(failed, false, "ok");

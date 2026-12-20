@@ -241,12 +241,12 @@ sealed class DragKeyWindow : Window
             Native.ResizeWithoutActivation(window, bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
     }
 
-    static readonly Brush BlueFace = SoftKeyTheme.Paint(0xC5DDF0, 0x203D58), BlueEdge = SoftKeyTheme.Paint(0x245982, 0x73BEFF);
-    static readonly Brush ClickFace = SoftKeyTheme.Paint(0xD6E3EF, 0x354356), ClickEdge = SoftKeyTheme.Paint(0x385472, 0x96C5F1);
-    static readonly Brush DragFace = SoftKeyTheme.Paint(0xF3DFD2, 0x4A3330), DragEdge = SoftKeyTheme.Paint(0x965030, 0xF2A673);
-    static readonly Brush HeldDragFace = SoftKeyTheme.Paint(0xEBCCB3, 0x684436), PausedDot = SoftKeyTheme.Paint(0x948F86, 0xA5B3C5);
-    static readonly Brush PausedFace = SoftKeyTheme.Paint(0xE4E1DA, 0x242932), PausedEdge = SoftKeyTheme.Paint(0xCCC8BE, 0x414C59),
-        PausedText = SoftKeyTheme.Paint(0x8C8880, 0xA8B5C4);
+    static readonly Brush BlueFace = SoftKeyTheme.Paint(0xC5DDF0, 0x1F3B56), BlueEdge = SoftKeyTheme.Paint(0x245982, 0x5C9ED4);
+    static readonly Brush ClickFace = SoftKeyTheme.Paint(0xD6E3EF, 0x223E58), ClickEdge = SoftKeyTheme.Paint(0x385472, 0x72B8EE);
+    static readonly Brush DragFace = SoftKeyTheme.Paint(0xF3DFD2, 0x392C28), DragEdge = SoftKeyTheme.Paint(0x965030, 0xCE9370);
+    static readonly Brush HeldDragFace = SoftKeyTheme.Paint(0xEBCCB3, 0x4E3830), PausedDot = SoftKeyTheme.Paint(0x948F86, 0x7A8798);
+    static readonly Brush PausedFace = SoftKeyTheme.Paint(0xE4E1DA, 0x1B2028), PausedEdge = SoftKeyTheme.Paint(0xCCC8BE, 0x2E3540),
+        PausedText = SoftKeyTheme.Paint(0x8C8880, 0x8D99A9);
 
     readonly record struct VisualState(bool Enabled, MouseAction Selected, bool Dragging, bool ActionsAvailable,
         string MovingWindow, bool Resizing, bool KeyboardHidden, bool HeaderHidden, bool Docked, bool MovesToTop);
@@ -263,7 +263,8 @@ sealed class DragKeyWindow : Window
         autoClick.Foreground = SoftKeyKeyDesign.SlateAccentText;
         autoClick.Background = enabled ? autoClick.RestingFace : SoftKeyKeyDesign.LetterFace;
         autoClick.BorderBrush = enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateOutline : BlueEdge) : PausedEdge;
-        autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, enabled ? SoftKeyKeyDesign.SlateAccent : null);
+        autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty,
+            enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateAccent : SoftKeyKeyDesign.KeyActiveIndicator) : null);
         bool rightArmed = selected == MouseAction.Right;
         bool doubleArmed = selected == MouseAction.Double;
         bool dragArmed = MouseActionState.IsDragAction(selected);

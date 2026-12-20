@@ -5441,7 +5441,7 @@ static partial class StartupChecks
             Check(auto.Background == SoftKeyKeyDesign.LetterFace && auto.Foreground == SoftKeyKeyDesign.SlateAccentText
                 && ((DragKeyIconImage)((Viewbox)auto.Content).Child).Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: true)
                 && auto.Template.FindName("ActiveMark", auto) is Border { Height: 2 } activeMark
-                && activeMark.Background == SoftKeyKeyDesign.SlateAccent
+                && activeMark.Background == SoftKeyKeyDesign.KeyActiveIndicator
                 && power.Background == SoftKeyKeyDesign.LetterFace
                 && leftIcon.Background == SoftKeyKeyDesign.LetterFace
                 && liveGrid.Children.OfType<DragKeyButton>().Where(button => button.IsVisible).All(button =>

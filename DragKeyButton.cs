@@ -19,7 +19,7 @@ sealed class DragKeyButton : Button
     static readonly CornerRadius SignInFaceCornerRadius = new(8);
     static readonly ControlTemplate ButtonTemplate = CreateTemplate(FaceCornerRadius);
     static readonly ControlTemplate SignInButtonTemplate = CreateTemplate(SignInFaceCornerRadius);
-    static readonly Brush PointerHighlightBrush = SoftKeyTheme.Paint(0x285879, 0x96D3FF);
+    static readonly Brush PointerHighlightBrush = SoftKeyTheme.Paint(0x285879, 0xDCE6F2);
     static readonly DependencyProperty FaceInsetProperty = DependencyProperty.Register(
         nameof(FaceInset), typeof(Thickness), typeof(DragKeyButton), new PropertyMetadata(new Thickness()));
     readonly bool signIn;
@@ -181,8 +181,8 @@ sealed class DragKeyButton : Button
         target.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         target.AppendChild(faceWithShadow);
         template.VisualTree = target;
-        template.Triggers.Add(PointerState(IsMouseOverProperty, 0.16));
-        template.Triggers.Add(PointerState(ButtonBase.IsPressedProperty, 0.28));
+        template.Triggers.Add(PointerState(IsMouseOverProperty, 0.12));
+        template.Triggers.Add(PointerState(ButtonBase.IsPressedProperty, 0.24));
         return template;
 
         static MultiTrigger PointerState(DependencyProperty property, double opacity)

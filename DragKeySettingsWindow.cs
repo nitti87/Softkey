@@ -28,10 +28,11 @@ sealed class DragKeySettingsWindow : Window
         new PropertyMetadata(Visibility.Visible));
     static readonly Brush SelectedCardFill = SoftKeyPopupDesign.FieldSelected;
     static readonly Brush PresetIdleSurface = SoftKeyTheme.Paint(0xECE8DF, 0x313946);
-    static readonly Brush ClickLegendBrush = SoftKeyTheme.Paint(0x506D89, 0x87B2DD);
-    static readonly Brush DragLegendBrush = SoftKeyTheme.Paint(0xA45E3C, 0xE2A17B);
+    static readonly Brush AutoClickLegendBrush = SoftKeyTheme.Paint(0x285879, 0x72B8EE);
+    static readonly Brush ClickLegendBrush = SoftKeyTheme.Paint(0x506D89, 0x6B9FD0);
+    static readonly Brush DragLegendBrush = SoftKeyTheme.Paint(0xA45E3C, 0xC78C6B);
     static readonly Brush DockTabBorder = SoftKeyTheme.Paint(0xCFCBC2, 0x465264);
-    static readonly Brush DockTabEdgeHighlight = SoftKeyTheme.Paint(0x89BCE0, 0xA8DCFF);
+    static readonly Brush DockTabEdgeHighlight = SoftKeyTheme.Paint(0x89BCE0, 0x7BC1F8);
     static readonly ControlTemplate TopDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Top);
     static readonly ControlTemplate BottomDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Bottom);
     static readonly ControlTemplate LeftDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Left);
@@ -470,7 +471,7 @@ sealed class DragKeySettingsWindow : Window
 
     Border BuildPreviewCard()
     {
-        legend.Children.Add(LegendDot(SoftKeyPopupDesign.Accent, "Autoklick"));
+        legend.Children.Add(LegendDot(AutoClickLegendBrush, "Autoklick"));
         legend.Children.Add(LegendDot(ClickLegendBrush, "Klick"));
         legend.Children.Add(LegendDot(DragLegendBrush, "Håll / drag"));
         inspectReadout.TextAlignment = TextAlignment.Center;
@@ -549,7 +550,7 @@ sealed class DragKeySettingsWindow : Window
                 key.Height = small ? 33 : 39;
                 key.Margin = new Thickness(before, 0, 0, 0);
                 DragKeyButton.SetIconSize((Viewbox)key.Content, small);
-                key.BorderBrush = key.Parent == previewKeys && inspectedSymbol == info.Symbol ? SoftKeyPopupDesign.Accent : SoftKeyKeyDesign.Outline;
+                key.BorderBrush = key.Parent == previewKeys && inspectedSymbol == info.Symbol ? SoftKeyPopupDesign.ActionBorder : SoftKeyKeyDesign.Outline;
             }
         }
         ShowInspectedInfo(PreviewCatalog.FirstOrDefault(b => b.Symbol == inspectedSymbol));
@@ -579,7 +580,7 @@ sealed class DragKeySettingsWindow : Window
                     inspectedSymbol = inspectedSymbol == info.Symbol ? null : info.Symbol;
                     foreach (Button item in row.Children)
                         item.BorderBrush = item == key && inspectedSymbol != null
-                            ? SoftKeyPopupDesign.Accent : SoftKeyKeyDesign.Outline;
+                            ? SoftKeyPopupDesign.ActionBorder : SoftKeyKeyDesign.Outline;
                     ShowInspectedInfo(PreviewCatalog.FirstOrDefault(b => b.Symbol == inspectedSymbol));
                 };
             }
@@ -587,7 +588,7 @@ sealed class DragKeySettingsWindow : Window
         }
         var strip = new Border
         {
-            BorderBrush = SoftKeyKeyDesign.Outline, Background = SoftKeyKeyDesign.ModifierFace,
+            BorderBrush = SoftKeyKeyDesign.DockCapsuleBorder, Background = SoftKeyKeyDesign.DockCapsuleSurface,
             BorderThickness = new Thickness(1), Padding = new Thickness(6), CornerRadius = new CornerRadius(11),
             Child = row, IsHitTestVisible = marks == null
         };
@@ -600,7 +601,7 @@ sealed class DragKeySettingsWindow : Window
     {
         // Extend the dimension line for tiny gaps so that both arrowheads remain legible.
         double half = Math.Max(5, width / 2);
-        var ink = SoftKeyPopupDesign.Accent;
+        var ink = SoftKeyPopupDesign.ActionText;
         void Line(double x1, double y1, double x2, double y2) => canvas.Children.Add(new Line
         {
             X1 = center + x1, X2 = center + x2, Y1 = y1, Y2 = y2,
@@ -821,6 +822,7 @@ sealed class DragKeySettingsWindow : Window
             radio = new RadioButton
             {
                 GroupName = group,
+                Style = DockTabStyle,
                 Template = placement switch
                 {
                     DragKeyPlacement.Top => TopDockTabTemplate,
@@ -840,7 +842,7 @@ sealed class DragKeySettingsWindow : Window
 
     static RadioButton SizeOption(string name, string detail, bool compact)
     {
-        var dot = new Ellipse { Width = 10, Height = 10, Fill = SoftKeyPopupDesign.Accent, Visibility = Visibility.Hidden };
+        var dot = new Ellipse { Width = 8, Height = 8, Fill = SoftKeyPopupDesign.OnAccentText, Visibility = Visibility.Hidden };
         var ring = new Border
         {
             Width = 19, Height = 19, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1.6),
@@ -857,12 +859,12 @@ sealed class DragKeySettingsWindow : Window
             example.Children.Add(new Border
             {
                 Width = size, Height = size, Margin = new Thickness(1.5, 0, 1.5, 0),
-                Background = SoftKeyPopupDesign.CardSurface, BorderBrush = SoftKeyPopupDesign.ControlOutline,
+                Background = SoftKeyPopupDesign.CardSurface, BorderBrush = SoftKeyKeyDesign.Outline,
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3.5)
             });
         var strip = new Border
         {
-            Background = SoftKeyKeyDesign.ModifierFace, BorderBrush = SoftKeyPopupDesign.CardBorder,
+            Background = SoftKeyKeyDesign.DockCapsuleSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
             Padding = new Thickness(3, 4, 3, 4), Child = example
         };
@@ -885,11 +887,12 @@ sealed class DragKeySettingsWindow : Window
         option.Checked += (_, _) =>
         {
             dot.Visibility = Visibility.Visible;
-            ring.BorderBrush = SoftKeyPopupDesign.Accent;
+            ring.Background = ring.BorderBrush = SoftKeyPopupDesign.Accent;
         };
         option.Unchecked += (_, _) =>
         {
             dot.Visibility = Visibility.Hidden;
+            ring.Background = SoftKeyPopupDesign.CardSurface;
             ring.BorderBrush = SoftKeyPopupDesign.ControlOutline;
         };
         AutomationProperties.SetName(option, name);
@@ -930,6 +933,16 @@ sealed class DragKeySettingsWindow : Window
         focused.Setters.Add(new Setter(SoftKeyHoverTransition.BorderBrushProperty, SoftKeyPopupDesign.Accent, "Root"));
         template.Triggers.Add(focused);
         return template;
+    }
+
+    static readonly Style DockTabStyle = CreateDockTabStyle();
+
+    static Style CreateDockTabStyle()
+    {
+        var style = new Style(typeof(RadioButton));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, new Binding { Source = SoftKeyPopupDesign.PrimaryText }));
+        style.Seal();
+        return style;
     }
 
     static ControlTemplate CreateDockTabTemplate(DragKeyPlacement placement)
@@ -1061,7 +1074,7 @@ sealed class DragKeySettingsWindow : Window
 
         var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
         var hovered = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hovered.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyPopupDesign.Accent, "KeyFrame"));
+        hovered.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyPopupDesign.ActionBorder, "KeyFrame"));
         template.Triggers.Add(hovered);
         return template;
     }
@@ -1098,7 +1111,7 @@ sealed class DragKeySettingsWindow : Window
         };
         iconCanvas.Children.Add(new Path
         {
-            Data = Geometry.Parse(glyphData), Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 1.45,
+            Data = Geometry.Parse(glyphData), Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.45,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
         });
         DockPanel.SetDock(iconCanvas, Dock.Left);
@@ -1130,7 +1143,7 @@ sealed class DragKeySettingsWindow : Window
             Data = Geometry.Parse(right
                 ? "M 12.5,1.5 Q 23.5,1.5 23.5,13 V 14.5 H 12.5 Z"
                 : "M 10,6 A 2.5,2.5 0 0 1 15,6 V 12 A 2.5,2.5 0 0 1 10,12 Z"),
-            Fill = SoftKeyPopupDesign.Accent
+            Fill = DragLegendBrush
         });
         mouse.Children.Add(new Path
         {

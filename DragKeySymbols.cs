@@ -132,16 +132,16 @@ static class DragKeySymbols
             int rgb = color.R << 16 | color.G << 8 | color.B;
             var dark = SoftKeyTheme.Rgb(rgb switch
             {
-                0x27323B => 0xE2E9F1, 0x285879 => 0x7DC6FF, 0xFDFCFA => 0x242B35,
-                0xFFFEFB => 0x2B3440, 0xE2DED5 => 0x4B5564, 0x506D89 => 0x87B2DD,
-                0xA45E3C => 0xE2A17B, 0x74333F => 0xFA8575, _ => rgb
+                0x27323B => 0xDCE4EE, 0x285879 => 0x72B8EE, 0xFDFCFA => 0x1D232B,
+                0xFFFEFB => 0x222933, 0xE2DED5 => 0x455060, 0x506D89 => 0x6B9FD0,
+                0xA45E3C => 0xC78C6B, 0x74333F => 0xDF6D62, _ => rgb
             });
             if (paused)
             {
                 double luma = 0.21 * color.R + 0.72 * color.G + 0.07 * color.B;
                 color = Color.FromArgb(color.A, (byte)(0.52 * luma + 0.48 * 212),
                     (byte)(0.52 * luma + 0.48 * 208), (byte)(0.52 * luma + 0.48 * 200));
-                dark = SoftKeyTheme.Rgb(luma < 160 ? 0x98A6B7 : 0x28303C);
+                dark = SoftKeyTheme.Rgb(luma < 160 ? 0x7A8798 : 0x1F252E);
             }
             return previewDark is bool choice ? new SolidColorBrush(choice ? dark : color)
                 : SoftKeyTheme.Paint(color, dark);

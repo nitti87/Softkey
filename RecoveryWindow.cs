@@ -30,7 +30,15 @@ sealed record RecoveryStatusReport(
 
 sealed class RecoveryWindow : Window
 {
-    internal static readonly Geometry IconGeometry = Geometry.Parse("M 3,9 A 7,7 0 1 1 5,15 M 3,4 V 9 H 8 M 10,6 V 10 L 13,12");
+    internal static readonly Geometry IconGeometry = FrozenGeometry(
+        "M 3.0,5.8 A 5.8,5.8 0 1 1 4.0,11.8 M 3.0,3.1 V 5.8 H 5.7 M 8.4,5.0 V 8.0 L 10.6,9.5");
+
+    static Geometry FrozenGeometry(string data)
+    {
+        var geometry = Geometry.Parse(data);
+        geometry.Freeze();
+        return geometry;
+    }
 
     const string ShieldOkGlyph = "M 10,2 L 16,4.5 V 9.5 C 16,13.5 13.4,16.4 10,17.8 C 6.6,16.4 4,13.5 4,9.5 V 4.5 Z M 7.2,10 L 9.1,11.9 L 13,8";
     const string ShieldWarnGlyph = "M 10,2 L 16,4.5 V 9.5 C 16,13.5 13.4,16.4 10,17.8 C 6.6,16.4 4,13.5 4,9.5 V 4.5 Z M 10,6.8 V 10.6 M 10,13.3 V 13.6";
@@ -777,7 +785,7 @@ sealed class RecoveryWindow : Window
         {
             Width = 34, Height = 34, CornerRadius = new CornerRadius(8),
             Margin = new Thickness(0, 0, 11, 0), Background = SoftKeyPopupDesign.ActionSurface,
-            Child = Glyph("M 3,14 V 4 H 17 V 14 Z M 1,17 H 19", 17, SoftKeyPopupDesign.Accent, 1.6)
+            Child = Glyph("M 3,14 V 4 H 17 V 14 Z M 1,17 H 19", 17, SoftKeyPopupDesign.ActionText, 1.6)
         };
         DockPanel.SetDock(icon, Dock.Left);
         const string label = "Reservalternativ för Windows";
@@ -861,7 +869,7 @@ sealed class RecoveryWindow : Window
 
         var icon = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path));
         icon.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse(iconGeometry));
-        icon.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.Accent);
+        icon.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.ActionText);
         icon.SetValue(Shape.StrokeThicknessProperty, 1.5);
         icon.SetValue(Shape.StretchProperty, Stretch.Uniform);
         icon.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
@@ -937,14 +945,7 @@ sealed class RecoveryWindow : Window
         hoverLayer.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
         hoverLayer.SetValue(UIElement.IsHitTestVisibleProperty, false);
         hoverLayer.SetValue(UIElement.OpacityProperty, 0.0);
-        hoverLayer.SetValue(UIElement.EffectProperty, new DropShadowEffect
-        {
-            Color = SoftKeyTheme.Rgb(0x194965),
-            Opacity = 0.20,
-            BlurRadius = 8,
-            ShadowDepth = 2,
-            Direction = 270
-        });
+        hoverLayer.SetValue(UIElement.EffectProperty, SoftKeyTheme.Shadow(0.18, 0.44, blur: 8, depth: 2));
         var accentBar = new FrameworkElementFactory(typeof(Border));
         accentBar.SetValue(FrameworkElement.WidthProperty, 3.5);
         accentBar.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);

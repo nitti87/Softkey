@@ -213,7 +213,7 @@ sealed class DragKeyPlacementPreview : FrameworkElement
                 for (int i = 0; i < count; i++)
                 {
                     double span = row == 4 ? (i == 2 ? 5 : 1) : (i == 0 || i == count - 1 ? 1 + row * .5 : 1);
-                    var fill = row == 2 && i == count - 1 ? SoftKeyPopupDesign.Accent : SoftKeyKeyDesign.LetterFace;
+                    var fill = row == 2 && i == count - 1 ? SoftKeyKeyDesign.EnterFace : SoftKeyKeyDesign.LetterFace;
                     dc.DrawRoundedRectangle(fill, Outline, new Rect(x, 4 + row * 15, unit * span - 2, 13), 2, 2);
                     x += unit * span;
                 }
