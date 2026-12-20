@@ -259,18 +259,45 @@ static class Native
     internal static void MakePassiveOverlay(IntPtr h) =>
         SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x08000000 | 0x00000020); // WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
 
+    internal static void MakePassiveShadow(IntPtr h) =>
+        SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x08000000 | 0x00000020 | 0x00000080); // WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW
+
+    internal static void PlaceBehindWithoutActivation(IntPtr behind, IntPtr target, RECT targetBounds, int expandX, int expandY)
+    {
+        if (behind == IntPtr.Zero || target == IntPtr.Zero) return;
+        int left = targetBounds.Left - expandX;
+        int top = targetBounds.Top - expandY;
+        int width = (targetBounds.Right - targetBounds.Left) + 2 * expandX;
+        int height = (targetBounds.Bottom - targetBounds.Top) + 2 * expandY;
+        SetWindowPos(behind, target, left, top, width, height, 0x0010 | 0x0200); // SWP_NOACTIVATE | SWP_NOOWNERZORDER
+    }
+
     public const int WmSysCommand = 0x0112;
     public const int WmMouseActivate = 0x0021;
     public const int WmNcCalcSize = 0x0083;
     public const int WmNcHitTest = 0x0084;
     public const int WmNcPaint = 0x0085;
     public const int WmNcActivate = 0x0086;
+    public const int WmNcMouseMove = 0x00A0;
     public const int WmNcLButtonDblClk = 0x00A3;
     public const int WmNcRButtonUp = 0x00A5;
+    public const int WmMouseMove = 0x0200;
+    public const int WmNcMouseLeave = 0x02A2;
     public const int HtClient = 1, HtCaption = 2, HtTop = 12;
     public const int MaNoActivate = 3;
     public const int ScMinimize = 0xF020, ScMaximize = 0xF030, ScClose = 0xF060;
     const int DwmwaWindowCornerPreference = 33, DwmwaBorderColor = 34, DwmwcpRound = 2;
+    const uint TmeLeave = 0x00000002, TmeNonClient = 0x00000010;
+
+    [StructLayout(LayoutKind.Sequential)] struct TRACKMOUSEEVENT { public int cbSize; public uint dwFlags; public IntPtr hwndTrack; public uint dwHoverTime; }
+    [DllImport("user32.dll")] static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT lpEventTrack);
+
+    internal static bool TrackNonClientMouseLeave(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return false;
+        var track = new TRACKMOUSEEVENT { cbSize = Marshal.SizeOf<TRACKMOUSEEVENT>(), dwFlags = TmeLeave | TmeNonClient, hwndTrack = window };
+        return TrackMouseEvent(ref track);
+    }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 

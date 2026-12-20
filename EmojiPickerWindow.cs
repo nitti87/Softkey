@@ -16,8 +16,9 @@ sealed class EmojiPickerWindow : Window
 {
     static readonly Brush CategoryPillHover = SoftKeyTheme.Paint(Color.FromArgb(0xB8, 0xFD, 0xFC, 0xFA), SoftKeyTheme.Rgb(0x35495E));
     static readonly Brush FooterBorderBrush = SoftKeyTheme.Paint(0xD7D3CA, 0x39424D);
-    static readonly Brush DragGripBrush = SoftKeyTheme.Paint(0xC0BBB0, 0x657283);
-    static readonly Brush DragGripHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x97A7BA);
+    static readonly Brush DragGripBrush = SoftKeyTheme.Paint(0xC0BBB0, 0x8D9EB5);
+    static readonly Brush DragGripHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF);
+    static readonly Brush DragGripActiveBrush = SoftKeyTheme.Paint(0x285879, 0x96D3FF);
 
     readonly Action<string> insertEmoji;
     readonly bool colorEnabled;
@@ -546,7 +547,7 @@ sealed class EmojiPickerWindow : Window
     void RefreshDragGripVisual()
     {
         dragGripPill.Background = isMouseDragging
-            ? SoftKeyPopupDesign.Accent
+            ? DragGripActiveBrush
             : dragHeader.IsMouseOver && !closeButton.IsMouseOver
                 ? DragGripHoverBrush
                 : DragGripBrush;

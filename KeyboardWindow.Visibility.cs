@@ -28,6 +28,7 @@ partial class KeyboardWindow
             CloseEmojiPicker(restoreFocus: false);
             PauseFocusedSuggestions();
             keyboardHidden = true;
+            SetDesktopFrameHover(0);
             // Detach a docked toolbar before hiding its host, keeping the way back accessible.
             UpdateDragKeyPresentation();
             Hide();
@@ -123,6 +124,7 @@ partial class KeyboardWindow
     void SetTitleBarVisibility(bool visible)
     {
         if (desktopTitleBar != null) desktopTitleBar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        RefreshDesktopFrameHover(animate: false);
     }
 
     bool UpdateTitlelessFrame(IntPtr window)

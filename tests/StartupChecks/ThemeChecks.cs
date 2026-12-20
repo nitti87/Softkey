@@ -137,8 +137,39 @@ static partial class StartupChecks
             Check(((SolidColorBrush)letter.Background).Color == sample.Color &&
                 ((SolidColorBrush)letter.Foreground).Color == SoftKeyTheme.Rgb(0xF4F7FA),
                 "the existing letter key matches the preview after Apply");
-            CheckThemeFrame(keyboard, 0x004D4239);
+            CheckThemeFrame(keyboard, 0x00887262);
+            var titlePill = Field<Border>(keyboard, "desktopTitleBarDragPill");
+            var titleHoverOverlay = Field<Border>(keyboard, "desktopTitleBarHoverOverlay");
+            var titleSurfaceCheck = Field<Grid>(keyboard, "desktopTitleBarSurface");
+            var topEdgeHighlight = Field<Border>(keyboard, "desktopTopEdgeHighlight");
+            var rightEdgeHighlight = Field<Border>(keyboard, "desktopRightEdgeHighlight");
+            var leftEdgeHighlight = Field<Border>(keyboard, "desktopLeftEdgeHighlight");
+            var topRightCornerHighlight = Field<Border>(keyboard, "desktopTopRightCornerHighlight");
+            Check(titlePill.Width == 44 && titleHoverOverlay.Opacity == 0 && topEdgeHighlight.Opacity == 0
+                && titleSurfaceCheck.Background == SoftKeyPopupDesign.TitleBarSurface
+                && ((SolidColorBrush)SoftKeyPopupDesign.WindowBorder).Color == SoftKeyTheme.Rgb(0x627288),
+                "dark resting frame uses wider drag pill, hidden hover overlays and slate dialog border");
             Capture(keyboard, "tangentbord");
+            Call(keyboard, "SetDesktopFrameHover", Native.HtCaption);
+            Pump(200);
+            Check(titleHoverOverlay.Opacity == 1 && titlePill.Width == 56
+                && ((SolidColorBrush)titlePill.Background).Color == SoftKeyTheme.Rgb(0x96D3FF)
+                && topEdgeHighlight.Opacity >= 0.8,
+                "dark title bar hover lifts the surface, widens and illuminates the drag pill and top rim");
+            Capture(keyboard, "tangentbord-titel-hover");
+            Call(keyboard, "SetDesktopFrameHover", 14); // HTTOPRIGHT
+            Pump(200);
+            Check(topEdgeHighlight.Opacity == 1 && rightEdgeHighlight.Opacity == 1
+                && topRightCornerHighlight.Opacity == 1 && leftEdgeHighlight.Opacity == 0
+                && titleHoverOverlay.Opacity == 0,
+                "dark corner hover illuminates only the active edges and corner bracket");
+            Capture(keyboard, "tangentbord-kant-hover");
+            Call(keyboard, "SetDesktopFrameHover", 0);
+            Pump(200);
+            Check(titleHoverOverlay.Opacity == 0 && topEdgeHighlight.Opacity == 0
+                && titlePill.Width == 44
+                && titleSurfaceCheck.Background == SoftKeyPopupDesign.TitleBarSurface,
+                "clearing desktop frame hover restores the resting dark frame");
             var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
             var keyA = keys.Single(p => p.Key.Label == "a");
             var keyS = keys.Single(p => p.Key.Label == "s");
@@ -307,7 +338,30 @@ static partial class StartupChecks
                 previewToolbar.Refresh(true, MouseAction.Drag, dragging: false, actionsAvailable: true);
                 ShowOffscreen(previewToolbar);
                 Pump();
+                var dkFrame = (Border)previewToolbar.Surface;
+                var dkDots = Field<System.Windows.Shapes.Ellipse[]>(previewToolbar, "gripDots");
+                var dkHoverOverlay = Field<Border>(previewToolbar, "titleHoverOverlay");
+                var dkShadow = Field<Window>(previewToolbar, "shadow");
+                Check(((SolidColorBrush)dkFrame.BorderBrush).Color == SoftKeyTheme.Rgb(0x6A7B93)
+                    && ((SolidColorBrush)dkDots[0].Fill).Color == SoftKeyTheme.Rgb(0xBFCDE0)
+                    && previewToolbar.ActualWidth == DragKeySize.Normal.HorizontalWidth
+                    && previewToolbar.ActualHeight == DragKeySize.Normal.FloatingHeight
+                    && dkShadow is { IsVisible: true },
+                    "floating DragKey shows slate dark border, bright grip dots, unchanged size and passive shadow");
                 Capture(previewToolbar, "dragkey-panel-tillstand-mork");
+                Call(previewToolbar, "SetMoveAreaHovered", true);
+                Pump(200);
+                Check(((SolidColorBrush)dkFrame.BorderBrush).Color == SoftKeyTheme.Rgb(0x72B2E4)
+                    && dkHoverOverlay.Opacity == 1
+                    && ((SolidColorBrush)dkDots[0].Fill).Color == SoftKeyTheme.Rgb(0x96D3FF),
+                    "floating DragKey hover highlights border, title strip and grip dots");
+                Capture(previewToolbar, "dragkey-hover-mork");
+                Call(previewToolbar, "SetMoveAreaHovered", false);
+                Pump(200);
+                Check(((SolidColorBrush)dkFrame.BorderBrush).Color == SoftKeyTheme.Rgb(0x6A7B93)
+                    && dkHoverOverlay.Opacity == 0
+                    && ((SolidColorBrush)dkDots[0].Fill).Color == SoftKeyTheme.Rgb(0xBFCDE0),
+                    "leaving floating DragKey restores resting dark border and grip dots");
                 previewToolbar.Refresh(true, MouseAction.Right, dragging: false, actionsAvailable: true);
                 Pump();
                 Capture(previewToolbar, "dragkey-klick-mork");
@@ -331,6 +385,12 @@ static partial class StartupChecks
             Check(!dialog.IsVisible && !cfg.DarkTheme && !SoftKeyTheme.Dark && surface.Color == SoftKeyTheme.Rgb(0xF4F3EF)
                 && !storage.Load("settings.json", new Settings()).DarkTheme, "OK saves light again and closes");
             CheckThemeFrame(keyboard, 0x00A4B0B5);
+            Call(keyboard, "SetDesktopFrameHover", Native.HtCaption);
+            Pump();
+            Check(((SolidColorBrush)SoftKeyPopupDesign.WindowBorder).Color == SoftKeyTheme.Rgb(0xD9D7D0)
+                && Field<Border>(keyboard, "desktopTitleBarDragPill").Width == 38
+                && Field<Border>(keyboard, "desktopTitleBarHoverOverlay").Opacity == 0,
+                "light mode keeps the original dialog border, drag pill width and no hover overlay");
             Capture(keyboard, "ljust");
             var lightEmoji = EmojiRenderer.Render("😊", 24, 1.0, color: false);
             if (lightEmoji != null)

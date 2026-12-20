@@ -386,7 +386,7 @@ partial class KeyboardWindow
         var shell = new DockPanel { LastChildFill = true };
         shell.Children.Add(titleBar);
         shell.Children.Add(desktopBodyRoot);
-        return shell;
+        return BuildDesktopWindowChrome(shell);
     }
 
     bool IsHorizontalSuggestionPlacement => !secureMode && cfg.WordSuggestionPlacement is WordSuggestionPlacement.Top or WordSuggestionPlacement.Bottom;

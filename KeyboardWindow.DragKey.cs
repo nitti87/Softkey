@@ -164,6 +164,7 @@ partial class KeyboardWindow
         dragKeyDockPreview?.SetHeaderHidden(KeyboardHeaderHidden);
         RefreshParkedSignInAutoclick();
         if (secureMode) RefreshSignInGripVisual();
+        RefreshDesktopFrameHover();
         RefreshDragKeyStatus();
     }
 

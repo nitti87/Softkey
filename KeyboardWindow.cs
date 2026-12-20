@@ -622,6 +622,23 @@ partial class KeyboardWindow : Window
                 return new IntPtr(hit);
             }
         }
+        if (!secureMode && WindowStyle == WindowStyle.None && WindowState == WindowState.Normal)
+        {
+            if (message == Native.WmNcMouseMove)
+            {
+                if (!trackingNonClientLeave) trackingNonClientLeave = Native.TrackNonClientMouseLeave(window);
+                SetDesktopFrameHover(unchecked((int)wParam.ToInt64()));
+            }
+            else if (message == Native.WmNcMouseLeave)
+            {
+                trackingNonClientLeave = false;
+                SetDesktopFrameHover(0);
+            }
+            else if (message == Native.WmMouseMove && desktopHoverHitTest != 0)
+            {
+                SetDesktopFrameHover(0);
+            }
+        }
         if (!secureMode && message == Native.WmNcLButtonDblClk && wParam == new IntPtr(Native.HtCaption))
         {
             handled = true;
@@ -641,6 +658,7 @@ partial class KeyboardWindow : Window
         if (message == 0x0232)
         {
             nativeWindowMove = false; // WM_EXITSIZEMOVE
+            SetDesktopFrameHover(0);
             CompleteKeyboardTextResize();
             if (positionTrackingReady) SavePositionInBackground();
         }

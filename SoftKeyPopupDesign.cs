@@ -21,6 +21,7 @@ static class SoftKeyPopupDesign
     public static readonly Brush DialogFooter = SoftKeyKeyDesign.FunctionFace;
     public static readonly Brush CardSurface = SoftKeyKeyDesign.LetterFace;
     public static readonly Brush CardBorder = SoftKeyKeyDesign.MutedDivider;
+    public static readonly Brush WindowBorder = SoftKeyTheme.Paint(0xD9D7D0, 0x627288);
     public static readonly Brush Border = SoftKeyKeyDesign.Outline;
     public static readonly Brush ControlOutline = SoftKeyTheme.Paint(0x798389, 0x7C8DA0);
     public static readonly Brush PrimaryText = SoftKeyKeyDesign.PrimaryText;
@@ -243,8 +244,8 @@ static class SoftKeyPopupDesign
     public static Border SurfaceFrame(UIElement content, Brush surface) => new()
     {
         Margin = new Thickness(8), CornerRadius = new CornerRadius(FrameCornerRadius),
-        Background = surface, BorderBrush = CardBorder, BorderThickness = new Thickness(1),
-        Effect = SoftKeyTheme.Shadow(0.18, 0.48),
+        Background = surface, BorderBrush = WindowBorder, BorderThickness = new Thickness(1),
+        Effect = SoftKeyTheme.Shadow(0.18, 0.62),
         Child = content
     };
 

@@ -5,6 +5,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Runtime.InteropServices;
 
 // The toolbar only displays state and raises actions. KeyboardWindow owns all click behaviour.
@@ -44,9 +46,14 @@ sealed class DragKeyWindow : Window
     bool compactSignIn;
     double dockScale = 1;
     readonly Border title;
+    readonly Border titleHoverOverlay;
     readonly DragKeyButtonGrid buttons;
     readonly UniformGrid grip;
+    readonly System.Windows.Shapes.Ellipse[] gripDots = new System.Windows.Shapes.Ellipse[6];
     readonly Grid body;
+    bool moveAreaHovered;
+    DragKeyShadowWindow shadow;
+    bool syncingShadow;
     DragKeySize size = DragKeySize.Normal;
     bool isSmall;
     int buttonGap = Settings.DefaultDragKeyButtonGap;
@@ -95,15 +102,40 @@ sealed class DragKeyWindow : Window
         titleLabel.Children.Add(hiddenKeyboardStatus);
         titleContent.Children.Add(titleLabel);
         grip = new UniformGrid { Columns = 2, Rows = 3, Width = 8, Height = 10, Margin = new Thickness(12, 0, 0, 0) };
-        for (int i = 0; i < 6; i++) grip.Children.Add(new System.Windows.Shapes.Ellipse
-            { Width = 2, Height = 2, Fill = SoftKeyTheme.Paint(0x9A958C, 0x9BA7B8) });
+        for (int i = 0; i < 6; i++)
+        {
+            var dot = new System.Windows.Shapes.Ellipse { Width = 2, Height = 2, Fill = GripDotBrush };
+            gripDots[i] = dot;
+            grip.Children.Add(dot);
+        }
         Grid.SetColumn(grip, 1);
         titleContent.Children.Add(grip);
+        titleContent.Margin = new Thickness(6, 2, 6, 2);
+        titleHoverOverlay = new Border
+        {
+            CornerRadius = new CornerRadius(7, 7, 0, 0),
+            Background = FloatingTitleHoverOverlayBrush,
+            Opacity = 0,
+            IsHitTestVisible = false
+        };
+        var titleTopSheen = new Border
+        {
+            Height = 1,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(6, 0, 6, 0),
+            Background = FloatingTopSheenBrush,
+            IsHitTestVisible = false
+        };
+        var titleHost = new Grid();
+        titleHost.Children.Add(titleHoverOverlay);
+        titleHost.Children.Add(titleTopSheen);
+        titleHost.Children.Add(titleContent);
         title = new Border
         {
             Height = size.TitleHeight, CornerRadius = new CornerRadius(7, 7, 0, 0),
-            Background = SoftKeyKeyDesign.FunctionFace, Padding = new Thickness(6, 2, 6, 2),
-            Cursor = Cursors.SizeAll, Child = titleContent
+            Background = SoftKeyKeyDesign.FunctionFace,
+            BorderBrush = FloatingTitleDividerBrush, BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(0), Cursor = Cursors.SizeAll, Child = titleHost
         };
         buttons = new DragKeyButtonGrid
         {
@@ -134,9 +166,11 @@ sealed class DragKeyWindow : Window
         {
             Cursor = Cursors.SizeAll, CornerRadius = PanelCornerRadius,
             Background = SoftKeyKeyDesign.WindowSurface,
-            BorderBrush = SoftKeyKeyDesign.Outline, BorderThickness = new Thickness(1), Child = body
+            BorderBrush = FloatingBorderBrush, BorderThickness = new Thickness(1), Child = body
         };
         Content = Surface;
+        Surface.MouseEnter += (_, e) => UpdateMoveAreaHover(e.OriginalSource as DependencyObject);
+        Surface.MouseLeave += (_, _) => { if (!backgroundPress.HasValue) SetMoveAreaHovered(false); };
         Surface.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (!BeginBackgroundPress(e.OriginalSource as DependencyObject,
@@ -146,6 +180,7 @@ sealed class DragKeyWindow : Window
         };
         Surface.PreviewMouseMove += (_, e) =>
         {
+            UpdateMoveAreaHover(e.OriginalSource as DependencyObject);
             if (backgroundPress.HasValue && ContinueBackgroundPress(Surface.PointToScreen(e.GetPosition(Surface)),
                 e.LeftButton == MouseButtonState.Pressed)) e.Handled = true;
         };
@@ -155,7 +190,7 @@ sealed class DragKeyWindow : Window
             ClearBackgroundPress();
             e.Handled = true;
         };
-        Surface.LostMouseCapture += (_, _) => backgroundPress = null;
+        Surface.LostMouseCapture += (_, _) => { backgroundPress = null; if (!Surface.IsMouseOver) SetMoveAreaHovered(false); };
         autoClick.Click += (_, _) => toggleAutoClick();
         rightClick.Click += (_, _) => toggleRightClick();
         doubleClick.Click += (_, _) => toggleDoubleClick();
@@ -173,7 +208,15 @@ sealed class DragKeyWindow : Window
             Native.NoActivate(handle);
             HwndSource.FromHwnd(handle).AddHook(FilterWindowMessages);
         };
-        Loaded += (_, _) => ApplyScreenBounds();
+        SoftKeyTheme.Changed += OnThemeChanged;
+        Loaded += (_, _) => { ApplyScreenBounds(); SyncShadow(); };
+        IsVisibleChanged += (_, _) => SyncShadow();
+        Closed += (_, _) =>
+        {
+            SoftKeyTheme.Changed -= OnThemeChanged;
+            shadow?.Close();
+            shadow = null;
+        };
         // Keep the resume button available until SoftKey itself exits.
         Closing += (_, e) => e.Cancel = !allowClose;
     }
@@ -194,6 +237,7 @@ sealed class DragKeyWindow : Window
                 var bounds = DragKeyScreenBounds.ConstrainToWorkArea(Marshal.PtrToStructure<Native.RECT>(data));
                 Marshal.StructureToPtr(bounds, data, false);
                 MovingBounds?.Invoke(new Rect(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top));
+                SyncShadow(bounds);
                 handled = true;
                 return new IntPtr(1);
             }
@@ -224,6 +268,7 @@ sealed class DragKeyWindow : Window
                 }
             }
         }
+        if (message == 0x0047) SyncShadow(); // WM_WINDOWPOSCHANGED
         if (message is 0x007E or 0x001A or 0x02E0) // Display/work-area changes can make the previous position unreachable.
             Dispatcher.BeginInvoke(new Action(ApplyScreenBounds));
         if (message != Native.WmMouseActivate) return IntPtr.Zero;
@@ -241,6 +286,14 @@ sealed class DragKeyWindow : Window
             Native.ResizeWithoutActivation(window, bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
     }
 
+    static readonly Brush FloatingBorderBrush = SoftKeyTheme.Paint(0xB0B3B2, 0x6A7B93);
+    static readonly Brush FloatingHoverBorderBrush = SoftKeyTheme.Paint(0xB0B3B2, 0x72B2E4);
+    static readonly Brush FloatingTitleDividerBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x3F4A59));
+    static readonly Brush FloatingTitleHoverDividerBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x4F6782));
+    static readonly Brush FloatingTitleHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x27313E));
+    static readonly Brush FloatingTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x18, 255, 255, 255));
+    static readonly Brush GripDotBrush = SoftKeyTheme.Paint(0x9A958C, 0xBFCDE0);
+    static readonly Brush GripDotHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF);
     static readonly Brush BlueFace = SoftKeyTheme.Paint(0xC5DDF0, 0x1F3B56), BlueEdge = SoftKeyTheme.Paint(0x245982, 0x5C9ED4);
     static readonly Brush ClickFace = SoftKeyTheme.Paint(0xD6E3EF, 0x223E58), ClickEdge = SoftKeyTheme.Paint(0x385472, 0x72B8EE);
     static readonly Brush DragFace = SoftKeyTheme.Paint(0xF3DFD2, 0x392C28), DragEdge = SoftKeyTheme.Paint(0x965030, 0xCE9370);
@@ -395,11 +448,113 @@ sealed class DragKeyWindow : Window
     {
         backgroundPress = null;
         if (Mouse.Captured == Surface) Mouse.Capture(null);
+        if (!Surface.IsMouseOver) SetMoveAreaHovered(false);
+    }
+
+    void UpdateMoveAreaHover(DependencyObject source)
+        => SetMoveAreaHovered(!isDocked && !autoClickOnly && SoftKeyTheme.Dark && IsBackgroundSource(source));
+
+    internal void SetMoveAreaHovered(bool hovered)
+    {
+        bool active = hovered && !isDocked && !autoClickOnly && SoftKeyTheme.Dark;
+        moveAreaHovered = active;
+        if (!isDocked) ((Border)Surface).BorderBrush = active ? FloatingHoverBorderBrush : FloatingBorderBrush;
+        title.BorderBrush = active ? FloatingTitleHoverDividerBrush : FloatingTitleDividerBrush;
+        var dotFill = active ? GripDotHoverBrush : GripDotBrush;
+        foreach (var dot in gripDots) if (dot != null) dot.Fill = dotFill;
+
+        double target = active ? 1.0 : 0.0;
+        double from = titleHoverOverlay.Opacity;
+        var duration = SoftKeyHoverTransition.Duration;
+        if (!IsLoaded || duration == TimeSpan.Zero || Math.Abs(from - target) <= 0.01)
+        {
+            titleHoverOverlay.BeginAnimation(OpacityProperty, null);
+            titleHoverOverlay.Opacity = target;
+            return;
+        }
+        titleHoverOverlay.Opacity = target;
+        titleHoverOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(from, target, duration)
+        {
+            EasingFunction = SoftKeyHoverTransition.Easing(),
+            FillBehavior = FillBehavior.Stop
+        });
+    }
+
+    void OnThemeChanged()
+    {
+        if (Dispatcher.HasShutdownStarted) return;
+        SetMoveAreaHovered(moveAreaHovered && SoftKeyTheme.Dark);
+        SyncShadow();
+    }
+
+    const double ShadowMarginDip = 18;
+
+    void SyncShadow(Native.RECT? overrideBounds = null)
+    {
+        if (syncingShadow || Dispatcher.HasShutdownStarted) return;
+        bool wantShadow = !autoClickOnly && !isDocked && IsVisible && SoftKeyTheme.Dark && WindowState == WindowState.Normal;
+        if (!wantShadow)
+        {
+            if (shadow is { IsVisible: true }) shadow.Hide();
+            return;
+        }
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        Native.RECT bounds;
+        if (overrideBounds.HasValue) bounds = overrideBounds.Value;
+        else if (!Native.GetWindowRect(handle, out bounds)) return;
+        syncingShadow = true;
+        try
+        {
+            shadow ??= new DragKeyShadowWindow();
+            var dpi = VisualTreeHelper.GetDpi(this);
+            int expandX = (int)Math.Round(ShadowMarginDip * dpi.DpiScaleX);
+            int expandY = (int)Math.Round(ShadowMarginDip * dpi.DpiScaleY);
+            shadow.Topmost = Topmost;
+            if (!shadow.IsVisible)
+            {
+                shadow.Width = Width + 2 * ShadowMarginDip;
+                shadow.Height = Height + 2 * ShadowMarginDip;
+                shadow.Left = Left - ShadowMarginDip;
+                shadow.Top = Top - ShadowMarginDip;
+                shadow.Show();
+            }
+            Native.PlaceBehindWithoutActivation(new WindowInteropHelper(shadow).Handle, handle, bounds, expandX, expandY);
+        }
+        finally { syncingShadow = false; }
+    }
+
+    sealed class DragKeyShadowWindow : Window
+    {
+        public DragKeyShadowWindow()
+        {
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = ShowActivated = Focusable = IsHitTestVisible = false;
+            Background = Brushes.Transparent;
+            Content = new Border
+            {
+                Margin = new Thickness(ShadowMarginDip),
+                CornerRadius = PanelCornerRadius,
+                Background = SoftKeyKeyDesign.WindowSurface,
+                Effect = new DropShadowEffect
+                {
+                    Color = Colors.Black,
+                    BlurRadius = 22,
+                    ShadowDepth = 5,
+                    Direction = 270,
+                    Opacity = 0.72
+                }
+            };
+            SourceInitialized += (_, _) => Native.MakePassiveShadow(new WindowInteropHelper(this).Handle);
+        }
     }
 
     public void SetDockLayout(bool docked, bool vertical)
     {
         isDocked = docked;
+        if (docked) SetMoveAreaHovered(false);
         title.Visibility = docked ? Visibility.Collapsed : Visibility.Visible;
         title.Height = size.TitleHeight;
         body.RowDefinitions[0].Height = new GridLength(docked ? 0 : size.TitleHeight);
@@ -411,7 +566,8 @@ sealed class DragKeyWindow : Window
         var frame = (Border)Surface;
         frame.Background = framelessSignInDock ? Brushes.Transparent
             : docked ? SoftKeyKeyDesign.DockCapsuleSurface : SoftKeyKeyDesign.WindowSurface;
-        frame.BorderBrush = docked ? SoftKeyKeyDesign.DockCapsuleBorder : SoftKeyKeyDesign.Outline;
+        frame.BorderBrush = docked ? SoftKeyKeyDesign.DockCapsuleBorder
+            : moveAreaHovered && SoftKeyTheme.Dark && !autoClickOnly ? FloatingHoverBorderBrush : FloatingBorderBrush;
         frame.BorderThickness = new Thickness(framelessSignInDock ? 0 : 1);
         buttons.Margin = framelessSignInDock ? new Thickness(2) : size.PanelMargin;
         FitButtons();
@@ -419,6 +575,7 @@ sealed class DragKeyWindow : Window
         Surface.Width = docked ? dockedVertically ? size.SideWidth : size.HorizontalWidth : double.NaN;
         Surface.Height = docked ? dockedVertically ? SidePanelHeight : size.TopHeight : double.NaN;
         UpdateSurfaceScale();
+        SyncShadow();
     }
 
     public void SetDragOptions(bool right, bool middle)
