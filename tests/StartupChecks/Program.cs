@@ -5173,6 +5173,7 @@ static partial class StartupChecks
             var diagram = Field<DragKeyPlacementPreview>(dialog, "placementPreview");
             var bottomChoice = PlacementChoice("Nedanför");
             var bottomOrigin = bottomChoice.PointToScreen(default);
+            var bottomInDialog = bottomChoice.TranslatePoint(default, dialog);
             var applyOrigin = sizeApply.PointToScreen(default);
             var initialDialogSize = dialog.RenderSize;
             bottomChoice.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
@@ -5258,7 +5259,30 @@ static partial class StartupChecks
             dkTabs.SelectedIndex = 0;
             frame.Width = originalWidth;
             FinishTabTransition();
-            Check(bottomChoice.PointToScreen(default) == bottomOrigin, "widening restores the placement target");
+            // A taller narrow layout can move the entire window up to stay in the work area.
+            void CheckRestoredPlacement()
+            {
+                var restored = bottomChoice.TranslatePoint(default, dialog);
+                Check(dialog.RenderSize == initialDialogSize && bottomChoice.IsVisible && restored == bottomInDialog
+                    && PlacementChoice("Vänster").IsChecked == true,
+                    $"widening restores the placement target within the dialog (expected {bottomInDialog}, got {restored}, size {dialog.RenderSize})");
+            }
+            CheckRestoredPlacement();
+
+            var hwnd = new WindowInteropHelper(dialog).Handle;
+            Check(Native.GetWindowRect(hwnd, out var bounds), "DragKey dialog bounds are available");
+            Check(WindowPositioning.TryWorkArea(bounds, out var area)
+                && Native.MoveWithoutActivation(hwnd, bounds.Left, area.Bottom - (bounds.Bottom - bounds.Top)),
+                "DragKey dialog can be moved to the bottom of the work area");
+            Pump();
+            frame.Width = 350;
+            FinishTabTransition();
+            Check(Native.GetWindowRect(hwnd, out var narrowBounds)
+                && narrowBounds.Top >= area.Top && narrowBounds.Bottom <= area.Bottom,
+                "the taller narrow DragKey dialog stays inside the work area");
+            frame.Width = originalWidth;
+            FinishTabTransition();
+            CheckRestoredPlacement();
             Command(dialog, "Avbryt").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(!storage.Load("settings.json", new Settings()).SmallDragKeyIcons && UsesIconSize((Viewbox)leftIcon.Content, false),
                 "cancelling the size choice keeps the stored and live sizes");
