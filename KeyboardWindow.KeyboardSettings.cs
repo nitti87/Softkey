@@ -163,7 +163,7 @@ partial class KeyboardWindow
             SuppressCurrentDwell();
         }
         var theme = SignInThemeSettings.ReadInstalled() ?? SignInThemeSettings.Default;
-        var choice = theme.ToThemeChoice();
+        var choice = ThemeChoice.From(theme);
         if (choice != ThemeChoice.From(cfg) || SoftKeyTheme.Current != choice)
         {
             theme.ApplyTo(cfg);

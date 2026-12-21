@@ -84,7 +84,7 @@ partial class KeyboardWindow
         choice.CopyTo(cfg);
         if (useInstalledLayout)
         {
-            try { await StartupClient.ApplyThemeAsync(SignInThemeSettings.From(choice)); }
+            try { await StartupClient.ApplyThemeAsync(choice.ToSignIn()); }
             catch (InvalidOperationException ex)
             {
                 throw new InvalidOperationException($"Sparat för skrivbordet. {ex.Message}", ex);

@@ -363,7 +363,7 @@ partial class KeyboardWindow
                         throw new InvalidOperationException("Kunde inte spara tangentbordsinställningarna.");
                     if (syncSignIn)
                     {
-                        var signInTheme = SignInThemeSettings.From(ThemeChoice.From(cfg));
+                        var signInTheme = ThemeChoice.From(cfg).ToSignIn();
                         QueueSignInStep(part, "DragKeys storlek", new StartupRequest { SmallDragKeyIcons = cfg.SmallDragKeyIcons });
                         if (cfg.ShareKeyboardLayoutAtSignIn || cfg.ShareSecondaryKeyLegendsAtSignIn)
                             QueueSignInStep(part, "Tangentbordets layout, storlek, hörntecken och tema", new StartupRequest

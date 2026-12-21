@@ -23,6 +23,7 @@
     <Compile Include="../../AutoclickTimingSettings.cs" Link="AutoclickTimingSettings.cs" />
     <Compile Include="../../SignInDragKeySettings.cs" Link="SignInDragKeySettings.cs" />
     <Compile Include="../../SignInStartViewSettings.cs" Link="SignInStartViewSettings.cs" />
+    <Compile Include="../../SignInThemeSettings.cs" Link="SignInThemeSettings.cs" />
     <Compile Include="../../StartupConfiguration.cs" Link="StartupConfiguration.cs" />
     <Compile Include="../../StartupInstallation.cs" Link="StartupInstallation.cs" />
     <Compile Include="../../StartupModels.cs" Link="StartupModels.cs" />

@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
     [string]$SignToolPath
 )
@@ -152,6 +152,48 @@ function Initialize-DragKeySize {
     }
     finally { $key.Dispose() }
 }
+function ConvertTo-ThemeEnumIndex($value, [string[]]$names, [int]$maxValue) {
+    if ($value -is [int] -or $value -is [long]) {
+        if ($value -ge 0 -and $value -le $maxValue) { return [int]$value }
+        return 0
+    }
+    if ($value -is [string]) {
+        for ($i = 0; $i -lt $names.Length; $i++) {
+            if ($value -ieq $names[$i]) { return $i }
+        }
+    }
+    return 0
+}
+function Initialize-SignInTheme {
+    $key = $machine.CreateSubKey('SOFTWARE\SoftKey')
+    try {
+        if ($null -ne $key.GetValue('Theme')) { return }
+        foreach ($path in @($desktopSettingsPath, ($desktopSettingsPath + '.bak'))) {
+            $settings = Read-DesktopSettings $path
+            if ($null -eq $settings) { continue }
+            $dark = $settings.DarkTheme -is [bool] -and $settings.DarkTheme
+            $appearance = $settings.Appearance
+            $accent = 0; $contrast = 0; $feedback = 0
+            if ($null -ne $appearance) {
+                if ($appearance.FollowWindows -is [bool] -and $appearance.FollowWindows) {
+                    $personalize = $user.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Themes\Personalize')
+                    try {
+                        if ($null -ne $personalize -and $personalize.GetValue('AppsUseLightTheme') -eq 0) { $dark = $true }
+                        elseif ($null -ne $personalize -and $personalize.GetValue('AppsUseLightTheme') -eq 1) { $dark = $false }
+                    }
+                    finally { if ($null -ne $personalize) { $personalize.Dispose() } }
+                }
+                $accent = ConvertTo-ThemeEnumIndex $appearance.Accent @('Slate','Lavender','Petrol','Copper','Burgundy') 4
+                $contrast = ConvertTo-ThemeEnumIndex $appearance.Contrast @('Standard','Soft','Strong') 2
+                $feedback = ConvertTo-ThemeEnumIndex $appearance.Feedback @('Standard','Subtle','Clear') 2
+            }
+            $encoded = 0x1000 -bor ([int]$dark) -bor ($accent -shl 1) -bor ($contrast -shl 4) -bor ($feedback -shl 6)
+            $key.SetValue('Theme', $encoded, [Microsoft.Win32.RegistryValueKind]::DWord)
+            return
+        }
+    }
+    finally { $key.Dispose() }
+}
 try {
     if (Get-Process -Name SoftKey -ErrorAction SilentlyContinue) { throw 'Close SoftKey before updating.' }
     if ((Test-Path -LiteralPath (Join-Path $mainRoot '.update-pending.json')) -or
@@ -219,6 +261,7 @@ try {
     Initialize-KeyboardSpacing
     Initialize-AutoclickTiming
     Initialize-DragKeySize
+    Initialize-SignInTheme
     $keyboardAreaReady = Initialize-KeyboardArea
     [pscustomobject]@{Status='Installed';Time=(Get-Date).ToString('o');Desktop=$mainRoot;SeparateLoginUpdated=$context.Separate;
         ActiveLogin=$registeredExe;LoginSettingsPreserved=$true;KeyboardAreaAvailable=$keyboardAreaReady;

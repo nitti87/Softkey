@@ -6,6 +6,16 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
 {
     internal static ThemeChoice From(Settings settings) => new(settings.DarkTheme, settings.Appearance.Validated());
 
+    internal static ThemeChoice From(SignInThemeSettings theme) =>
+        new(theme.Dark, new ThemeOptions(false, theme.Accent, theme.Contrast, theme.Feedback).Validated());
+
+    internal SignInThemeSettings ToSignIn()
+    {
+        var resolved = Resolve();
+        var options = resolved.Options.Validated();
+        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback);
+    }
+
     internal void CopyTo(Settings settings)
     {
         settings.DarkTheme = Dark;

@@ -867,6 +867,7 @@ static class Program
             var initial = Position(target);
             Check((bool)Call(window, "BeginWindowDrag", target, Point(initial.X + 10, initial.Y + 10)), "own-window dwell move begins without mouse-button injection");
             ((DispatcherTimer)Get(window, "windowDragFallbackTimer")).Stop();
+            Call(window, "DisposeMenuDismissHook");
             cfg.GetType().GetProperty("AutoClick").SetValue(cfg, false);
             Check((bool)Call(window, "UpdateWindowDrag", Point(initial.X + 30, initial.Y + 30)) && Position(target) != initial,
                 "own-window dwell move reaches the new position");
@@ -923,6 +924,7 @@ static class Program
             var start = Bounds();
             Check((bool)Call(window, "BeginWindowDrag", toolbar, Point(start.Left + 10, start.Top + 10)), "the bounded DragKey dwell test starts an own-window move");
             ((DispatcherTimer)Get(window, "windowDragFallbackTimer")).Stop();
+            Call(window, "DisposeMenuDismissHook");
             cfg.GetType().GetProperty("AutoClick").SetValue(cfg, false);
             foreach (var candidate in candidates)
             {
@@ -1011,6 +1013,7 @@ static class Program
             var start = Bounds();
             Check((bool)Call(window, "BeginWindowDrag", window, Point(start.Left + 20, start.Top + 10)), "dwell move starts for boundary testing");
             ((DispatcherTimer)Get(window, "windowDragFallbackTimer")).Stop();
+            Call(window, "DisposeMenuDismissHook");
             cfg.GetType().GetProperty("AutoClick").SetValue(cfg, false);
             void MoveTopTo(int top) => Call(window, "UpdateWindowDrag", Point(start.Left + 20, top + 10));
             MoveTopTo(area.Top + threshold);
@@ -1061,6 +1064,7 @@ static class Program
                 Call(actions, "Select", Enum.Parse(assembly.GetType("MouseAction"), "Drag"));
                 Check((bool)Call(window, "BeginWindowDrag", toolbar, Point(lastOrigin.X + 10, lastOrigin.Y + 10)), side + " return test begins a floating DragKey move");
                 ((DispatcherTimer)Get(window, "windowDragFallbackTimer")).Stop();
+                Call(window, "DisposeMenuDismissHook");
                 cfg.GetType().GetProperty("AutoClick").SetValue(cfg, false);
                 var layout = (FrameworkElement)Get(window, "dragKeyLayout");
                 Point destination = layout.PointToScreen(side switch
@@ -1093,6 +1097,7 @@ static class Program
             Call(currentActions, "Select", Enum.Parse(assembly.GetType("MouseAction"), "Drag"));
             Call(window, "BeginWindowDrag", currentToolbar, Point(lastOrigin.X + 10, lastOrigin.Y + 10));
             ((DispatcherTimer)Get(window, "windowDragFallbackTimer")).Stop();
+            Call(window, "DisposeMenuDismissHook");
             currentCfg.GetType().GetProperty("AutoClick").SetValue(currentCfg, false);
             Call(window, "UpdateWindowDrag", Point(lastOrigin.X + 30, lastOrigin.Y + 30));
             Call(window, "CancelMouseAction");

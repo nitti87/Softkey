@@ -21,15 +21,6 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
 
     public static SignInThemeSettings Default => new(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard);
 
-    public static SignInThemeSettings From(ThemeChoice choice)
-    {
-        var resolved = choice.Resolve();
-        var options = resolved.Options.Validated();
-        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback);
-    }
-
-    public ThemeChoice ToThemeChoice() => new(Dark, new ThemeOptions(false, Accent, Contrast, Feedback).Validated());
-
     public void ApplyTo(Settings settings)
     {
         settings.DarkTheme = Dark;
