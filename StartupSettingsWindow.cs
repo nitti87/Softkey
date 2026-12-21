@@ -283,7 +283,7 @@ class StartupSettingsWindow : Window
         shieldCanvas.Children.Add(new Path
         {
             Data = Geometry.Parse("M 8,1.5 L 13.5,3.7 V 8.1 C 13.5,11.4 11.1,13.7 8,14.7 C 4.9,13.7 2.5,11.4 2.5,8.1 V 3.7 Z M 8,5.4 V 8.6 M 8,11.1 V 11.3"),
-            Stroke = SoftKeyPopupDesign.Accent,
+            Stroke = SoftKeyPopupDesign.IconAccent,
             StrokeThickness = 1.45,
             StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round,

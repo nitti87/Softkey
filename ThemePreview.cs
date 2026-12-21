@@ -9,7 +9,6 @@ static class ThemePreview
 {
     internal static DrawingImage Draw(ThemeChoice choice, Settings settings)
     {
-        bool dark = choice.Dark;
         Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, choice);
         var surface = Ink(SoftKeyKeyDesign.WindowSurface);
         var title = Ink(SoftKeyKeyDesign.FunctionFace);
@@ -62,7 +61,7 @@ static class ThemePreview
             {
                 bool on = symbol == DragKeySymbol.AutoClick && settings.AutoClick;
                 Box(on ? selected : face, new Rect(x, 53, 34, 33), 6, on ? active : line);
-                dc.DrawImage(DragKeySymbols.Draw(symbol, false, previewDark: dark), new Rect(x + 6, 58, 22, 22));
+                dc.DrawImage(DragKeySymbols.Draw(symbol, false, preview: choice), new Rect(x + 6, 58, 22, 22));
                 x += 39;
             }
             Box(title, new Rect(12, 101, 125, 265), 10, line);

@@ -106,7 +106,7 @@ sealed class ProfileRestoreProgressWindow : Window
         var icon = new Path
         {
             Data = Geometry.Parse(RestoreSyncGlyph),
-            Stroke = SoftKeyPopupDesign.ActionText,
+            Stroke = SoftKeyPopupDesign.IconAccent,
             StrokeThickness = 1.6,
             Width = 17, Height = 17, Stretch = Stretch.Uniform,
             StrokeLineJoin = PenLineJoin.Round,

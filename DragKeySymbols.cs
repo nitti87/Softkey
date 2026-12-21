@@ -8,9 +8,10 @@ static class DragKeySymbols
 {
     public const double NormalCanvasSize = 22, CompactCanvasSize = 20;
     public const double Width = NormalCanvasSize, Height = NormalCanvasSize;
-    static readonly Color ClickAccent = Color.FromRgb(0x50, 0x6D, 0x89);
-    static readonly Color DragAccent = Color.FromRgb(0xA4, 0x5E, 0x3C);
-    static readonly Color WarningAccent = Color.FromRgb(0x74, 0x33, 0x3F);
+    internal static readonly Brush AutoClickInk = SoftKeyTheme.Paint(0x285879, 0x72B8EE, ThemeInk.IconAccent);
+    internal static readonly Brush ClickInk = SoftKeyTheme.Paint(0x506D89, 0x6B9FD0, ThemeInk.IconDetail);
+    internal static readonly Brush DragInk = SoftKeyTheme.Paint(0xA45E3C, 0xC78C6B);
+    static readonly Brush WarningInk = SoftKeyTheme.Paint(0x74333F, 0xDF6D62);
     static readonly DrawingImage[] Active = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, false)).ToArray();
     static readonly DrawingImage[] Paused = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, true)).ToArray();
     static readonly DrawingImage[] Compact = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, false, compact: true)).ToArray();
@@ -122,40 +123,34 @@ static class DragKeySymbols
         SnapRect(drawing, ink, null, bar, bar.Width * 0.35);
     }
 
-    internal static DrawingImage Draw(DragKeySymbol symbol, bool paused, bool compact = false, bool ringOnly = false, bool? previewDark = null)
+    internal static DrawingImage Draw(DragKeySymbol symbol, bool paused, bool compact = false, bool ringOnly = false, ThemeChoice? preview = null)
     {
         double canvasSize = compact ? CompactCanvasSize : NormalCanvasSize;
         double c = canvasSize / 2;
 
-        Brush Paint(Color color)
+        Brush Paint(Brush source)
         {
-            int rgb = color.R << 16 | color.G << 8 | color.B;
-            var dark = SoftKeyTheme.Rgb(rgb switch
-            {
-                0x27323B => 0xDCE4EE, 0x285879 => 0x72B8EE, 0xFDFCFA => 0x1D232B,
-                0xFFFEFB => 0x222933, 0xE2DED5 => 0x455060, 0x506D89 => 0x6B9FD0,
-                0xA45E3C => 0xC78C6B, 0x74333F => 0xDF6D62, _ => rgb
-            });
             if (paused)
             {
+                // Disabled symbols stay neutral, even when the accent changes.
+                var color = ((SolidColorBrush)SoftKeyTheme.Sample(source, false)).Color;
                 double luma = 0.21 * color.R + 0.72 * color.G + 0.07 * color.B;
-                color = Color.FromArgb(color.A, (byte)(0.52 * luma + 0.48 * 212),
+                var muted = Color.FromArgb(color.A, (byte)(0.52 * luma + 0.48 * 212),
                     (byte)(0.52 * luma + 0.48 * 208), (byte)(0.52 * luma + 0.48 * 200));
-                dark = SoftKeyTheme.Rgb(luma < 160 ? 0x7A8798 : 0x1F252E);
+                source = SoftKeyTheme.Paint(muted, SoftKeyTheme.Rgb(luma < 160 ? 0x7A8798 : 0x1F252E));
             }
-            return previewDark is bool choice ? new SolidColorBrush(choice ? dark : color)
-                : SoftKeyTheme.Paint(color, dark);
+            return preview is ThemeChoice choice ? SoftKeyTheme.Sample(source, choice) : source;
         }
 
-        var ink = Paint(Color.FromRgb(0x27, 0x32, 0x3B));
+        var ink = Paint(SoftKeyTheme.Paint(0x27323B, 0xDCE4EE));
         if (symbol == DragKeySymbol.Keyboard) return KeyboardImage(canvasSize, ink);
 
-        var accent = Paint(Color.FromRgb(0x28, 0x58, 0x79));
-        var cardSurface = Paint(Color.FromRgb(0xFD, 0xFC, 0xFA));
-        var palmTint = Paint(Color.FromRgb(0xFF, 0xFE, 0xFB));
-        var hiddenHeaderTint = Paint(Color.FromRgb(0xE2, 0xDE, 0xD5));
-        var clickBrush = Paint(ClickAccent);
-        var dragBrush = Paint(DragAccent);
+        var accent = Paint(AutoClickInk);
+        var cardSurface = Paint(SoftKeyTheme.Paint(0xFDFCFA, 0x1D232B));
+        var palmTint = Paint(SoftKeyTheme.Paint(0xFFFEFB, 0x222933));
+        var hiddenHeaderTint = Paint(SoftKeyTheme.Paint(0xE2DED5, 0x455060));
+        var clickBrush = Paint(ClickInk);
+        var dragBrush = Paint(DragInk);
         Pen Line(Brush color, double width) => new(color, width)
         {
             StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
@@ -327,7 +322,7 @@ static class DragKeySymbols
                             stroke: dashed);
                         SnapRect(drawing, null, framePen, frameRect, radius);
                         drawing.Pop();
-                        drawing.DrawGeometry(null, Line(Paint(WarningAccent), compact ? 1.65 : 1.85), slashGeo);
+                        drawing.DrawGeometry(null, Line(Paint(WarningInk), compact ? 1.65 : 1.85), slashGeo);
                     }
                     break;
                 }
@@ -370,7 +365,7 @@ static class DragKeySymbols
 
                 case DragKeySymbol.Power:
                 {
-                    var warning = Paint(WarningAccent);
+                    var warning = Paint(WarningInk);
                     double r = compact ? 6.4 : 7.1, py = c + 0.7;
                     double startAngle = -128 * Math.PI / 180.0;
                     double endAngle = -52 * Math.PI / 180.0;

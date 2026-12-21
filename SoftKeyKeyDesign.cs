@@ -61,7 +61,7 @@ static class SoftKeyKeyDesign
     public static readonly Brush CapsInactiveIndicator = SoftKeyTheme.Paint(0x989B9A, 0x758190);
     public static readonly Brush EmptySuggestionFace = SoftKeyTheme.Paint(0xE0E9EF, 0x1F252E);
     public static readonly Brush EmptySuggestionBorder = SoftKeyTheme.Paint(0xE0E9EF, 0x2E3744);
-    public static readonly Brush EmptySuggestionLabel = SoftKeyTheme.Paint(0x194965, 0xB6C2D1);
+    public static readonly Brush EmptySuggestionLabel = SoftKeyTheme.Paint(0x194965, 0xB6C2D1, ThemeInk.Accent);
     public static readonly Brush TopSuggestionFace = SoftKeyTheme.Paint(0xFFFFFF, 0x25394B, ThemeInk.Accent);
 
     public static readonly DependencyProperty EdgeBrushProperty = DependencyProperty.RegisterAttached(

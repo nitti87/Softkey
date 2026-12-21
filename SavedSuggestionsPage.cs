@@ -286,7 +286,7 @@ sealed class SavedSuggestionsPage : UserControl
         var backContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         backContent.Children.Add(new Path
         {
-            Data = Geometry.Parse(BackChevronOutline), Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.6,
+            Data = Geometry.Parse(BackChevronOutline), Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.6,
             Width = 10, Height = 10, Stretch = Stretch.Uniform,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
@@ -762,7 +762,7 @@ sealed class SavedSuggestionsPage : UserControl
         };
         iconCanvas.Children.Add(new Path
         {
-            Data = Geometry.Parse(iconGeometry), Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.45,
+            Data = Geometry.Parse(iconGeometry), Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.45,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
         });
         DockPanel.SetDock(iconCanvas, Dock.Left);

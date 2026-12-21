@@ -134,7 +134,7 @@ sealed class PhoneNumberWindow : Window
     {
         Width = size, Height = size, Stretch = Stretch.Uniform, IsHitTestVisible = false,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.75,
+        Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.75,
         StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
         Data = Geometry.Parse(PhoneIconGeometry)
     };

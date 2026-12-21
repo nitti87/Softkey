@@ -289,7 +289,7 @@ sealed class EdgeLaunchSettingsPage : StackPanel
         icon.Padding = new Thickness(0);
         icon.MinWidth = 24;
         icon.Height = 28;
-        ((Path)icon.Child).Stroke = SoftKeyPopupDesign.PrimaryText;
+        ((Path)icon.Child).Stroke = SoftKeyPopupDesign.IconAccent;
         return icon;
     }
 

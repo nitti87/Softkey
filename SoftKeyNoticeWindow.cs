@@ -15,7 +15,7 @@ sealed class SoftKeyNoticeWindow : Window
             Text = message, FontSize = 13, Foreground = SoftKeyPopupDesign.PrimaryText,
             LineHeight = 20, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
         };
-        var card = SoftKeyPopupDesign.PromptCard(SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.ActionText, InfoShieldOutline, text);
+        var card = SoftKeyPopupDesign.PromptCard(SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.IconAccent, InfoShieldOutline, text);
         var ok = SoftKeyButtonDesign.Action("OK", true);
         ok.IsDefault = true; ok.IsCancel = true; ok.Click += (_, _) => Close();
         Content = SoftKeyPopupDesign.Frame(title,

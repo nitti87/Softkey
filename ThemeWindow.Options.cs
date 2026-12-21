@@ -190,7 +190,7 @@ sealed partial class ThemeWindow
             CornerRadius = new CornerRadius(8), Background = OptionSelectedFill,
             Opacity = 0, IsHitTestVisible = false
         };
-        var check = CheckGlyph(11, SoftKeyPopupDesign.ActionText, 2.2);
+        var check = CheckGlyph(11, SoftKeyPopupDesign.IconAccent, 2.2);
         check.Margin = new Thickness(5, 1, 0, 0);
         check.VerticalAlignment = VerticalAlignment.Center;
 

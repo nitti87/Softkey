@@ -105,7 +105,7 @@ sealed class EmojiPickerWindow : Window
         var searchIcon = new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse("M 11,11 L 15,15 M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7"),
-            Stroke = SoftKeyPopupDesign.ActionText,
+            Stroke = SoftKeyPopupDesign.IconAccent,
             StrokeThickness = 1.5,
             Stretch = Stretch.Uniform,
             StrokeStartLineCap = PenLineCap.Round,
@@ -778,7 +778,7 @@ sealed class EmojiPickerWindow : Window
         {
             bool active = category == activeCategory;
             SoftKeyHoverTransition.Apply(tab.Button, Control.BackgroundProperty, active ? SoftKeyPopupDesign.FieldSelected : Brushes.Transparent, animate: false);
-            tab.Button.Foreground = active ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.PrimaryText;
+            tab.Button.Foreground = active ? SoftKeyPopupDesign.IconAccent : SoftKeyPopupDesign.PrimaryText;
             AutomationProperties.SetItemStatus(tab.Button, active ? "Vald" : "");
             tab.Indicator.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         }

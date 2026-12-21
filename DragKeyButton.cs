@@ -19,7 +19,7 @@ sealed class DragKeyButton : Button
     static readonly CornerRadius SignInFaceCornerRadius = new(8);
     static readonly ControlTemplate ButtonTemplate = CreateTemplate(FaceCornerRadius);
     static readonly ControlTemplate SignInButtonTemplate = CreateTemplate(SignInFaceCornerRadius);
-    static readonly Brush PointerHighlightBrush = SoftKeyTheme.Paint(0x285879, 0xDCE6F2);
+    static readonly Brush PointerHighlightBrush = SoftKeyTheme.Paint(0x285879, 0xDCE6F2, ThemeInk.Accent);
     static readonly DependencyProperty FaceInsetProperty = DependencyProperty.Register(
         nameof(FaceInset), typeof(Thickness), typeof(DragKeyButton), new PropertyMetadata(new Thickness()));
     readonly bool signIn;

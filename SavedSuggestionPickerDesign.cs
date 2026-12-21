@@ -208,7 +208,7 @@ static class SavedSuggestionPickerDesign
         var icon = new Path
         {
             Data = Geometry.Parse("M 11,11 L 15,15 M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7"),
-            Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.5, Stretch = Stretch.Uniform,
+            Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.5, Stretch = Stretch.Uniform,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             Width = 15, Height = 15, Margin = new Thickness(10, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false
@@ -278,7 +278,7 @@ static class SavedSuggestionPickerDesign
         {
             Data = Geometry.Parse("M 8,1.5 L 14,4 V 8.3 C 14,12 11.4,14.7 8,16 C 4.6,14.7 2,12 2,8.3 V 4 Z M 5.4,8.6 L 7.2,10.4 L 10.8,6.7"),
             Width = 14, Height = 15, Stretch = Stretch.Uniform,
-            Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.5,
+            Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.5,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
         };
@@ -355,7 +355,7 @@ static class SavedSuggestionPickerDesign
             var tinyLock = new Path
             {
                 Width = 9, Height = 10, Stretch = Stretch.Uniform,
-                Stroke = SoftKeyPopupDesign.ActionText, Fill = SoftKeyPopupDesign.ActionText,
+                Stroke = SoftKeyPopupDesign.IconAccent, Fill = SoftKeyPopupDesign.IconAccent,
                 StrokeThickness = 1.2,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
@@ -437,7 +437,7 @@ static class SavedSuggestionPickerDesign
                     To = target, Duration = duration, EasingFunction = SoftKeyHoverTransition.Easing()
                 });
             }
-            arrow.Stroke = active ? SoftKeyPopupDesign.ActionText : SoftKeyPopupDesign.SecondaryText;
+            arrow.Stroke = active ? SoftKeyPopupDesign.IconAccent : SoftKeyPopupDesign.SecondaryText;
         }
         button.MouseEnter += (_, _) => { if (button.IsEnabled) UpdateCue(true); };
         button.MouseLeave += (_, _) => UpdateCue(button.IsKeyboardFocused && button.IsEnabled);

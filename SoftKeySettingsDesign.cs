@@ -22,7 +22,7 @@ static class SoftKeySettingsDesign
     static readonly Style HighlightedIconTileStyle = CreateAncestorCheckedStyle(typeof(Border),
         Border.BackgroundProperty, IconTileUnchecked, IconTileHighlightedChecked);
     static readonly Style IconGlyphStyle = CreateAncestorCheckedStyle(typeof(Path),
-        Shape.StrokeProperty, SoftKeyPopupDesign.SecondaryText, SoftKeyPopupDesign.ActionText);
+        Shape.StrokeProperty, SoftKeyPopupDesign.SecondaryText, SoftKeyPopupDesign.IconAccent);
 
     static Style CreateAncestorCheckedStyle(Type targetType, DependencyProperty property, Brush uncheckedBrush, Brush checkedBrush)
     {
@@ -186,7 +186,7 @@ static class SoftKeySettingsDesign
             amount.FontSize = 13;
             header.Children.Add(new TextBlock
             {
-                Text = headingIcon, Width = 32, FontSize = 17, FontWeight = FontWeights.SemiBold,
+                Text = headingIcon, Width = 32, FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.IconAccent,
                 VerticalAlignment = VerticalAlignment.Center
             });
         }

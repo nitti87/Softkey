@@ -28,11 +28,8 @@ sealed class DragKeySettingsWindow : Window
         new PropertyMetadata(Visibility.Visible));
     static readonly Brush SelectedCardFill = SoftKeyPopupDesign.FieldSelected;
     static readonly Brush PresetIdleSurface = SoftKeyTheme.Paint(0xECE8DF, 0x313946);
-    static readonly Brush AutoClickLegendBrush = SoftKeyTheme.Paint(0x285879, 0x72B8EE);
-    static readonly Brush ClickLegendBrush = SoftKeyTheme.Paint(0x506D89, 0x6B9FD0);
-    static readonly Brush DragLegendBrush = SoftKeyTheme.Paint(0xA45E3C, 0xC78C6B);
     static readonly Brush DockTabBorder = SoftKeyTheme.Paint(0xCFCBC2, 0x465264);
-    static readonly Brush DockTabEdgeHighlight = SoftKeyTheme.Paint(0x89BCE0, 0x7BC1F8);
+    static readonly Brush DockTabEdgeHighlight = SoftKeyTheme.Paint(0x89BCE0, 0x7BC1F8, ThemeInk.Accent);
     static readonly ControlTemplate TopDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Top);
     static readonly ControlTemplate BottomDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Bottom);
     static readonly ControlTemplate LeftDockTabTemplate = CreateDockTabTemplate(DragKeyPlacement.Left);
@@ -471,9 +468,9 @@ sealed class DragKeySettingsWindow : Window
 
     Border BuildPreviewCard()
     {
-        legend.Children.Add(LegendDot(AutoClickLegendBrush, "Autoklick"));
-        legend.Children.Add(LegendDot(ClickLegendBrush, "Klick"));
-        legend.Children.Add(LegendDot(DragLegendBrush, "Håll / drag"));
+        legend.Children.Add(LegendDot(DragKeySymbols.AutoClickInk, "Autoklick"));
+        legend.Children.Add(LegendDot(DragKeySymbols.ClickInk, "Klick"));
+        legend.Children.Add(LegendDot(DragKeySymbols.DragInk, "Håll / drag"));
         inspectReadout.TextAlignment = TextAlignment.Center;
         inspectReadout.VerticalAlignment = VerticalAlignment.Center;
         var description = new Grid { MinHeight = 34, Children = { legend, inspectReadout } };
@@ -1111,7 +1108,7 @@ sealed class DragKeySettingsWindow : Window
         };
         iconCanvas.Children.Add(new Path
         {
-            Data = Geometry.Parse(glyphData), Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.45,
+            Data = Geometry.Parse(glyphData), Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.45,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
         });
         DockPanel.SetDock(iconCanvas, Dock.Left);
@@ -1143,7 +1140,7 @@ sealed class DragKeySettingsWindow : Window
             Data = Geometry.Parse(right
                 ? "M 12.5,1.5 Q 23.5,1.5 23.5,13 V 14.5 H 12.5 Z"
                 : "M 10,6 A 2.5,2.5 0 0 1 15,6 V 12 A 2.5,2.5 0 0 1 10,12 Z"),
-            Fill = DragLegendBrush
+            Fill = DragKeySymbols.DragInk
         });
         mouse.Children.Add(new Path
         {

@@ -89,7 +89,7 @@ sealed class SoftKeyDriftStatusWindow : Window
 
         scroll = new ScrollViewer { Content = cards, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var sections = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, scroll, footer);
-        var titleGlyph = Glyph(Pulse, 16, SoftKeyPopupDesign.Accent, 1.65);
+        var titleGlyph = Glyph(Pulse, 16, SoftKeyPopupDesign.IconAccent, 1.65);
         Content = SoftKeyPopupDesign.Frame(Title, sections, Close, DragMove, titleGlyph);
         SoftKeyPopupDesign.ConfigureWindow(this, available =>
         {
@@ -440,7 +440,7 @@ sealed class SoftKeyDriftStatusWindow : Window
         var (tileBg, tileFg, shieldOutline) = summary.Warning
             ? (SoftKeyPopupDesign.ErrorSurface, SoftKeyPopupDesign.ErrorText, ShieldInfo)
             : succeeded ? (OkBg, OkFg, ShieldCheck)
-            : (SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.ActionText, ShieldInfo);
+            : (SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.IconAccent, ShieldInfo);
 
         var summaryTile = Tile(38, 8, tileBg, Glyph(shieldOutline, 18, tileFg, 1.6));
         summaryTile.Margin = new Thickness(0, 0, 12, 0);
@@ -530,7 +530,7 @@ sealed class SoftKeyDriftStatusWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var (tileBg, tileFg) = item.Warning ? (SoftKeyPopupDesign.ErrorSurface, SoftKeyPopupDesign.ErrorText)
-            : preferSlateTile ? (SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.ActionText)
+            : preferSlateTile ? (SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.IconAccent)
             : item.Good ? (OkBg, OkFg)
             : (NeutralBg, NeutralFg);
         var tile = Tile(38, 8, tileBg, Glyph(icon, 18, tileFg, 1.6));

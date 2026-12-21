@@ -123,7 +123,7 @@ sealed class SoftKeyStartupSplashWindow : Window
             Background = SoftKeyPopupDesign.ActionSurface,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
-            Child = Glyph(PulseOutline, 20, SoftKeyPopupDesign.Accent, 1.7)
+            Child = Glyph(PulseOutline, 20, SoftKeyPopupDesign.IconAccent, 1.7)
         };
         DockPanel.SetDock(heroTile, Dock.Left);
 
@@ -441,7 +441,7 @@ sealed class SoftKeyStartupSplashWindow : Window
         else
         {
             heroTile.Background = SoftKeyPopupDesign.ActionSurface;
-            heroTile.Child = Glyph(PulseOutline, 20, SoftKeyPopupDesign.Accent, 1.7);
+            heroTile.Child = Glyph(PulseOutline, 20, SoftKeyPopupDesign.IconAccent, 1.7);
             percentPill.Background = SoftKeyPopupDesign.ActionSurface;
             percentText.Foreground = SoftKeyPopupDesign.ActionText;
             progressBar.Foreground = SoftKeyPopupDesign.Accent;

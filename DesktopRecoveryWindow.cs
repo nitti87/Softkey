@@ -35,7 +35,7 @@ sealed partial class DesktopRecoveryWindow : Window
             FontSize = 14, FontWeight = FontWeights.SemiBold,
             Foreground = SoftKeyPopupDesign.PrimaryText, TextWrapping = TextWrapping.Wrap
         };
-        var description = SoftKeyPopupDesign.PromptCard(SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.ActionText,
+        var description = SoftKeyPopupDesign.PromptCard(SoftKeyPopupDesign.ActionSurface, SoftKeyPopupDesign.IconAccent,
             RestartOutline, heading, safe
                 ? "Det felsäkra tangentbordet svarar inte. Öppna Windows skärmtangentbord eller välj OK för att stänga SoftKey och öppna Starthjälp."
                 : openWindowsKeyboard == null

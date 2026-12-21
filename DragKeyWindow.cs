@@ -287,15 +287,15 @@ sealed class DragKeyWindow : Window
     }
 
     static readonly Brush FloatingBorderBrush = SoftKeyTheme.Paint(0xB0B3B2, 0x6A7B93);
-    static readonly Brush FloatingHoverBorderBrush = SoftKeyTheme.Paint(0xB0B3B2, 0x72B2E4);
+    static readonly Brush FloatingHoverBorderBrush = SoftKeyTheme.Paint(0xB0B3B2, 0x72B2E4, ThemeInk.Accent);
     static readonly Brush FloatingTitleDividerBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x3F4A59));
     static readonly Brush FloatingTitleHoverDividerBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x4F6782));
     static readonly Brush FloatingTitleHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x27313E));
     static readonly Brush FloatingTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x18, 255, 255, 255));
     static readonly Brush GripDotBrush = SoftKeyTheme.Paint(0x9A958C, 0xBFCDE0);
-    static readonly Brush GripDotHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF);
-    static readonly Brush BlueFace = SoftKeyTheme.Paint(0xC5DDF0, 0x1F3B56), BlueEdge = SoftKeyTheme.Paint(0x245982, 0x5C9ED4);
-    static readonly Brush ClickFace = SoftKeyTheme.Paint(0xD6E3EF, 0x223E58), ClickEdge = SoftKeyTheme.Paint(0x385472, 0x72B8EE);
+    static readonly Brush GripDotHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF, ThemeInk.Accent);
+    static readonly Brush AccentFace = SoftKeyTheme.Paint(0xC5DDF0, 0x1F3B56, ThemeInk.Accent), AccentEdge = SoftKeyTheme.Paint(0x245982, 0x5C9ED4, ThemeInk.Accent);
+    static readonly Brush ClickFace = SoftKeyTheme.Paint(0xD6E3EF, 0x223E58, ThemeInk.Accent), ClickEdge = SoftKeyTheme.Paint(0x385472, 0x72B8EE, ThemeInk.Accent);
     static readonly Brush DragFace = SoftKeyTheme.Paint(0xF3DFD2, 0x392C28), DragEdge = SoftKeyTheme.Paint(0x965030, 0xCE9370);
     static readonly Brush HeldDragFace = SoftKeyTheme.Paint(0xEBCCB3, 0x4E3830), PausedDot = SoftKeyTheme.Paint(0x948F86, 0x7A8798);
     static readonly Brush PausedFace = SoftKeyTheme.Paint(0xE4E1DA, 0x1B2028), PausedEdge = SoftKeyTheme.Paint(0xCCC8BE, 0x2E3540),
@@ -315,7 +315,7 @@ sealed class DragKeyWindow : Window
         autoClick.ChangeSymbol(enabled ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused);
         autoClick.Foreground = SoftKeyKeyDesign.SlateAccentText;
         autoClick.Background = enabled ? autoClick.RestingFace : SoftKeyKeyDesign.LetterFace;
-        autoClick.BorderBrush = enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateOutline : BlueEdge) : PausedEdge;
+        autoClick.BorderBrush = enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateOutline : AccentEdge) : PausedEdge;
         autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty,
             enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateAccent : SoftKeyKeyDesign.KeyActiveIndicator) : null);
         bool rightArmed = selected == MouseAction.Right;
@@ -669,8 +669,8 @@ sealed class DragKeyWindow : Window
         selected &= enabled;
         System.Windows.Automation.AutomationProperties.SetItemStatus(button,
             !enabled ? "Pausad" : selected ? "Valt - välj mål" : "Redo");
-        var face = button.IsDragAction ? DragFace : button.IsClickAction ? ClickFace : BlueFace;
-        var edge = button.IsDragAction ? DragEdge : button.IsClickAction ? ClickEdge : BlueEdge;
+        var face = button.IsDragAction ? DragFace : button.IsClickAction ? ClickFace : AccentFace;
+        var edge = button.IsDragAction ? DragEdge : button.IsClickAction ? ClickEdge : AccentEdge;
         button.Background = !enabled ? PausedFace : selected ? face : button.RestingFace;
         button.BorderBrush = !enabled ? PausedEdge : selected ? edge : SoftKeyKeyDesign.Outline;
         button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, selected ? edge : null);

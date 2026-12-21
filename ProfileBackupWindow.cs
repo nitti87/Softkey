@@ -138,7 +138,7 @@ sealed class ProfileBackupWindow : Window
         {
             Shell.BorderBrush = active ? SoftKeyPopupDesign.Accent : SoftKeyPopupDesign.CardBorder;
             Shell.BorderThickness = new Thickness(active ? 1.5 : 1);
-            LeftIcon.Stroke = active ? SoftKeyPopupDesign.Accent : InactiveGlyphBrush;
+            LeftIcon.Stroke = active ? SoftKeyPopupDesign.IconAccent : InactiveGlyphBrush;
         }
 
         public void Clear()
@@ -620,7 +620,7 @@ sealed class ProfileBackupWindow : Window
             int availableCount = CountFlags(selected.AvailableParts);
             selectedFileSubtitle.Text = selected.IsLocked ? $"Krypterad kopia · {availableCount} delar" : $"Innehåller {availableCount} av {CategoryDefinitions.Length} delar · Kontrollerad fil";
             openIconTile.Background = SoftKeyPopupDesign.ActionSurface;
-            openIconPath.Stroke = SoftKeyPopupDesign.ActionText;
+            openIconPath.Stroke = SoftKeyPopupDesign.IconAccent;
             openIconPath.Data = Geometry.Parse(FileCheckGlyph);
             ClearError();
             RefreshRestoreRowsFromSelected();
@@ -784,7 +784,7 @@ sealed class ProfileBackupWindow : Window
 
             var rowIcon = new System.Windows.Shapes.Path
             {
-                Data = Geometry.Parse(glyph), Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 1.55,
+                Data = Geometry.Parse(glyph), Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.55,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
                 StrokeLineJoin = PenLineJoin.Round, Width = 16, Height = 16, Stretch = Stretch.Uniform,
                 VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false

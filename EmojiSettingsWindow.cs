@@ -197,7 +197,7 @@ sealed class EmojiSettingsWindow : Window
                 {
                     Data = KeyboardWindow.BackupMenuIcon,
                     Width = 13, Height = 13, Stretch = Stretch.Uniform,
-                    Stroke = SoftKeyPopupDesign.SecondaryText, StrokeThickness = 1.5,
+                    Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.5,
                     StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
                     StrokeLineJoin = PenLineJoin.Round, Margin = new Thickness(0, 0, 6, 0),
                     VerticalAlignment = VerticalAlignment.Center

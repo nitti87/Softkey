@@ -167,7 +167,7 @@ sealed class PasswordSuggestionWindow : Window
     {
         Width = size, Height = size, Stretch = Stretch.Uniform, IsHitTestVisible = false,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        Stroke = stroke ?? SoftKeyPopupDesign.ActionText, StrokeThickness = 1.7,
+        Stroke = stroke ?? SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.7,
         StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
         Data = Geometry.Parse("M 5,9 V 6 A 5,5 0 0 1 15,6 V 9 M 3,9 H 17 V 19 H 3 Z M 10,13 V 15")
     };

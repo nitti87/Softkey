@@ -171,7 +171,7 @@ class WordListWindow : Window
         searchButtonContent.Children.Add(new Path
         {
             Data = Geometry.Parse(SearchIconOutline),
-            Stroke = MutedText, StrokeThickness = 1.45, Stretch = Stretch.Uniform,
+            Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.45, Stretch = Stretch.Uniform,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             StrokeLineJoin = PenLineJoin.Round, Width = 13.5, Height = 13.5,
             Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center
@@ -619,7 +619,7 @@ class WordListWindow : Window
         actions.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
         actions.SetValue(DockPanel.DockProperty, Dock.Right);
         actions.SetValue(VisibilityProperty, Visibility.Collapsed);
-        var edit = RowIconAction(PencilIconOutline, SoftKeyPopupDesign.PrimaryText, "Redigera ordet", "Redigera {0}", BeginEditing);
+        var edit = RowIconAction(PencilIconOutline, SoftKeyPopupDesign.IconAccent, "Redigera ordet", "Redigera {0}", BeginEditing);
         edit.Name = "EditAction";
         actions.AppendChild(edit);
         actions.AppendChild(RowIconAction(TrashIconOutline, SoftKeyPopupDesign.ErrorText, "Ta bort ordet", "Ta bort {0}", RemoveSelectedWord));

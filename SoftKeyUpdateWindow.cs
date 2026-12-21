@@ -50,13 +50,13 @@ sealed class SoftKeyUpdateWindow : Window
     readonly TextBlock sizeMeta = new() { FontSize = 12, Foreground = SoftKeyPopupDesign.SecondaryText, VerticalAlignment = VerticalAlignment.Center };
     readonly System.Windows.Shapes.Path statusGlyph = new()
     {
-        Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.7,
+        Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.7,
         StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
     };
     readonly System.Windows.Shapes.Path sparkleGlyph = new()
     {
         Data = Geometry.Parse(DownloadSparkleOutline),
-        Stroke = SoftKeyPopupDesign.ActionText, StrokeThickness = 1.2, Opacity = 0.78,
+        Stroke = SoftKeyPopupDesign.IconAccent, StrokeThickness = 1.2, Opacity = 0.78,
         StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
         Visibility = Visibility.Collapsed
     };
@@ -246,7 +246,7 @@ sealed class SoftKeyUpdateWindow : Window
         sizeGroup.Children.Add(sizeMeta);
 
         var verifiedContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        verifiedContent.Children.Add(MiniIcon(ShieldCheckOutline, 12.5, SoftKeyPopupDesign.ActionText, new Thickness(0, 0, 4, 0)));
+        verifiedContent.Children.Add(MiniIcon(ShieldCheckOutline, 12.5, SoftKeyPopupDesign.IconAccent, new Thickness(0, 0, 4, 0)));
         verifiedContent.Children.Add(new TextBlock
         {
             Text = "Verifierad signatur", FontSize = 11.5, FontWeight = FontWeights.Medium,
@@ -287,7 +287,7 @@ sealed class SoftKeyUpdateWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var icon = MiniIcon(ShieldInfoOutline, 17, SoftKeyPopupDesign.Accent, new Thickness(0, 1, 10, 0));
+        var icon = MiniIcon(ShieldInfoOutline, 17, SoftKeyPopupDesign.IconAccent, new Thickness(0, 1, 10, 0));
         icon.VerticalAlignment = VerticalAlignment.Top;
         grid.Children.Add(icon);
 
@@ -484,7 +484,7 @@ sealed class SoftKeyUpdateWindow : Window
     void SetGlyph(string outline, bool showSparkle)
     {
         statusGlyph.Data = Geometry.Parse(outline);
-        statusGlyph.Stroke = SoftKeyPopupDesign.ActionText;
+        statusGlyph.Stroke = SoftKeyPopupDesign.IconAccent;
         sparkleGlyph.Visibility = showSparkle ? Visibility.Visible : Visibility.Collapsed;
     }
 

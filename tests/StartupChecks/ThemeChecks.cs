@@ -19,6 +19,92 @@ static partial class StartupChecks
             Check(Native.ApplyRoundedWindowFrame(handle, expected), "Windows accepts the keyboard border color");
     }
 
+    static IEnumerable<Color> SymbolColors(Drawing drawing)
+    {
+        if (drawing is DrawingGroup group)
+            return group.Children.SelectMany(SymbolColors);
+        if (drawing is ImageDrawing { ImageSource: DrawingImage image })
+            return SymbolColors(image.Drawing);
+        if (drawing is GeometryDrawing geometry)
+            return new[] { geometry.Brush, geometry.Pen?.Brush }.OfType<SolidColorBrush>().Select(b => b.Color);
+        return [];
+    }
+
+    // Capture the cached desktop artwork at each switch, before applying the next accent.
+    static void CaptureSymbolRow(StackPanel column, ThemeAccent accent)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock
+        {
+            Text = ThemePalette.Name(accent), Width = 92, FontSize = 15, FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, Foreground = SoftKeyKeyDesign.PrimaryText.CloneCurrentValue()
+        });
+        foreach (var symbol in new[] { DragKeySymbol.AutoClick, DragKeySymbol.RightClick, DragKeySymbol.DoubleClick,
+            DragKeySymbol.LeftDrag, DragKeySymbol.Keyboard, DragKeySymbol.Undock, DragKeySymbol.Power })
+            row.Children.Add(new Border
+            {
+                Margin = new Thickness(3, 0, 3, 0), Padding = new Thickness(7), CornerRadius = DragKeyButton.FaceCornerRadius,
+                BorderThickness = new Thickness(1), BorderBrush = SoftKeyKeyDesign.Outline.CloneCurrentValue(),
+                Background = DragKeyButton.FaceFor(symbol).CloneCurrentValue(),
+                Child = new Image { Source = DragKeySymbols.Image(symbol).CloneCurrentValue() }
+            });
+        column.Children.Add(new Border { Background = SoftKeyKeyDesign.WindowSurface.CloneCurrentValue(),
+            Padding = new Thickness(18, 10, 15, 10), Child = row });
+    }
+
+    static void CheckSymbolAccents(string output)
+    {
+        var original = SoftKeyTheme.Current;
+        var sheet = new StackPanel { Orientation = Orientation.Horizontal };
+        try
+        {
+            foreach (bool dark in new[] { false, true })
+            {
+                SoftKeyTheme.Apply(dark);
+                var drag = SymbolColors(DragKeySymbols.Image(DragKeySymbol.LeftDrag).Drawing).ToArray();
+                var power = SymbolColors(DragKeySymbols.Image(DragKeySymbol.Power).Drawing).ToArray();
+                var disabled = SymbolColors(DragKeySymbols.Image(DragKeySymbol.RightClick, true).Drawing).ToArray();
+                var column = new StackPanel();
+                sheet.Children.Add(column);
+                var rings = new HashSet<Color>();
+                var details = new HashSet<Color>();
+                foreach (var accent in Enum.GetValues<ThemeAccent>())
+                {
+                    var choice = new ThemeChoice(dark, new ThemeOptions(false, accent, default, default));
+                    var sample = ThemePreview.Draw(choice, new Settings());
+                    var before = SymbolColors(sample.Drawing).ToArray();
+                    SoftKeyTheme.Apply(choice);
+                    if (output != null) CaptureSymbolRow(column, accent);
+                    Color ring = ((SolidColorBrush)DragKeySymbols.AutoClickInk).Color;
+                    Color detail = ((SolidColorBrush)DragKeySymbols.ClickInk).Color;
+                    Check(sample.IsFrozen && before.Contains(ring) && before.Contains(detail)
+                        && before.SequenceEqual(SymbolColors(sample.Drawing)) && rings.Add(ring) && details.Add(detail),
+                        $"pending artwork and applied legend match for {accent}, dark={dark}");
+                    foreach (bool compact in new[] { false, true })
+                    {
+                        bool Shows(DragKeySymbol symbol, Color expected) =>
+                            SymbolColors(DragKeySymbols.Image(symbol, compact: compact).Drawing).Contains(expected);
+                        Check(Shows(DragKeySymbol.AutoClick, ring) && Shows(DragKeySymbol.AutoClickPaused, ring)
+                            && Shows(DragKeySymbol.Undock, ring) && Shows(DragKeySymbol.RightClick, detail)
+                            && Shows(DragKeySymbol.DoubleClick, detail),
+                            $"cached symbols follow {accent}, dark={dark}, compact={compact}");
+                    }
+                    Check(drag.SequenceEqual(SymbolColors(DragKeySymbols.Image(DragKeySymbol.LeftDrag).Drawing))
+                        && power.SequenceEqual(SymbolColors(DragKeySymbols.Image(DragKeySymbol.Power).Drawing))
+                        && disabled.SequenceEqual(SymbolColors(DragKeySymbols.Image(DragKeySymbol.RightClick, true).Drawing)),
+                        $"drag, power and disabled symbols preserve their meanings for {accent}, dark={dark}");
+                }
+            }
+        }
+        finally { SoftKeyTheme.Apply(original); }
+        if (output != null)
+        {
+            sheet.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            sheet.Arrange(new Rect(sheet.DesiredSize));
+            Render(sheet, Path.Combine(output, "ikonfarger.png"));
+        }
+    }
+
     static void CheckInstallPalette(string output)
     {
         string[] fields = ["9", new string('a', 40), "8", "17", "123", "50", "60", "488"];
@@ -67,6 +153,73 @@ static partial class StartupChecks
             if (output != null) Render(element, Path.Combine(output, name + ".png"));
         }
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void CheckMenuAndDialogIcons()
+        {
+            static Color ColorOf(Brush brush) => ((SolidColorBrush)brush).Color;
+            var applied = SoftKeyTheme.Current;
+            Color accent = ColorOf(SoftKeyPopupDesign.IconAccent);
+            void ForEachPalette(Action<ThemeChoice, Color> inspect)
+            {
+                try
+                {
+                    foreach (bool dark in new[] { false, true })
+                    foreach (var color in Enum.GetValues<ThemeAccent>())
+                    {
+                        var choice = new ThemeChoice(dark, applied.Options with { Accent = color });
+                        SoftKeyTheme.Apply(choice);
+                        Pump();
+                        inspect(choice, ColorOf(SoftKeyPopupDesign.IconAccent));
+                    }
+                }
+                finally { SoftKeyTheme.Apply(applied); Pump(); }
+            }
+            var expectedCount = new[] { 5, 3, 2, 2 };
+            var headers = Field<Button[]>(keyboard, "menuHeaders");
+            var panel = Field<Border>(keyboard, "menuPanel");
+            for (int i = 0; i < headers.Length; i++)
+            {
+                Click(headers[i]);
+                Pump(170);
+                var icons = Descendants<Control>(panel)
+                    .Select(c => c.Template?.FindName("IconPath", c) as System.Windows.Shapes.Path)
+                    .Where(p => p?.IsVisible == true).ToArray();
+                bool Matches(System.Windows.Shapes.Path p) => ColorOf(p.Stroke) == accent;
+                Check(icons.Length >= expectedCount[i] && icons.Count(Matches) == icons.Length - (i == 0 ? 1 : 0)
+                    && (i != 0 || ColorOf(icons.Last().Stroke) == ColorOf(SoftKeyPopupDesign.ErrorText)),
+                    $"menu {i} uses the icon accent and preserves warning colors ({icons.Count(Matches)} of {icons.Length} accented)");
+                if (i == 0)
+                {
+                    // Render the complete popup including the margin around its shadow.
+                    var popup = (FrameworkElement)PresentationSource.FromVisual(panel).RootVisual;
+                    Capture(popup, "arkiv-petrol");
+                    ForEachPalette((choice, color) =>
+                    {
+                        Check(icons.SkipLast(1).All(p => ColorOf(p.Stroke) == color)
+                            && ColorOf(icons.Last().Stroke) == ColorOf(SoftKeyPopupDesign.ErrorText),
+                            $"open menu keeps accent and exit colors for {choice.Options.Accent}, dark={choice.Dark}");
+                        if (!choice.Dark && choice.Options.Accent == ThemeAccent.Lavender)
+                            Capture(popup, "arkiv-lavendel");
+                    });
+                }
+                Call(keyboard, "CloseMenu");
+                Pump();
+            }
+            Call(keyboard, "OpenKeyboardSettings");
+            Pump(200);
+            var settings = Field<KeyboardSettingsWindow>(keyboard, "keyboardSettingsWin");
+            Capture(settings, "tangentbordsinstallningar-petrol");
+            var headings = Descendants<TextBlock>(settings).Where(t => t.IsVisible && t.Text is "↔" or "↕" or "Aa").ToArray();
+            var title = Descendants<System.Windows.Shapes.Path>(settings).Single(p => p.Data == KeyboardWindow.KeyboardSettingsMenuIcon);
+            ForEachPalette((choice, color) =>
+            {
+                Check(headings.Length == 3 && headings.All(t => ColorOf(t.Foreground) == color)
+                    && ColorOf(title.Stroke) == color, $"dialog title and rows follow {choice.Options.Accent}, dark={choice.Dark}");
+                if (!choice.Dark && choice.Options.Accent == ThemeAccent.Lavender)
+                    Capture(settings, "tangentbordsinstallningar-lavendel");
+            });
+            settings.Close();
+            Pump();
+        }
         ThemeWindow Open()
         {
             Click(Field<Button[]>(keyboard, "menuHeaders").Single(b => Equals(b.Content, "Visa")));
@@ -495,6 +648,15 @@ static partial class StartupChecks
                 ((SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.KeyFlash, new ThemeChoice(true, expected))).Color,
                 "the real key uses the pending preview's click color");
             Capture(keyboard, "tangentbord-petrol");
+            CheckMenuAndDialogIcons();
+            Call(keyboard, "OpenDragKeySettings");
+            Pump();
+            dragSettings = Field<DragKeySettingsWindow>(keyboard, "dragKeySettingsWin");
+            Descendants<TabControl>(dragSettings).Single().SelectedIndex = 1;
+            Pump(220);
+            Capture(dragSettings, "dragkey-petrol");
+            dragSettings.Close();
+            Pump();
             Call(keyboard, "UpdateKeyVisual", customLetter.Key, false, false);
             var copy = new Settings();
             System.Text.Json.JsonSerializer.Deserialize<KeyboardBackupSection>(
@@ -519,6 +681,7 @@ static partial class StartupChecks
             var invalid = new Settings { Appearance = new ThemeOptions(false, (ThemeAccent)300, (KeyContrast)45, (KeyFeedback)(-1)) };
             invalid.Normalize();
             Check(invalid.Appearance == default, "invalid saved options fall back to the original palette");
+            CheckSymbolAccents(output);
             int combinations = 0;
             foreach (bool night in new[] { false, true })
             foreach (var color in Enum.GetValues<ThemeAccent>())

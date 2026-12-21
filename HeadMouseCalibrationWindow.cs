@@ -85,7 +85,7 @@ sealed class HeadMouseCalibrationWindow : Window
         Stroke = SoftKeyPopupDesign.Accent, StrokeThickness = 4,
         StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
     };
-    readonly Viewbox targetCrosshair = Glyph(CrosshairOutline, 24, SoftKeyPopupDesign.ActionText, 1.7);
+    readonly Viewbox targetCrosshair = Glyph(CrosshairOutline, 24, SoftKeyPopupDesign.IconAccent, 1.7);
     readonly Viewbox targetCheck = Glyph(CheckOutline, 26, OkFg, 2.2, viewSize: 16);
 
     readonly Border laneFrame = new()
@@ -202,7 +202,7 @@ sealed class HeadMouseCalibrationWindow : Window
         footer.Children.Add(valuesChip);
 
         var sections = SoftKeyPopupDesign.Sections(SoftKeySettingsDesign.Width, scroll, footer);
-        var titleGlyph = Glyph(CrosshairOutline, 16, SoftKeyPopupDesign.Accent, 1.65);
+        var titleGlyph = Glyph(CrosshairOutline, 16, SoftKeyPopupDesign.IconAccent, 1.65);
         Content = SoftKeyPopupDesign.Frame(Title, sections, Close, DragMove, titleGlyph);
         SoftKeyPopupDesign.ConfigureWindow(this, available =>
         {

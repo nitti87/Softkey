@@ -29,6 +29,7 @@ static class SoftKeyPopupDesign
     public static readonly Brush OnAccentText = Brushes.White;
     public static readonly Brush Accent = SoftKeyKeyDesign.SlateAccent;
     public static readonly Brush ActionText = SoftKeyKeyDesign.SlateAccentText;
+    public static readonly Brush IconAccent = SoftKeyTheme.Paint(0x194965, 0x96D3FF, ThemeInk.IconAccent);
     public static readonly Brush ActionSurface = SoftKeyKeyDesign.AccentFace;
     public static readonly Brush ActionHover = SoftKeyTheme.Paint(0xC3D6E6, 0x315477, ThemeInk.Accent);
     public static readonly Brush ActionPressed = SoftKeyTheme.Paint(0xBACDDC, 0x30516C, ThemeInk.Accent);
@@ -72,7 +73,7 @@ static class SoftKeyPopupDesign
         iconPath.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         iconPath.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 10, 0));
         iconPath.SetValue(Shape.StretchProperty, Stretch.Uniform);
-        iconPath.SetValue(Shape.StrokeProperty, ActionText);
+        iconPath.SetValue(Shape.StrokeProperty, IconAccent);
         iconPath.SetValue(Shape.StrokeThicknessProperty, 1.55);
         iconPath.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
         iconPath.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
@@ -339,7 +340,7 @@ static class SoftKeyPopupDesign
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         Child = new System.Windows.Shapes.Path
         {
-            Data = geometry, Stroke = ActionText, StrokeThickness = 1.55,
+            Data = geometry, Stroke = IconAccent, StrokeThickness = 1.55,
             Width = 16, Height = 16, Stretch = Stretch.Uniform,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
         }

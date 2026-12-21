@@ -27,9 +27,9 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     }
 }
 
-enum ThemeInk { Neutral, Accent, Letter, Function, Modifier, KeyEdge, Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress }
+enum ThemeInk { Neutral, Accent, IconAccent, IconDetail, Letter, Function, Modifier, KeyEdge, Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress }
 
-// Only explicitly marked brushes change. Warnings, status dots and DragKey action colors
+// Only explicitly marked brushes change. Warnings, status dots and drag indicators
 // retain their meanings even when a different accent is selected.
 static class ThemePalette
 {
@@ -45,6 +45,20 @@ static class ThemePalette
         var options = theme.Options;
         Color Pair(int light, int night) => SoftKeyTheme.Rgb(dark ? night : light);
         if (ink == ThemeInk.Neutral) return original;
+        // Thin strokes need more saturation than the text ramp gives on dark surfaces.
+        // Keep the smaller mouse-button details distinct from the main ring.
+        if (ink is ThemeInk.IconAccent or ThemeInk.IconDetail)
+        {
+            bool detail = ink == ThemeInk.IconDetail;
+            return options.Accent switch
+            {
+                ThemeAccent.Lavender => detail ? Pair(0x79609A, 0xB696E1) : Pair(0x65458B, 0xCDB0FF),
+                ThemeAccent.Petrol => detail ? Pair(0x256F71, 0x4AB3B1) : Pair(0x0C585A, 0x66D5CE),
+                ThemeAccent.Copper => detail ? Pair(0x76511F, 0xECAF65) : Pair(0x853E1B, 0xFFC38D),
+                ThemeAccent.Burgundy => detail ? Pair(0x9B4A6A, 0xE28AAE) : Pair(0x812846, 0xFFA8CA),
+                _ => original
+            };
+        }
         if (ink is ThemeInk.Letter or ThemeInk.Function or ThemeInk.Modifier or ThemeInk.KeyEdge)
             return (options.Contrast, ink) switch
             {

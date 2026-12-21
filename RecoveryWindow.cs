@@ -505,7 +505,7 @@ sealed class RecoveryWindow : Window
         header.Children.Add(headingGroup);
 
 
-        var lockIcon = Glyph(LockGlyph, 13, SoftKeyPopupDesign.Accent, 1.5);
+        var lockIcon = Glyph(LockGlyph, 13, SoftKeyPopupDesign.IconAccent, 1.5);
         lockIcon.Margin = new Thickness(0, 1, 8, 0);
         lockIcon.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(lockIcon, Dock.Left);
@@ -549,7 +549,7 @@ sealed class RecoveryWindow : Window
             Background = SoftKeyPopupDesign.ActionSurface,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = Glyph(IconGeometry, 18, SoftKeyPopupDesign.ActionText, 1.6)
+            Child = Glyph(IconGeometry, 18, SoftKeyPopupDesign.IconAccent, 1.6)
         };
         DockPanel.SetDock(iconTile, Dock.Left);
 
@@ -647,7 +647,7 @@ sealed class RecoveryWindow : Window
             Background = newest ? SoftKeyPopupDesign.ActionSurface : OlderTileBg,
             Margin = new Thickness(0, 0, 11, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = Glyph(IconGeometry, 16, newest ? SoftKeyPopupDesign.ActionText : NeutralFg, 1.6)
+            Child = Glyph(IconGeometry, 16, newest ? SoftKeyPopupDesign.IconAccent : NeutralFg, 1.6)
         };
         DockPanel.SetDock(tile, Dock.Left);
 
@@ -765,7 +765,7 @@ sealed class RecoveryWindow : Window
                     EasingFunction = SoftKeyHoverTransition.Easing()
                 });
             }
-            chevron.Stroke = active ? SoftKeyPopupDesign.ActionText : NeutralFg;
+            chevron.Stroke = active ? SoftKeyPopupDesign.IconAccent : NeutralFg;
         }
 
         button.MouseEnter += (_, _) => { if (button.IsEnabled) UpdateCue(true); };
@@ -785,7 +785,7 @@ sealed class RecoveryWindow : Window
         {
             Width = 34, Height = 34, CornerRadius = new CornerRadius(8),
             Margin = new Thickness(0, 0, 11, 0), Background = SoftKeyPopupDesign.ActionSurface,
-            Child = Glyph("M 3,14 V 4 H 17 V 14 Z M 1,17 H 19", 17, SoftKeyPopupDesign.ActionText, 1.6)
+            Child = Glyph("M 3,14 V 4 H 17 V 14 Z M 1,17 H 19", 17, SoftKeyPopupDesign.IconAccent, 1.6)
         };
         DockPanel.SetDock(icon, Dock.Left);
         const string label = "Reservalternativ för Windows";
@@ -869,7 +869,7 @@ sealed class RecoveryWindow : Window
 
         var icon = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path));
         icon.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse(iconGeometry));
-        icon.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.ActionText);
+        icon.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.IconAccent);
         icon.SetValue(Shape.StrokeThicknessProperty, 1.5);
         icon.SetValue(Shape.StretchProperty, Stretch.Uniform);
         icon.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
