@@ -13,7 +13,7 @@ sealed class DragKeyPlacementPreview : FrameworkElement
         "Loose", typeof(double), typeof(DragKeyPlacementPreview),
         new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
     static readonly Pen Outline = Stroke(SoftKeyPopupDesign.Border, 0.9);
-    static readonly Pen PanelOutline = Stroke(SoftKeyTheme.Paint(0xB0B3B2, 0x7297B9), 1);
+    static readonly Pen PanelOutline = Stroke(SoftKeyTheme.Paint(0xB0B3B2, 0x7297B9, ThemeInk.SecondarySurface), 1);
     static readonly Pen GhostOutline = Stroke(SoftKeyTheme.Paint(0x5B87A7, 0x91CCFF, ThemeInk.Accent), 1, DashStyles.Dash);
     static readonly Brush GhostFace = SoftKeyTheme.Paint(0xE0EDF7, 0x41678B, ThemeInk.Accent);
     static readonly DrawingImage Keyboard = new(PlacementKeyboard.Draw(200, 88, compact: true));

@@ -1847,7 +1847,23 @@ static partial class StartupChecks
         StartupChoices Apply(StartupRequest request) => config.Apply(request, _ => { });
         Check(config.Read().StartView == null && SignInStartViewSettings.Decode("1") == null
             && SignInStartViewSettings.Decode(2) == null, "older or invalid start view values use the alphabetic default");
-        var pin = Apply(new StartupRequest { Login = true, StartView = SignInStartView.Pin });
+        var theme = new SignInThemeSettings(true, ThemeAccent.Copper, KeyContrast.Soft, KeyFeedback.Subtle);
+        SignInThemeSettings? ReadTheme() => SignInThemeSettings.Decode(store.Read(StartupHive.Machine,
+            SignInThemeSettings.RegistryPath, SignInThemeSettings.RegistryValue)?.Value);
+        var pin = Apply(JsonSerializer.Deserialize<StartupRequest>(JsonSerializer.Serialize(
+            new StartupRequest { Login = true, StartView = SignInStartView.Pin, Theme = theme })));
+        Check(ReadTheme() == theme, "enabling sign-in writes the resolved theme with the PIN view");
+        bool lostTheme = false;
+        try
+        {
+            config.Apply(new StartupRequest { Login = true, Theme = SignInThemeSettings.Default }, progress =>
+            {
+                if (progress.Percent == 90)
+                    store.DeleteValue(StartupHive.Machine, SignInThemeSettings.RegistryPath, SignInThemeSettings.RegistryValue);
+            });
+        }
+        catch (InvalidOperationException) { lostTheme = true; }
+        Check(lostTheme && ReadTheme() == theme, "lost sign-in theme is detected and rolled back before reporting success");
         Check(pin.Login && pin.StartView == SignInStartView.Pin
             && store.Read(StartupHive.Machine, SignInStartViewSettings.RegistryPath,
                 SignInStartViewSettings.RegistryValue) == new StartupValue((int)SignInStartView.Pin, RegistryValueKind.DWord),
@@ -1863,9 +1879,9 @@ static partial class StartupChecks
 
         broker.BeforeRun = () => throw new IOException("simulated failure after saving the start view");
         bool failed = false;
-        try { Apply(new StartupRequest { Login = true, StartView = SignInStartView.Alphabetic }); }
+        try { Apply(new StartupRequest { Login = true, StartView = SignInStartView.Alphabetic, Theme = SignInThemeSettings.Default }); }
         catch (IOException) { failed = true; }
-        Check(failed && config.Read() == pin, "a failed apply restores the previous start view");
+        Check(failed && config.Read() == pin && ReadTheme() == theme, "a failed apply restores the previous start view and theme");
         broker.BeforeRun = null;
         Check(Apply(new StartupRequest { Login = true, StartView = SignInStartView.Alphabetic }).StartView == SignInStartView.Alphabetic,
             "an explicit alphabetic selection replaces the PIN preference");

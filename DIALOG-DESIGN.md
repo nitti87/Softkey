@@ -12,13 +12,17 @@ De tre flikarna delar förhandsvisning och knapprad. Osparade val följer med me
 - **Kontrast** visar två rader tangenter. Mjuk, Standard och Förstärkt ändrar tangenternas ytor och ramar.
 - **Återkoppling** visar vila, hovring och klick. Diskret, Standard och Tydlig ändrar färgerna utan att påverka Autoklick eller tidtagningen. Animeringen körs bara när förhandsvisningen syns och Windows tillåter animationer. Annars visas alla tre lägen samtidigt.
 
+Varje accentval har ett färgpar för ljust och mörkt läge. Den stora cirkeln visar primärfärgen för Enter och OK. Den lilla visar sekundärfärgen för flikmarkeringar, reglage och konturer. Hämta penslarna från `SoftKeyPopupDesign.PrimaryAccent` och `SecondaryAccent`. Använd `ThemeInk.SecondarySurface` för tonade ytor. Bara accentvalet behöver sparas.
+
 Äldre profiler behåller sitt ljusa eller mörka läge med Skifferblå och Standard för båda nivåerna. Använd `ThemeInk` på penslar som ska följa accent, kontrast eller återkoppling. Behåll fasta betydelsebärande färger för varningar och status. Använd `SoftKeyTheme.Sample` med det preliminära valet för förhandsvisningar.
 
 Menyikoner, dialogernas titelikoner och aktiva symboler i dialogrutor använder `SoftKeyPopupDesign.IconAccent`. Texten behåller sin egen pensel. Använd `ThemeInk.IconAccent` för anpassade ikonpenslar och `ThemeInk.IconDetail` för små klickmarkeringar. DragKeys färgförklaring delar penslar med ikonerna. Drag, avstängning och inaktiva knappar behåller sina särskilda färger. Förhandsvisningen behöver hela det preliminära `ThemeChoice` så att även osparade accentbyten syns. Tematestet med en angiven utdatakatalog skapar `ikonfarger.png` för visuell jämförelse.
 
-Under bytet ersätts valen av en förloppsindikator på samma plats. Procentsiffran visar hur många av tre steg som är klara. Färgbytet ger 33 %, layouten 67 % och en lyckad sparning 100 %. Vid skrivfel återställs föregående färger och dialogen visar ett felmeddelande. Temat följer med i säkerhetskopians **Tangentbord och DragKey**. Windows-inloggningen och felsäkert läge behåller ljusa färger.
+Under bytet ersätts valen av en förloppsindikator på samma plats. Procentsiffran visar hur många av tre steg som är klara. Färgbytet ger 33 %, layouten 67 % och en lyckad sparning 100 %. Vid skrivfel återställs föregående färger och dialogen visar ett felmeddelande. Temat följer med i säkerhetskopians **Tangentbord och DragKey**. Felsäkert läge behåller ljusa färger.
 
-Installationsfönstret får skrivbordets temaval via `--dark` genom båda uppdateringsstegen. Utelämnad flagga betyder ljust tema. Det separata installationsfönstret behåller skifferblå accent. Öppna fönstret via `SoftKeyUpdateInstaller.CreateProgressWindow` så att temat är valt före första visningen.
+Den installerade versionen jämför skrivbordets aktuella tema med Windows-inloggningens sparade tema. Om de skiljer sig eller inloggningen saknar ett värde kan användaren välja **Verkställ** direkt. Vid nekat godkännande behålls det sparade skrivbordstemat och användaren kan försöka igen även efter att dialogen stängts.
+
+Installationsfönstret får det aktuella färgläget, accentvalet, kontrasten och återkopplingen via `--theme=` genom båda uppdateringsstegen. Äldre anrop med `--dark` eller utan flagga fungerar fortfarande och lämnar det sparade inloggningstemat orört. Öppna fönstret via `SoftKeyUpdateInstaller.CreateProgressWindow` så att temat är valt före första visningen.
 
 Använd `SoftKeyTheme.Paint` för nya färgpar. Behåll färgbindningen när WPF kopierar en pensel och kontrollera `CanFreeze` på grafik som innehåller temafärger. Kontrollera båda lägena och återgången vid skrivfel med `dotnet run --project tests/StartupChecks -c Release -- --theme`.
 

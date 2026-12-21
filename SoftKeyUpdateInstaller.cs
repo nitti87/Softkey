@@ -20,6 +20,9 @@ using Microsoft.Win32;
 static class SoftKeyUpdateInstaller
 {
     internal const string DarkArgument = "--dark";
+    const string ThemePrefix = "--theme=";
+    internal static string ThemeArgument(SignInThemeSettings value) =>
+        ThemePrefix + value.Encode().ToString(CultureInfo.InvariantCulture);
     public const string ApplyArgument = "--apply-update";
     public const string StagedArgument = "--apply-update-staged";
     internal const string RecoveryArgument = "--recover-update";
@@ -38,7 +41,8 @@ static class SoftKeyUpdateInstaller
     static readonly Guid FolderIdLocalAppData = new("F1B32785-6FBA-4FCF-9D55-7B8E7F157091");
 
     internal sealed record InstallRequest(long BuildNumber, string Commit, long InstalledBuild,
-        int DesktopPid, long DesktopStartedTicks, double Left, double Top, double Width, string CacheDirectory, bool Dark);
+        int DesktopPid, long DesktopStartedTicks, double Left, double Top, double Width, string CacheDirectory, bool Dark,
+        SignInThemeSettings? Theme = null);
 
     sealed record StagedFile(string Name, string NextPath, string DestinationPath, bool SignIn, string ExpectedHash);
 
@@ -88,7 +92,8 @@ static class SoftKeyUpdateInstaller
             start.ArgumentList.Add(request.Top.ToString("R", CultureInfo.InvariantCulture));
             start.ArgumentList.Add(request.Width.ToString("R", CultureInfo.InvariantCulture));
             start.ArgumentList.Add(cacheDirectory);
-            if (request.Dark) start.ArgumentList.Add(DarkArgument);
+            if (request.Theme is { } theme) start.ArgumentList.Add(ThemeArgument(theme));
+            else if (request.Dark) start.ArgumentList.Add(DarkArgument);
 
             using var launched = Process.Start(start);
             return launched != null ? 0 : 1;
@@ -103,7 +108,7 @@ static class SoftKeyUpdateInstaller
     internal static (Window Window, SoftKeyUpdateProgressView Progress) CreateProgressWindow(InstallRequest request)
     {
         // The elevated runner can belong to a different account. Only pass the palette choice.
-        SoftKeyTheme.Apply(request.Dark);
+        SoftKeyTheme.Apply(request.Theme is { } theme ? ThemeChoice.From(theme) : new ThemeChoice(request.Dark));
         var progressView = new SoftKeyUpdateProgressView();
         progressView.Show(new SoftKeyUpdates.Progress(60, "Förbereder installationen", "Kontrollerar det signerade paketet."));
         double width = Math.Clamp(request.Width, 280, SoftKeySettingsDesign.Width);
@@ -390,6 +395,21 @@ static class SoftKeyUpdateInstaller
                     setStep("write-installed-build");
                 }, finishSignIn: () => SoftKeyUpdateRecovery.SetSignInReserve(main, logon, journal, active: false));
                 completed = true;
+                // Only an explicit desktop snapshot may update the shared sign-in choice.
+                // Legacy runners supplied only a light/dark flag. Keep their saved accent.
+                if (logonEnabled && request.Theme is { } theme && SignInThemeSettings.ReadInstalled() != theme)
+                {
+                    try
+                    {
+                        using var identity = WindowsIdentity.GetCurrent();
+                        using var store = new WindowsStartupStore(identity.User.Value);
+                        theme.WriteInstalled(store);
+                    }
+                    catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+                    {
+                        Trace.TraceWarning("Sign-in theme sync pending ({0}).", ex.GetType().Name);
+                    }
+                }
                 // A failed reserve refresh must not roll back an already committed update.
                 try
                 {
@@ -541,8 +561,20 @@ static class SoftKeyUpdateInstaller
     {
         request = null;
         int count = hasCache ? 10 : 9;
+        if ((args.Length != count && args.Length != count + 1)
+            || args[0] != (hasCache ? StagedArgument : ApplyArgument)) return false;
+        SignInThemeSettings? theme = null;
         bool dark = args.Length == count + 1 && args[^1] == DarkArgument;
-        if ((!dark && args.Length != count) || args[0] != (hasCache ? StagedArgument : ApplyArgument)) return false;
+        if (args.Length == count + 1 && !dark)
+        {
+            string flag = args[^1];
+            if (flag == null || !flag.StartsWith(ThemePrefix, StringComparison.Ordinal)
+                || !int.TryParse(flag.AsSpan(ThemePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int encoded)
+                || SignInThemeSettings.Decode(encoded) is not { } parsed || flag != ThemeArgument(parsed))
+                return false;
+            theme = parsed;
+            dark = parsed.Dark;
+        }
         if (!long.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out long build) || build < 1
             || !CommitPattern.IsMatch(args[2])
             || !long.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out long installedBuild) || installedBuild < 0
@@ -555,7 +587,7 @@ static class SoftKeyUpdateInstaller
 
         string cache = hasCache ? args[9] : null;
         if (hasCache && string.IsNullOrWhiteSpace(cache)) return false;
-        request = new InstallRequest(build, args[2], installedBuild, desktopPid, desktopStartedTicks, left, top, width, cache, dark);
+        request = new InstallRequest(build, args[2], installedBuild, desktopPid, desktopStartedTicks, left, top, width, cache, dark, theme);
         return true;
     }
 

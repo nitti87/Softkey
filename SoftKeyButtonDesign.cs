@@ -60,7 +60,7 @@ static class SoftKeyButtonDesign
             Content = text, Width = 90, Height = 34, FontSize = 12,
             FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
             Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(6, 3, 6, 3),
-            Background = colors?.Face ?? (primary ? SoftKeyKeyDesign.EnterFace : SoftKeyPopupDesign.CardSurface),
+            Background = colors?.Face ?? (primary ? SoftKeyPopupDesign.PrimaryAccent : SoftKeyPopupDesign.CardSurface),
             Foreground = colors?.Text ?? (primary ? SoftKeyPopupDesign.OnAccentText : SoftKeyPopupDesign.PrimaryText),
             BorderBrush = colors?.Border ?? (primary ? SoftKeyKeyDesign.EnterBorder : SoftKeyPopupDesign.CardBorder),
             BorderThickness = new Thickness(1), FocusVisualStyle = ActionFocusStyle,

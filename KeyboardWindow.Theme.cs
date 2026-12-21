@@ -15,7 +15,7 @@ partial class KeyboardWindow
         if (secureMode || safeDesktop || desktopSessionSuspended || mainWindowActionsLocked
             || !CancelMouseAction() || !ReleaseHeldModifiers()) return;
         IntPtr previous = Native.ForegroundWindow;
-        themeWindow = new ThemeWindow(cfg, SaveThemeAsync) { Owner = this };
+        themeWindow = new ThemeWindow(cfg, SaveThemeAsync, useInstalledLayout ? SignInThemeSettings.ReadInstalled : null) { Owner = this };
         themeWindow.Closed += (_, _) =>
         {
             themeWindow = null;
@@ -76,12 +76,15 @@ partial class KeyboardWindow
     async Task<bool> SaveThemeAsync(ThemeChoice choice)
     {
         if (desktopSessionSuspended || desktopSessionClosing || settingsReadOnly) return false;
-        // Don't expose the pending choice to concurrent position saves.
-        CaptureWindowPositions();
-        var snapshot = cfg.Clone();
-        choice.CopyTo(snapshot);
-        if (!WriteSettings(snapshot, System.Threading.Interlocked.Increment(ref settingsSaveVersion))) return false;
-        choice.CopyTo(cfg);
+        if (choice != ThemeChoice.From(cfg))
+        {
+            // Repairing a missing sign-in snapshot must not rewrite the desktop profile.
+            CaptureWindowPositions();
+            var snapshot = cfg.Clone();
+            choice.CopyTo(snapshot);
+            if (!WriteSettings(snapshot, System.Threading.Interlocked.Increment(ref settingsSaveVersion))) return false;
+            choice.CopyTo(cfg);
+        }
         if (useInstalledLayout)
         {
             try { await StartupClient.ApplyThemeAsync(choice.ToSignIn()); }

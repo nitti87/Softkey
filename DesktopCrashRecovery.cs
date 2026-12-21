@@ -274,6 +274,7 @@ static class DesktopCrashRecovery
             LogonDiagnostics.Record("desktop-recovery-unresponsive");
             var timing = SoftKeyStorage.Default.Load("settings.json", new Settings());
             timing.Normalize();
+            if (!safe) SoftKeyTheme.Apply(ThemeChoice.From(timing));
             bool limitReached = safe || !NextAttempt(RestartUnresponsiveExitCode, attempted, monitor.ResponsiveLifetime()).HasValue;
             var dialog = new DesktopRecoveryWindow(Unresponsive, ConfirmRestart, timing.DwellMs, timing.JitterPx,
                 limitReached ? OpenWindowsKeyboard : null, safe);

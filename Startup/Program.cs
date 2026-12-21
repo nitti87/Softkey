@@ -105,10 +105,14 @@ static class StartupProgram
                     var installation = StartupInstallation.Current(store);
                     if (request.KeyboardArea != null && request.KeyboardLayout == null)
                         throw new InvalidOperationException("Tangentbordets mått kräver en tangentbordslayout.");
-                    bool hasKeyboard = request.KeyboardLayout.HasValue || request.SecondaryKeyLegends.HasValue || request.Theme.HasValue;
+                    if (request.Theme is { IsValid: false })
+                        throw new InvalidOperationException("Ogiltigt tema för Windows-inloggningen.");
+                    // A login change and its theme belong to the same rollback transaction.
+                    bool hasKeyboard = request.KeyboardLayout.HasValue || request.SecondaryKeyLegends.HasValue
+                        || (request.Theme.HasValue && !request.Login);
                     int preferences = (hasKeyboard ? 1 : 0)
                         + (request.AutoclickTiming.HasValue ? 1 : 0) + (request.SmallDragKeyIcons.HasValue ? 1 : 0);
-                    if (preferences > 1 || (preferences != 0 && request.StartView.HasValue))
+                    if (preferences > 1 || (preferences != 0 && (request.StartView.HasValue || request.Login)))
                         throw new InvalidOperationException("Spara en inställning i taget.");
                     if (preferences == 1)
                     {

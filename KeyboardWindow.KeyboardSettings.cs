@@ -55,7 +55,7 @@ partial class KeyboardWindow
         if (signInLayout != null || signInSecondary != null)
         {
             UpdateLayout();
-            try { await StartupClient.ApplyKeyboardPreferencesAsync(signInLayout, signInArea, signInSecondary); }
+            try { await StartupClient.ApplyKeyboardPreferencesAsync(signInLayout, signInArea, signInSecondary, ThemeChoice.From(cfg).ToSignIn()); }
             catch (InvalidOperationException ex)
             {
                 throw new InvalidOperationException($"Inställningarna sparades för skrivbordet. {ex.Message}", ex);

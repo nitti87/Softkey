@@ -138,12 +138,21 @@ sealed class StartupConfiguration
         var desired = request.Choices;
         if (desired.StartView is { } startView && !Enum.IsDefined(startView))
             throw new InvalidOperationException("Välj en giltig startvy för Windows-inloggningen.");
+        SignInThemeSettings? ReadTheme() => SignInThemeSettings.Decode(store.Read(StartupHive.Machine,
+            SignInThemeSettings.RegistryPath, SignInThemeSettings.RegistryValue)?.Value);
         var original = Read(); // Validate both lists before any change.
         _ = RegisteredBeforeSignIn;
         try
         {
             progress(new(5, "Kontrollerar installationen…"));
             installation.Validate(desired.Login, desired.StartsOnDesktop);
+            if (desired.Login && request.Theme is { } theme)
+            {
+                if (!theme.IsValid) throw new InvalidOperationException("Ogiltigt tema för Windows-inloggningen.");
+                if (ReadTheme() != theme)
+                    Set(StartupHive.Machine, SignInThemeSettings.RegistryPath, SignInThemeSettings.RegistryValue,
+                        new(theme.Encode(), RegistryValueKind.DWord));
+            }
             if (desired.StartView is { } view && original.StartView != view)
                 Set(StartupHive.Machine, SignInStartViewSettings.RegistryPath, SignInStartViewSettings.RegistryValue,
                     new((int)view, RegistryValueKind.DWord));
@@ -204,6 +213,7 @@ sealed class StartupConfiguration
             progress(new(90, "Kontrollerar inställningarna…"));
             var actual = Read(includeLegacyRun: false);
             if (!desired.Matches(actual) || RegisteredBeforeSignIn != desired.Login
+                || (desired.Login && request.Theme.HasValue && ReadTheme() != request.Theme)
                 || (desired.Login && !StartupTask.MatchesBroker(brokerTasks.Read(), installation, brokerTasks.UserSid)))
             {
                 var error = new InvalidOperationException("Windows kunde inte bekräfta startinställningarna.");

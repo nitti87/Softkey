@@ -11,7 +11,7 @@ using System.Windows.Media.Effects;
 sealed class EdgeStartupCard : Grid
 {
     internal const int SmallWidth = 224, SmallHeight = 62, FullWidth = 432, FullHeight = 164, Shadow = 12;
-    static readonly Brush Petrol = SoftKeyTheme.Paint(0x327182, 0x74C5DA);
+    static readonly Brush Petrol = SoftKeyTheme.Paint(0x327182, 0x74C5DA, ThemeInk.Accent);
     static readonly Brush Amber = SoftKeyTheme.Paint(0x995810, 0xF7BE76);
     static readonly Brush Warm = SoftKeyTheme.Paint(0xFBEFDB, 0x413526);
     readonly Image keyboard = new() { Width = 32, Height = 32, Source = DragKeySymbols.KeyboardImage(32, SoftKeyPopupDesign.PrimaryText) };

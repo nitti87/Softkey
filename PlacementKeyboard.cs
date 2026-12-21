@@ -9,7 +9,7 @@ static class PlacementKeyboard
     static readonly Brush Face = SoftKeyTheme.Paint(0xFFFEFB, 0x384352);
     static readonly Brush Function = SoftKeyTheme.Paint(0xEFEDE9, 0x293340);
     static readonly Brush Edge = SoftKeyTheme.Paint(0x9C9E9B, 0x64768A);
-    static readonly Brush EnterEdge = SoftKeyTheme.Paint(0x224665, 0x76B9ED);
+    static readonly Brush EnterEdge = SoftKeyTheme.Paint(0x224665, 0x76B9ED, ThemeInk.Accent);
 
     internal static DrawingGroup Draw(double width, double height, bool compact)
     {

@@ -117,9 +117,21 @@ static partial class StartupChecks
         Check(!SoftKeyUpdateInstaller.TryParseRequest([.. main, "--other"], false, out _)
             && !SoftKeyUpdateInstaller.TryParseRequest([.. staged, dark, dark], true, out _),
             "unknown and repeated installer options are rejected");
-        foreach (bool useDark in new[] { true, false })
+        var copper = new SignInThemeSettings(true, ThemeAccent.Copper, KeyContrast.Soft, KeyFeedback.Subtle);
+        string flag = SoftKeyUpdateInstaller.ThemeArgument(copper);
+        Check(SoftKeyUpdateInstaller.TryParseRequest([.. main, flag], false, out var firstStage)
+            && firstStage.Theme == copper && firstStage.Dark
+            && SoftKeyUpdateInstaller.TryParseRequest([.. staged, SoftKeyUpdateInstaller.ThemeArgument(firstStage.Theme.Value)], true, out var secondStage)
+            && secondStage.Theme == copper && secondStage.CacheDirectory == "test-cache",
+            "both update stages retain the desktop theme without reading an administrator profile");
+        Check(new[] { "--theme=0", "--theme=4110", "--theme=8192", "--theme=-1", "--theme=04096", "--theme=4096x" }
+            .All(bad => !SoftKeyUpdateInstaller.TryParseRequest([.. staged, bad], true, out _))
+            && !SoftKeyUpdateInstaller.TryParseRequest([.. main, dark, flag], false, out _),
+            "invalid and conflicting update appearance arguments are rejected");
+        foreach (string option in new[] { dark, flag, "" })
         {
-            string[] arguments = useDark ? [.. staged, dark] : staged;
+            bool useDark = option.Length > 0;
+            string[] arguments = useDark ? [.. staged, option] : staged;
             Check(SoftKeyUpdateInstaller.TryParseRequest(arguments, true, out var request)
                 && request.Dark == useDark && request.CacheDirectory == "test-cache",
                 "the staged request preserves the palette and cache argument");
@@ -132,15 +144,67 @@ static partial class StartupChecks
                 Check(((SolidColorBrush)progress.Content.Background).Color == SoftKeyTheme.Rgb(useDark ? 0x272D36 : 0xFFFEFB)
                     && Field<ProgressBar>(progress, "bar").Value == 78 && SoftKeyTheme.Dark == useDark,
                     "the actual installer progress window uses the requested theme while reporting progress");
-                if (output != null) Render(window, Path.Combine(output, useDark ? "uppdatering.png" : "uppdatering-ljust.png"));
+                if (option == flag)
+                    Check(SoftKeyTheme.Current == ThemeChoice.From(copper), "installer window uses the full copper palette");
+                if (output != null) Render(window, Path.Combine(output, option == flag ? "uppdatering-koppar.png"
+                    : useDark ? "uppdatering.png" : "uppdatering-ljust.png"));
             }
             finally { window.Close(); }
         }
     }
 
+    static void CheckSignInSync(string output)
+    {
+        var settings = new Settings { AlwaysOnTop = false, DarkTheme = true,
+            Appearance = new ThemeOptions(false, ThemeAccent.Copper, KeyContrast.Soft, KeyFeedback.Subtle) };
+        var choice = ThemeChoice.From(settings);
+        SoftKeyTheme.Apply(choice);
+        SignInThemeSettings? installed = null;
+        int writes = 0;
+        Task<bool> Save(ThemeChoice value)
+        {
+            if (++writes == 1) throw new InvalidOperationException("Avbrutet i Windows.");
+            installed = value.ToSignIn();
+            return Task.FromResult(true);
+        }
+        ThemeWindow Open()
+        {
+            var window = new ThemeWindow(settings, Save, () => installed);
+            ShowOffscreen(window);
+            Pump(180);
+            return window;
+        }
+        void Commit(ThemeWindow dialog)
+        {
+            Field<Button>(dialog, "apply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 0; dialog.Saving && i < 250; i++) Pump(20);
+        }
+        var first = Open();
+        Check(Field<Button>(first, "apply").IsEnabled && Field<TextBlock>(first, "syncHint").IsVisible,
+            "a missing Windows snapshot enables Apply without toggling any setting");
+        if (output != null) Render(first, Path.Combine(output, "synka-inloggning.png"));
+        Commit(first);
+        Check(first.IsVisible && Field<TextBlock>(first, "error").IsVisible && installed == null
+            && SoftKeyTheme.Current == choice, "a declined sign-in write preserves the desktop theme");
+        first.Close();
+        var retry = Open();
+        Check(Field<Button>(retry, "apply").IsEnabled, "closing the dialog does not forget a pending sign-in sync");
+        Commit(retry);
+        Check(writes == 2 && installed == choice.ToSignIn() && !Field<Button>(retry, "apply").IsEnabled
+            && !Field<TextBlock>(retry, "syncHint").IsVisible, "successful repair verifies the snapshot and clears the notice");
+        if (output != null) Render(retry, Path.Combine(output, "tema-koppar.png"));
+        retry.Close();
+        installed = choice.ToSignIn() with { Accent = ThemeAccent.Petrol };
+        var stale = Open();
+        Check(Field<Button>(stale, "apply").IsEnabled, "a stale accent is detected independently of dark mode");
+        stale.Close();
+        SoftKeyTheme.Apply(false);
+    }
+
     static void ThemeChecks(string output)
     {
         CheckInstallPalette(output);
+        CheckSignInSync(output);
         var dir = Directory.CreateTempSubdirectory("SoftKey-theme-");
         var storage = new JsonFileStorage(dir.FullName);
         File.WriteAllText(Path.Combine(dir.FullName, "settings.json"), "{\"AlwaysOnTop\":false,\"DwellMs\":800}");
@@ -746,6 +810,9 @@ static partial class StartupChecks
                 Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, choice);
                 if (Ratio(Ink(SoftKeyKeyDesign.KeyHoverText), Ink(SoftKeyKeyDesign.KeyHover)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.KeyPressedText), Ink(SoftKeyKeyDesign.KeyFlash)) < 4.5
+                    || Ratio(Brushes.White, Ink(SoftKeyPopupDesign.PrimaryAccent)) < 4.5
+                    || Ratio(Ink(SoftKeyPopupDesign.SecondaryAccent), Ink(SoftKeyPopupDesign.CardSurface)) < 3
+                    || Ratio(Ink(SoftKeyPopupDesign.ActionText), Ink(SoftKeyPopupDesign.ActionSurface)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterHover)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterPressed)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.PrimaryText), Ink(SoftKeyKeyDesign.LetterKey)) < 4.5

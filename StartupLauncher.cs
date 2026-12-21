@@ -77,6 +77,7 @@ static class StartupLauncher
             return Allowed() && DesktopReserve.TryStart(sid, token);
         }
 
+        SoftKeyTheme.Apply(ThemeChoice.From(timing));
         var dialog = new DesktopRecoveryWindow(Needed, token => Task.Run(() => Retry(token), token),
             () => Needed() && DesktopCrashRecovery.OpenWindowsKeyboard(),
             () => Needed() && RequestComputerRestart(), timing.DwellMs, timing.JitterPx);

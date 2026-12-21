@@ -31,7 +31,7 @@ sealed class SavedSuggestionsPage : UserControl
     static readonly Brush SubtleInputSurface = SoftKeyTheme.Paint(0xF7F5F0, 0x1B2028);
     static readonly Brush RowDividerBrush = SoftKeyTheme.Paint(0xECE9E1, 0x363D47);
     static readonly Brush RowHoverBrush = SoftKeyTheme.Paint(0xF5F3EE, 0x303B4A);
-    static readonly Brush RowSelectedBrush = SoftKeyTheme.Paint(0xEEF3F8, 0x203A51);
+    static readonly Brush RowSelectedBrush = SoftKeyTheme.Paint(0xEEF3F8, 0x203A51, ThemeInk.SecondarySurface);
 
     readonly SavedTextStore store;
     readonly bool hasTarget, passwordTarget;

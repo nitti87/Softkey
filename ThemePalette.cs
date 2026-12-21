@@ -37,7 +37,7 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     }
 }
 
-enum ThemeInk { Neutral, Accent, IconAccent, IconDetail, Letter, Function, Modifier, KeyEdge, Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress }
+enum ThemeInk { Neutral, Accent, Secondary, SecondarySurface, IconAccent, IconDetail, Letter, Function, Modifier, KeyEdge, Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress }
 
 // Only explicitly marked brushes change. Warnings, status dots and drag indicators
 // retain their meanings even when a different accent is selected.
@@ -49,12 +49,25 @@ static class ThemePalette
         ThemeAccent.Copper => "Koppar", ThemeAccent.Burgundy => "Vinröd", _ => "Skifferblå"
     };
 
+    // Each selection stores one stable id. Both desktop and sign-in derive the pair
+    // from it, including profiles and backups written before paired accents.
+    static (int Primary, int Secondary) PairFor(ThemeAccent accent, bool dark) => accent switch
+    {
+        ThemeAccent.Lavender => (0x8866BB, dark ? 0xCDB0FF : 0x8660AD),
+        ThemeAccent.Petrol => (0x147A7D, dark ? 0x66D5CE : 0x268480),
+        ThemeAccent.Copper => (0xB66338, dark ? 0xFFC38D : 0xB66C2B),
+        ThemeAccent.Burgundy => (0x9E365B, dark ? 0xFFA8CA : 0xB75A80),
+        _ => (0x285879, dark ? 0x6BAFE5 : 0x5B87A7)
+    };
+
     internal static Color Resolve(ThemeInk ink, Color original, ThemeChoice theme)
     {
         bool dark = theme.Dark;
         var options = theme.Options;
         Color Pair(int light, int night) => SoftKeyTheme.Rgb(dark ? night : light);
         if (ink == ThemeInk.Neutral) return original;
+        var pair = PairFor(options.Accent, dark);
+        if (ink == ThemeInk.Secondary) return SoftKeyTheme.Rgb(pair.Secondary);
         // Thin strokes need more saturation than the text ramp gives on dark surfaces.
         // Keep the smaller mouse-button details distinct from the main ring.
         if (ink is ThemeInk.IconAccent or ThemeInk.IconDetail)
@@ -62,10 +75,10 @@ static class ThemePalette
             bool detail = ink == ThemeInk.IconDetail;
             return options.Accent switch
             {
-                ThemeAccent.Lavender => detail ? Pair(0x79609A, 0xB696E1) : Pair(0x65458B, 0xCDB0FF),
-                ThemeAccent.Petrol => detail ? Pair(0x256F71, 0x4AB3B1) : Pair(0x0C585A, 0x66D5CE),
-                ThemeAccent.Copper => detail ? Pair(0x76511F, 0xECAF65) : Pair(0x853E1B, 0xFFC38D),
-                ThemeAccent.Burgundy => detail ? Pair(0x9B4A6A, 0xE28AAE) : Pair(0x812846, 0xFFA8CA),
+                ThemeAccent.Lavender => detail ? Pair(0x79609A, 0xB696E1) : Pair(0x65458B, pair.Secondary),
+                ThemeAccent.Petrol => detail ? Pair(0x256F71, 0x4AB3B1) : Pair(0x0C585A, pair.Secondary),
+                ThemeAccent.Copper => detail ? Pair(0x76511F, 0xECAF65) : Pair(0x853E1B, pair.Secondary),
+                ThemeAccent.Burgundy => detail ? Pair(0x9B4A6A, 0xE28AAE) : Pair(0x812846, pair.Secondary),
                 _ => original
             };
         }
@@ -100,19 +113,14 @@ static class ThemePalette
         };
         if (options.Accent == ThemeAccent.Slate || (ink == ThemeInk.Hover && dark && options.Feedback != KeyFeedback.Clear))
             return color;
-        return Recolor(color, options.Accent);
+        return Recolor(color, ink == ThemeInk.SecondarySurface ? pair.Secondary : pair.Primary);
     }
 
     // Interpolate in linear light, on a ramp from black through the accent to white.
     // Keeping luminance constant preserves text contrast across all five palettes.
-    static Color Recolor(Color source, ThemeAccent accent)
+    static Color Recolor(Color source, int rgb)
     {
-        Color target = SoftKeyTheme.Rgb(accent switch
-        {
-            ThemeAccent.Lavender => 0x8866BB, ThemeAccent.Petrol => 0x147A7D,
-            ThemeAccent.Copper => 0xB66338, ThemeAccent.Burgundy => 0x9E365B,
-            _ => throw new ArgumentOutOfRangeException(nameof(accent))
-        });
+        Color target = SoftKeyTheme.Rgb(rgb);
         static float L(Color c) => .2126f * c.ScR + .7152f * c.ScG + .0722f * c.ScB;
         float y = L(source), middle = L(target);
         float scale = Math.Min(y / middle, (1 - y) / (1 - middle));

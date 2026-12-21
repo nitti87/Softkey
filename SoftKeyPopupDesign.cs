@@ -27,6 +27,8 @@ static class SoftKeyPopupDesign
     public static readonly Brush PrimaryText = SoftKeyKeyDesign.PrimaryText;
     public static readonly Brush SecondaryText = SoftKeyKeyDesign.SecondaryText;
     public static readonly Brush OnAccentText = Brushes.White;
+    public static readonly Brush PrimaryAccent = SoftKeyKeyDesign.EnterFace;
+    public static readonly Brush SecondaryAccent = SoftKeyKeyDesign.SlateOutline;
     public static readonly Brush Accent = SoftKeyKeyDesign.SlateAccent;
     public static readonly Brush ActionText = SoftKeyKeyDesign.SlateAccentText;
     public static readonly Brush IconAccent = SoftKeyTheme.Paint(0x194965, 0x96D3FF, ThemeInk.IconAccent);
@@ -35,7 +37,7 @@ static class SoftKeyPopupDesign
     public static readonly Brush ActionPressed = SoftKeyTheme.Paint(0xBACDDC, 0x30516C, ThemeInk.Accent);
     public static readonly Brush ActionBorder = SoftKeyKeyDesign.SlateOutline;
     public static readonly Brush FieldSelected = ActionSurface;
-    public static readonly Brush CardHoverSurface = SoftKeyTheme.Paint(0xE5EFF6, 0x35495E, ThemeInk.Accent);
+    public static readonly Brush CardHoverSurface = SoftKeyTheme.Paint(0xE5EFF6, 0x35495E, ThemeInk.SecondarySurface);
     public static readonly Brush CardHoverBorder = ActionBorder;
     public static readonly Brush SuccessSurface = SoftKeyTheme.Paint(0xE7F1EB, 0x193B35);
     public static readonly Brush SuccessBorder = SoftKeyTheme.Paint(0xB9D5C4, 0x377B68);

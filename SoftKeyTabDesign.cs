@@ -99,7 +99,7 @@ static class SoftKeyTabDesign
         marker.SetValue(FrameworkElement.HeightProperty, 2.0);
         marker.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
         marker.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Bottom);
-        marker.SetValue(Border.BackgroundProperty, SoftKeyPopupDesign.Accent);
+        marker.SetValue(Border.BackgroundProperty, SoftKeyPopupDesign.SecondaryAccent);
         marker.SetValue(Border.CornerRadiusProperty, new CornerRadius(1));
         marker.SetValue(UIElement.VisibilityProperty, Visibility.Hidden);
         marker.SetValue(UIElement.IsHitTestVisibleProperty, false);

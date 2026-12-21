@@ -5,8 +5,8 @@ using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 
-// One UI dispatcher per SoftKey process. The sign-in and rescue processes
-// never read the desktop preference. No subscriptions to individual windows.
+// One UI dispatcher per SoftKey process. Only desktop processes load the profile.
+// Sign-in uses its protected snapshot and safe mode keeps the default palette.
 static class SoftKeyTheme
 {
     internal static ThemeChoice Current { get; private set; }

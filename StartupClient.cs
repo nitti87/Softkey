@@ -32,7 +32,7 @@ sealed class StartupClient : ISoftKeyStartupService
             if (choices.Matches(currentChoices) && !current.NeedsUpgrade) return currentChoices;
         }
         var request = new StartupRequest { Login = choices.Login, Automatic = choices.Automatic, AfterUnlock = choices.AfterUnlock,
-            StartView = choices.StartView,
+            StartView = choices.StartView, Theme = choices.Login ? ThemeChoice.From(settings).ToSignIn() : null,
             DwellMs = settings.DwellMs, JitterPx = settings.JitterPx, WindowWidth = settings.WindowWidth, WindowHeight = settings.WindowHeight };
         var final = await RequestAsync(request, progress);
         var actual = Read();

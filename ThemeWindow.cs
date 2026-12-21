@@ -53,12 +53,20 @@ sealed partial class ThemeWindow : Window
         Foreground = SoftKeyPopupDesign.ErrorText, Margin = new Thickness(2, 8, 2, 0)
     };
     ThemeChoice applied, pending;
+    readonly Func<SignInThemeSettings?> readSignIn;
+    readonly TextBlock syncHint = new()
+    {
+        Text = "Välj Verkställ för att synka temat med Windows-inloggningen.",
+        Foreground = SoftKeyPopupDesign.SecondaryText, FontSize = 12.5,
+        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, 0), Visibility = Visibility.Collapsed
+    };
     bool closed, signInPending;
     internal bool Saving { get; private set; }
 
-    internal ThemeWindow(Settings settings, Func<ThemeChoice, Task<bool>> save)
+    internal ThemeWindow(Settings settings, Func<ThemeChoice, Task<bool>> save, Func<SignInThemeSettings?> readSignIn = null)
     {
         this.save = save;
+        this.readSignIn = readSignIn;
         Title = "Tema";
         ShowActivated = ShowInTaskbar = false;
         Topmost = settings.AlwaysOnTop;
@@ -117,7 +125,7 @@ sealed partial class ThemeWindow : Window
         var contentGrid = new Grid { Margin = new Thickness(0, 12, 0, 0), Children = { choices, loading } };
         var body = new StackPanel
         {
-            Children = { preview, contentGrid, error }
+            Children = { preview, contentGrid, syncHint, error }
         };
         scroll.Content = body;
         var panel = SoftKeyPopupDesign.Sections(552, new StackPanel { Children = { tabs, scroll } },
@@ -228,7 +236,9 @@ sealed partial class ThemeWindow : Window
 
     internal void RefreshWindowsPreview()
     {
-        if (pending.Options.FollowWindows && !Saving && !closed) RefreshPreview();
+        if (Saving || closed) return;
+        if (pending.Options.FollowWindows) RefreshPreview();
+        else RefreshSyncState();
     }
 
     void Change(ThemeChoice value)
@@ -245,9 +255,9 @@ sealed partial class ThemeWindow : Window
         for (int i = 0; i < choices.Children.Count; i++)
             choices.Children[i].Visibility = i == page ? Visibility.Visible : Visibility.Hidden;
 
+        var resolved = pending.Resolve();
         if (page == 0)
         {
-            var resolved = pending.Resolve();
             string modeText = pending.Options.FollowWindows
                 ? $"Följ Windows ({(resolved.Dark ? "Mörkt" : "Ljust")})"
                 : pending.Dark ? "Mörkt" : "Ljust";
@@ -272,9 +282,17 @@ sealed partial class ThemeWindow : Window
             };
         }
 
-        UpdateModeThumbnails();
-        sample.Show(page, pending.Resolve(), settings);
+        UpdateModeThumbnails(resolved);
+        sample.Show(page, resolved, settings);
         FadeIn(sample);
+        RefreshSyncState();
+    }
+
+    void RefreshSyncState()
+    {
+        if (readSignIn != null) signInPending = readSignIn() != applied.ToSignIn();
+        syncHint.Visibility = signInPending && pending == applied && error.Visibility != Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
         SoftKeyButtonDesign.SetApplyState(apply, signInPending || pending != applied);
     }
 
@@ -311,6 +329,7 @@ sealed partial class ThemeWindow : Window
     {
         if (Saving || closed) return;
         var next = pending;
+        RefreshSyncState();
         if (next == applied && !signInPending) { if (close) Close(); return; }
         Saving = true;
         sample.Stop();
@@ -320,6 +339,7 @@ sealed partial class ThemeWindow : Window
         tabs.IsEnabled = choices.IsEnabled = cancel.IsEnabled = apply.IsEnabled = ok.IsEnabled = false;
         cancel.Opacity = ok.Opacity = apply.Opacity = 0.45;
         choices.Visibility = Visibility.Hidden;
+        syncHint.Visibility = Visibility.Collapsed;
         loading.Visibility = Visibility.Visible;
         error.Visibility = Visibility.Collapsed;
         try
@@ -332,10 +352,13 @@ sealed partial class ThemeWindow : Window
             if (closed) return;
             Owner?.UpdateLayout();
             UpdateLayout();
-            await Step(67, "Sparar temat och uppdaterar fönsterfärgerna");
+            await Step(67, readSignIn == null ? "Sparar temat och uppdaterar fönsterfärgerna"
+                : "Sparar temat för skrivbordet och Windows-inloggningen");
             try
             {
                 if (closed || !await save(next)) return;
+                if (readSignIn != null && readSignIn() != next.ToSignIn())
+                    throw new InvalidOperationException("Sparat för skrivbordet. Välj Verkställ för att synka Windows-inloggningen igen.");
                 saved = desktopSaved = true;
                 signInPending = false;
             }
@@ -369,6 +392,7 @@ sealed partial class ThemeWindow : Window
                 if (!saved)
                 {
                     error.Text = signInWarning ?? "Det gick inte att byta tema. Det tidigare temat är kvar.";
+                    syncHint.Visibility = Visibility.Collapsed;
                     error.Visibility = Visibility.Visible;
                     error.BringIntoView();
                 }

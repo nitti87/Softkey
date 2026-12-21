@@ -346,7 +346,7 @@ static class SoftKeyScrollDesign
         style.Resources["TrackSurface"] = SoftKeyTheme.Paint(0xEFECE5, 0x313943);
         style.Resources["ThumbFace"] = SoftKeyTheme.Paint(0xC3BDB1, 0x798899);
         style.Resources["ThumbHover"] = SoftKeyKeyDesign.HoverBorder;
-        style.Resources["ThumbPressed"] = SoftKeyTheme.Paint(0x2B577C, 0x96D3FF);
+        style.Resources["ThumbPressed"] = SoftKeyTheme.Paint(0x2B577C, 0x96D3FF, ThemeInk.Secondary);
         return style;
     }
 }

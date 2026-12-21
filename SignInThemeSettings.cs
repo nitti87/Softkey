@@ -27,6 +27,8 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         settings.Appearance = new ThemeOptions(false, Accent, Contrast, Feedback).Validated();
     }
 
+    internal bool IsValid => Enum.IsDefined(Accent) && Enum.IsDefined(Contrast) && Enum.IsDefined(Feedback);
+
     internal int Encode() => PresentFlag
         | (Dark ? DarkFlag : 0)
         | (((int)Accent << AccentShift) & AccentMask)

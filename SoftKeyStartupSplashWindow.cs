@@ -49,7 +49,7 @@ sealed class SoftKeyStartupSplashWindow : Window
     static readonly Brush NeutralBorder = SoftKeyPopupDesign.CardBorder;
     static readonly Brush NeutralFg = SoftKeyPopupDesign.SecondaryText;
     static readonly Brush StepDividerBrush = SoftKeyTheme.Paint(0xE6E2D9, 0x3A414B);
-    static readonly Brush BadgeBorder = SoftKeyTheme.Paint(0xB5CBE0, 0x466988);
+    static readonly Brush BadgeBorder = SoftKeyTheme.Paint(0xB5CBE0, 0x466988, ThemeInk.SecondarySurface);
 
     internal static readonly StartupStepDefinition[] DefaultSteps =
     {

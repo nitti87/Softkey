@@ -38,7 +38,7 @@ sealed class HeadMouseCalibrationWindow : Window
     static readonly Brush NeutralFg = SoftKeyPopupDesign.SecondaryText;
     static readonly Brush InsetSurface = SoftKeyPopupDesign.PracticeSurface;
     static readonly Brush SoftDivider = SoftKeyTheme.Paint(0xE6E3DC, 0x39424D);
-    static readonly Brush TrailSlateFill = SoftKeyTheme.Paint(0xCCDEED, 0x294764);
+    static readonly Brush TrailSlateFill = SoftKeyTheme.Paint(0xCCDEED, 0x294764, ThemeInk.SecondarySurface);
     static readonly Brush TrailAmberFill = SoftKeyTheme.Paint(0xF5DEC0, 0x473623);
     static readonly Brush TrailOkFill = SoftKeyTheme.Paint(0xD4E9DC, 0x1E4237);
     static readonly Brush TrailWarnFill = SoftKeyTheme.Paint(0xF5D2C9, 0x492B2B);

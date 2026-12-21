@@ -34,6 +34,7 @@ static class Program
             || !DesktopCrashRecovery.TryReadAttempt(args[1], out recoveryAttempt))) { Environment.ExitCode = 2; return; }
         if (!SoftKeyUpdateInstaller.WaitForPendingRecovery())
         {
+            if (!safe) SoftKeyTheme.LoadDesktopPreference();
             new SoftKeyNoticeWindow("SoftKey", "En tidigare uppdatering behöver återställas. Starta om Windows för att försöka igen.").ShowDialog();
             Environment.ExitCode = 1;
             return;
@@ -46,6 +47,7 @@ static class Program
         }
         catch (UnauthorizedAccessException)
         {
+            if (!safe) SoftKeyTheme.LoadDesktopPreference();
             new SoftKeyNoticeWindow("SoftKey", "SoftKey kunde inte kontrollera om programmet redan körs. Stäng en eventuell befintlig instans och försök igen.").ShowDialog();
             return;
         }

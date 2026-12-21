@@ -21,6 +21,7 @@ sealed partial class ThemeWindow
         VisualTree = new FrameworkElementFactory(typeof(ContentPresenter))
     };
 
+    readonly List<(ThemeAccent Accent, Border Primary, Border Secondary)> swatches = new();
     readonly List<Border> lightThumbEnters = new();
     readonly List<Border> darkThumbEnters = new();
 
@@ -68,8 +69,14 @@ sealed partial class ThemeWindow
         return row;
     }
 
-    void UpdateModeThumbnails()
+    void UpdateModeThumbnails(ThemeChoice resolved)
     {
+        foreach (var (accent, primary, secondary) in swatches)
+        {
+            var choice = resolved with { Options = resolved.Options with { Accent = accent } };
+            primary.Background = SoftKeyTheme.Sample(SoftKeyPopupDesign.PrimaryAccent, choice);
+            secondary.Background = SoftKeyTheme.Sample(SoftKeyPopupDesign.SecondaryAccent, choice);
+        }
         var lightAccent = SoftKeyTheme.Sample(SoftKeyKeyDesign.EnterFace,
             new ThemeChoice(false, new ThemeOptions(false, pending.Options.Accent, default, default)));
         var darkAccent = SoftKeyTheme.Sample(SoftKeyKeyDesign.EnterFace,
@@ -271,14 +278,20 @@ sealed partial class ThemeWindow
         check.HorizontalAlignment = HorizontalAlignment.Center;
         check.VerticalAlignment = VerticalAlignment.Center;
 
-        var dotFill = SoftKeyTheme.Sample(SoftKeyKeyDesign.EnterFace,
-            new ThemeChoice(true, new ThemeOptions(false, accent, default, default)));
         var dot = new Border
         {
             Width = 30, Height = 30, CornerRadius = new CornerRadius(15),
-            BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Center,
-            Background = dotFill, Child = check
+            BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = check
         };
+        var detail = new Border
+        {
+            Width = 21, Height = 21, CornerRadius = new CornerRadius(11),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            BorderThickness = new Thickness(1.5), BorderBrush = SoftKeyPopupDesign.CardSurface
+        };
+        swatches.Add((accent, dot, detail));
+        var pair = new Grid { Width = 46, Height = 30, Children = { dot, detail } };
         var caption = new TextBlock
         {
             Text = name, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
@@ -289,7 +302,7 @@ sealed partial class ThemeWindow
         var inner = new StackPanel
         {
             Margin = new Thickness(3, 7, 3, 6), HorizontalAlignment = HorizontalAlignment.Center,
-            Children = { dot, caption }
+            Children = { pair, caption }
         };
 
         var face = new Border
@@ -308,6 +321,7 @@ sealed partial class ThemeWindow
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
         };
         AutomationProperties.SetName(radio, name);
+        AutomationProperties.SetHelpText(radio, "Stor cirkel för Enter och OK, liten cirkel för markeringar och detaljer.");
 
         void Paint(bool animate)
         {
@@ -349,7 +363,7 @@ sealed partial class ThemeWindow
 
         var accentCard = SoftKeySettingsDesign.Card(new StackPanel
         {
-            Children = { SectionCardHeader("Accentfärg", "Används på Enter, flikar och val"), colors }
+            Children = { SectionCardHeader("Accentfärg", "Primärfärg och sekundärfärg"), colors }
         });
         accentCard.Margin = new Thickness(0, 10, 0, 0);
 

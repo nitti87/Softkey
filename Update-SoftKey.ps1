@@ -167,10 +167,11 @@ function ConvertTo-ThemeEnumIndex($value, [string[]]$names, [int]$maxValue) {
 function Initialize-SignInTheme {
     $key = $machine.CreateSubKey('SOFTWARE\SoftKey')
     try {
-        if ($null -ne $key.GetValue('Theme')) { return }
+        $installedTheme = $key.GetValue('Theme')
         foreach ($path in @($desktopSettingsPath, ($desktopSettingsPath + '.bak'))) {
             $settings = Read-DesktopSettings $path
             if ($null -eq $settings) { continue }
+            if ($settings.DarkTheme -isnot [bool] -and $null -eq $settings.Appearance) { continue }
             $dark = $settings.DarkTheme -is [bool] -and $settings.DarkTheme
             $appearance = $settings.Appearance
             $accent = 0; $contrast = 0; $feedback = 0
@@ -188,7 +189,9 @@ function Initialize-SignInTheme {
                 $feedback = ConvertTo-ThemeEnumIndex $appearance.Feedback @('Standard','Subtle','Clear') 2
             }
             $encoded = 0x1000 -bor ([int]$dark) -bor ($accent -shl 1) -bor ($contrast -shl 4) -bor ($feedback -shl 6)
-            $key.SetValue('Theme', $encoded, [Microsoft.Win32.RegistryValueKind]::DWord)
+            if ($installedTheme -isnot [int] -or $installedTheme -ne $encoded) {
+                $key.SetValue('Theme', $encoded, [Microsoft.Win32.RegistryValueKind]::DWord)
+            }
             return
         }
     }
