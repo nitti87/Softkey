@@ -274,41 +274,59 @@ sealed partial class ThemeWindow
             Opacity = 0, IsHitTestVisible = false
         };
 
-        var check = CheckGlyph(12, Brushes.White, 2.2);
-        check.HorizontalAlignment = HorizontalAlignment.Center;
+        var check = CheckGlyph(11, Brushes.White, 2.1);
+        check.HorizontalAlignment = HorizontalAlignment.Left;
         check.VerticalAlignment = VerticalAlignment.Center;
+        check.Margin = new Thickness(11, 0, 0, 0);
+        check.IsHitTestVisible = false;
 
-        var dot = new Border
+        var primaryFill = new Border();
+        var secondaryFill = new Border { IsHitTestVisible = false };
+        swatches.Add((accent, primaryFill, secondaryFill));
+
+        var swatchCanvas = new Grid { Children = { primaryFill, secondaryFill, check } };
+        swatchCanvas.SizeChanged += (_, e) =>
         {
-            Width = 30, Height = 30, CornerRadius = new CornerRadius(15),
-            BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left,
-            Child = check
+            double w = e.NewSize.Width, h = e.NewSize.Height;
+            if (w <= 0 || h <= 0) return;
+            swatchCanvas.Clip = new RectangleGeometry(new Rect(0, 0, w, h), 5, 5);
+            var clip = new StreamGeometry();
+            using (var ctx = clip.Open())
+            {
+                ctx.BeginFigure(new Point(w * 0.80, 0), true, true);
+                ctx.LineTo(new Point(w, 0), false, false);
+                ctx.LineTo(new Point(w, h), false, false);
+                ctx.LineTo(new Point(w * 0.38, h), false, false);
+            }
+            clip.Freeze();
+            secondaryFill.Clip = clip;
         };
-        var detail = new Border
+
+        var swatchFrame = new Border
         {
-            Width = 21, Height = 21, CornerRadius = new CornerRadius(11),
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-            BorderThickness = new Thickness(1.5), BorderBrush = SoftKeyPopupDesign.CardSurface
+            Height = 28, CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1), BorderBrush = SwatchIdleRing,
+            SnapsToDevicePixels = true, IsHitTestVisible = false,
+            Child = swatchCanvas
         };
-        swatches.Add((accent, dot, detail));
-        var pair = new Grid { Width = 46, Height = 30, Children = { dot, detail } };
+
         var caption = new TextBlock
         {
             Text = name, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-            TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 5, 0, 0),
+            TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 6, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis
         };
 
         var inner = new StackPanel
         {
-            Margin = new Thickness(3, 7, 3, 6), HorizontalAlignment = HorizontalAlignment.Center,
-            Children = { pair, caption }
+            Margin = new Thickness(7, 7, 7, 7),
+            Children = { swatchFrame, caption }
         };
 
         var face = new Border
         {
             CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1),
-            Background = Brushes.Transparent, ClipToBounds = true,
+            Background = SoftKeyPopupDesign.DialogSurface, ClipToBounds = true,
             Child = new Grid { Children = { hoverOverlay, selectedOverlay, inner } }
         };
 
@@ -316,22 +334,21 @@ sealed partial class ThemeWindow
         {
             GroupName = "ThemeAccent", Template = OptionTemplate, Content = face, IsChecked = selected,
             Tag = accent, ToolTip = name, MinHeight = 66,
-            Margin = new Thickness(2, 0, 2, 0),
+            Margin = new Thickness(accent == ThemeAccent.Slate ? 0 : 3, 0, accent == ThemeAccent.Burgundy ? 0 : 3, 0),
             Foreground = SoftKeyPopupDesign.PrimaryText,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
         };
         AutomationProperties.SetName(radio, name);
-        AutomationProperties.SetHelpText(radio, "Stor cirkel för Enter och OK, liten cirkel för markeringar och detaljer.");
+        AutomationProperties.SetHelpText(radio, "Övre vänstra fältet visar primärfärgen för Enter och OK, nedre högra fältet visar sekundärfärgen för markeringar och detaljer.");
 
         void Paint(bool animate)
         {
             bool on = radio.IsChecked == true;
             bool over = radio.IsMouseOver || radio.IsKeyboardFocusWithin;
             check.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-            dot.BorderBrush = on ? SoftKeyPopupDesign.ActionText : SwatchIdleRing;
             caption.Foreground = on ? SoftKeyPopupDesign.PrimaryText : SoftKeyPopupDesign.SecondaryText;
             face.BorderBrush = on ? SoftKeyPopupDesign.ActionBorder
-                : over ? SoftKeyPopupDesign.CardBorder : Brushes.Transparent;
+                : over ? SoftKeyPopupDesign.ControlOutline : SoftKeyPopupDesign.CardBorder;
             AnimateOpacity(selectedOverlay, on ? 1.0 : 0.0, animate);
             AnimateOpacity(hoverOverlay, !on && over ? 1.0 : 0.0, animate);
         }
