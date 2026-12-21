@@ -44,20 +44,29 @@ sealed class StartupClient : ISoftKeyStartupService
         ApplyKeyboardPreferencesAsync(layout, area, null);
 
     public static async Task ApplyKeyboardPreferencesAsync(KeyboardLayoutSettings? layout, KeyboardAreaSize? area,
-        SecondaryKeyLegendsSettings? secondaryLegends)
+        SecondaryKeyLegendsSettings? secondaryLegends, SignInThemeSettings? theme = null)
     {
-        if (layout == null && secondaryLegends == null) return;
+        if (layout == null && secondaryLegends == null && theme == null) return;
         bool InstalledMatches() =>
             (layout == null || (KeyboardLayoutSettings.ReadInstalled() == layout
                 && (area == null || KeyboardAreaSize.ReadInstalled() == area)))
-            && (secondaryLegends == null || SecondaryKeyLegendsSettings.ReadInstalled() == secondaryLegends);
+            && (secondaryLegends == null || SecondaryKeyLegendsSettings.ReadInstalled() == secondaryLegends)
+            && (theme == null || SignInThemeSettings.ReadInstalled() == theme);
         if (InstalledMatches()) return;
         await RequestAsync(new StartupRequest
         {
-            KeyboardLayout = layout, KeyboardArea = area, SecondaryKeyLegends = secondaryLegends
+            KeyboardLayout = layout, KeyboardArea = area, SecondaryKeyLegends = secondaryLegends, Theme = theme
         }, null);
         if (!InstalledMatches())
             throw new InvalidOperationException("Windows kunde inte bekräfta de sparade tangentbordsinställningarna.");
+    }
+
+    public static async Task ApplyThemeAsync(SignInThemeSettings theme)
+    {
+        if (SignInThemeSettings.ReadInstalled() == theme) return;
+        await RequestAsync(new StartupRequest { Theme = theme }, null);
+        if (SignInThemeSettings.ReadInstalled() != theme)
+            throw new InvalidOperationException("Windows kunde inte bekräfta det sparade temat för inloggningen.");
     }
 
     public static async Task ApplyAutoclickTimingAsync(AutoclickTimingSettings timing)

@@ -105,7 +105,7 @@ static class StartupProgram
                     var installation = StartupInstallation.Current(store);
                     if (request.KeyboardArea != null && request.KeyboardLayout == null)
                         throw new InvalidOperationException("Tangentbordets mått kräver en tangentbordslayout.");
-                    bool hasKeyboard = request.KeyboardLayout.HasValue || request.SecondaryKeyLegends.HasValue;
+                    bool hasKeyboard = request.KeyboardLayout.HasValue || request.SecondaryKeyLegends.HasValue || request.Theme.HasValue;
                     int preferences = (hasKeyboard ? 1 : 0)
                         + (request.AutoclickTiming.HasValue ? 1 : 0) + (request.SmallDragKeyIcons.HasValue ? 1 : 0);
                     if (preferences > 1 || (preferences != 0 && request.StartView.HasValue))
@@ -115,6 +115,7 @@ static class StartupProgram
                         installation.Validate(login: false, automatic: true);
                         request.KeyboardLayout?.WriteInstalled(store, request.KeyboardArea);
                         request.SecondaryKeyLegends?.WriteInstalled(store);
+                        request.Theme?.WriteInstalled(store);
                         request.AutoclickTiming?.WriteInstalled(store);
                         if (request.SmallDragKeyIcons is { } small) SignInDragKeySettings.WriteSmallSize(store, small);
                     }

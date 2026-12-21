@@ -658,6 +658,60 @@ static partial class StartupChecks
             dragSettings.Close();
             Pump();
             Call(keyboard, "UpdateKeyVisual", customLetter.Key, false, false);
+            var petrolEmoji = new EmojiPickerWindow(new[] { "☕" }, false, true, _ => { });
+            try
+            {
+                ShowOffscreen(petrolEmoji);
+                Pump();
+                Call(petrolEmoji, "SetTitleBarHoverForPreview", true);
+                Pump(200);
+                var pillBrush = (SolidColorBrush)Field<Border>(petrolEmoji, "dragGripPill").Background;
+                var edgeBrush = (SolidColorBrush)Field<Border>(petrolEmoji, "dragHeaderTopEdgeHighlight").Background;
+                var overlayBrush = (SolidColorBrush)Field<Border>(petrolEmoji, "dragHeaderHoverOverlay").Background;
+                Check(pillBrush.Color != SoftKeyTheme.Rgb(0x96D3FF)
+                    && edgeBrush.Color != SoftKeyTheme.Rgb(0x72B2E4)
+                    && overlayBrush.Color != SoftKeyTheme.Rgb(0x262F3B)
+                    && pillBrush.Color == ((SolidColorBrush)SoftKeyTheme.Sample(
+                        SoftKeyTheme.Paint(0x9A958C, 0x96D3FF, ThemeInk.Accent), new ThemeChoice(true, expected))).Color,
+                    "emoji picker title bar hover follows the active accent color");
+                Capture(petrolEmoji, "emoji-titel-hover-petrol");
+            }
+            finally { petrolEmoji.Close(); }
+            var encodedTheme = new SignInThemeSettings(true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear);
+            Check(SignInThemeSettings.Decode(encodedTheme.Encode()) == encodedTheme
+                && SignInThemeSettings.Decode(0) == null
+                && SignInThemeSettings.Decode(0x1000 | 0x2000) == null
+                && SignInThemeSettings.Decode(0x1000 | (7 << 1)) == null,
+                "SignInThemeSettings round-trips valid themes and rejects invalid bits");
+            var signInSettings = new Settings { AutoClick = false, AlwaysOnTop = false };
+            encodedTheme.ApplyTo(signInSettings);
+            var signInKeyboard = new KeyboardWindow(null, true, signInSettings);
+            try
+            {
+                signInKeyboard.EnableAdaptiveSignInLayout();
+                ShowOffscreen(signInKeyboard);
+                Pump();
+                var signInKeys = Field<Dictionary<KeyDef, Button>>(signInKeyboard, "btn");
+                var signInEnter = signInKeys.Single(k => k.Key.Label == "Enter").Value;
+                Check(SoftKeyTheme.Dark && SoftKeyTheme.Current.Options.Accent == ThemeAccent.Petrol
+                    && signInKeyboard.FrameBorderColor == 0x00887262
+                    && ((SolidColorBrush)SoftKeyKeyDesign.WindowSurface).Color == SoftKeyTheme.Rgb(0x191D23)
+                    && ((SolidColorBrush)signInEnter.Background).Color != SoftKeyTheme.Rgb(0x23659A),
+                    "sign-in keyboard applies the dark theme, frame color and accent on startup");
+                Capture(signInKeyboard, "signin-dark-petrol");
+                Field<Button>(signInKeyboard, "signInPinButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                var pinOne = Field<Button[]>(signInKeyboard, "signInPinDigitButtons").Single(b => Equals(b.Content, "1"));
+                Check(((SolidColorBrush)pinOne.Background).Color == SoftKeyTheme.Rgb(0x303A48),
+                    "sign-in PIN keypad uses the configured dark Strong contrast surface");
+                Capture(signInKeyboard, "signin-pin-dark-petrol");
+            }
+            finally
+            {
+                signInKeyboard.EnablePreviewClose();
+                signInKeyboard.Close();
+                SoftKeyTheme.Apply(new ThemeChoice(true, expected));
+            }
             var copy = new Settings();
             System.Text.Json.JsonSerializer.Deserialize<KeyboardBackupSection>(
                 System.Text.Json.JsonSerializer.Serialize(KeyboardBackupSection.From(custom))).ApplyTo(copy);

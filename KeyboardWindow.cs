@@ -117,7 +117,7 @@ partial class KeyboardWindow : Window
             : storage.ApplyStaged<Settings>(ProfileBackup.PendingSettings, "settings.json")
                 ?? storage.LoadForEditing("settings.json", new Settings(), out settingsReadOnly);
         cfg.Normalize();
-        if (!secureMode && !safeDesktop) SoftKeyTheme.Apply(ThemeChoice.From(cfg));
+        if (!safeDesktop) SoftKeyTheme.Apply(ThemeChoice.From(cfg));
         if (secureMode) cfg.AlwaysOnTop = true;
         if (useInstalledLayout && !cfg.HasPersonalKeyboardLayout) KeyboardLayoutSettings.ReadInstalled()?.ApplyTo(cfg);
         words = secureMode || safeDesktop ? new Dictionary<string, int>() : LoadWordList(out wordsReadOnly);
@@ -226,7 +226,7 @@ partial class KeyboardWindow : Window
             }
         };
 
-        if (!secureMode)
+        if (!safeDesktop)
         {
             SoftKeyTheme.Changed += OnThemeChanged;
             Closed += (_, _) => SoftKeyTheme.Changed -= OnThemeChanged;

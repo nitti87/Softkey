@@ -23,6 +23,7 @@ sealed class StartupRequest
     public KeyboardLayoutSettings? KeyboardLayout { get; set; }
     public KeyboardAreaSize? KeyboardArea { get; set; }
     public SecondaryKeyLegendsSettings? SecondaryKeyLegends { get; set; }
+    public SignInThemeSettings? Theme { get; set; }
     public AutoclickTimingSettings? AutoclickTiming { get; set; }
     public bool? SmallDragKeyIcons { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public StartupChoices Choices => new(Login, Automatic, AfterUnlock, StartView);

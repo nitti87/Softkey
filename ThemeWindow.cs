@@ -26,7 +26,7 @@ sealed partial class ThemeWindow : Window
     };
     readonly Button cancel = SoftKeyButtonDesign.Action("Avbryt"), apply = SoftKeyButtonDesign.Apply(),
         ok = SoftKeyButtonDesign.Action("OK", true);
-    readonly Func<ThemeChoice, bool> save;
+    readonly Func<ThemeChoice, Task<bool>> save;
     readonly ProgressBar progress = new()
     {
         Maximum = 100, Height = 8, Margin = new Thickness(0, 14, 0, 14),
@@ -53,10 +53,10 @@ sealed partial class ThemeWindow : Window
         Foreground = SoftKeyPopupDesign.ErrorText, Margin = new Thickness(2, 8, 2, 0)
     };
     ThemeChoice applied, pending;
-    bool closed;
+    bool closed, signInPending;
     internal bool Saving { get; private set; }
 
-    internal ThemeWindow(Settings settings, Func<ThemeChoice, bool> save)
+    internal ThemeWindow(Settings settings, Func<ThemeChoice, Task<bool>> save)
     {
         this.save = save;
         Title = "Tema";
@@ -275,7 +275,7 @@ sealed partial class ThemeWindow : Window
         UpdateModeThumbnails();
         sample.Show(page, pending.Resolve(), settings);
         FadeIn(sample);
-        SoftKeyButtonDesign.SetApplyState(apply, pending != applied);
+        SoftKeyButtonDesign.SetApplyState(apply, signInPending || pending != applied);
     }
 
     static void FadeIn(UIElement element)
@@ -311,10 +311,12 @@ sealed partial class ThemeWindow : Window
     {
         if (Saving || closed) return;
         var next = pending;
-        if (next == applied) { if (close) Close(); return; }
+        if (next == applied && !signInPending) { if (close) Close(); return; }
         Saving = true;
         sample.Stop();
         bool saved = false;
+        bool desktopSaved = false;
+        string signInWarning = null;
         tabs.IsEnabled = choices.IsEnabled = cancel.IsEnabled = apply.IsEnabled = ok.IsEnabled = false;
         cancel.Opacity = ok.Opacity = apply.Opacity = 0.45;
         choices.Visibility = Visibility.Hidden;
@@ -331,8 +333,21 @@ sealed partial class ThemeWindow : Window
             Owner?.UpdateLayout();
             UpdateLayout();
             await Step(67, "Sparar temat och uppdaterar fönsterfärgerna");
-            if (closed || !save(next)) return;
-            saved = true;
+            try
+            {
+                if (closed || !await save(next)) return;
+                saved = desktopSaved = true;
+                signInPending = false;
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Desktop settings were written; only the optional Windows sign-in sync failed or was cancelled.
+                desktopSaved = true;
+                signInPending = true;
+                signInWarning = ex.Message;
+                applied = next;
+                return;
+            }
             applied = next;
             await Step(100, "Temat är sparat");
         }
@@ -342,7 +357,7 @@ sealed partial class ThemeWindow : Window
         }
         finally
         {
-            if (!saved || applied.Options.FollowWindows) SoftKeyTheme.Apply(applied);
+            if (!desktopSaved || applied.Options.FollowWindows) SoftKeyTheme.Apply(applied);
             Saving = false;
             if (!closed)
             {
@@ -353,7 +368,7 @@ sealed partial class ThemeWindow : Window
                 RefreshPreview();
                 if (!saved)
                 {
-                    error.Text = "Det gick inte att byta tema. Det tidigare temat är kvar.";
+                    error.Text = signInWarning ?? "Det gick inte att byta tema. Det tidigare temat är kvar.";
                     error.Visibility = Visibility.Visible;
                     error.BringIntoView();
                 }

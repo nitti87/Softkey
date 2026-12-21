@@ -363,14 +363,18 @@ partial class KeyboardWindow
                         throw new InvalidOperationException("Kunde inte spara tangentbordsinställningarna.");
                     if (syncSignIn)
                     {
+                        var signInTheme = SignInThemeSettings.From(ThemeChoice.From(cfg));
                         QueueSignInStep(part, "DragKeys storlek", new StartupRequest { SmallDragKeyIcons = cfg.SmallDragKeyIcons });
                         if (cfg.ShareKeyboardLayoutAtSignIn || cfg.ShareSecondaryKeyLegendsAtSignIn)
-                            QueueSignInStep(part, "Tangentbordets layout, storlek och hörntecken", new StartupRequest
+                            QueueSignInStep(part, "Tangentbordets layout, storlek, hörntecken och tema", new StartupRequest
                             {
                                 KeyboardLayout = cfg.ShareKeyboardLayoutAtSignIn ? KeyboardLayoutSettings.From(cfg) : null,
                                 KeyboardArea = cfg.ShareKeyboardLayoutAtSignIn ? CurrentKeyboardArea() : null,
-                                SecondaryKeyLegends = cfg.ShareSecondaryKeyLegendsAtSignIn ? SecondaryKeyLegendsSettings.From(cfg) : null
+                                SecondaryKeyLegends = cfg.ShareSecondaryKeyLegendsAtSignIn ? SecondaryKeyLegendsSettings.From(cfg) : null,
+                                Theme = signInTheme
                             });
+                        else
+                            QueueSignInStep(part, "Tema", new StartupRequest { Theme = signInTheme });
                     }
                     break;
 
@@ -464,7 +468,7 @@ partial class KeyboardWindow
     {
         if (request.AutoclickTiming is { } timing) return StartupClient.ApplyAutoclickTimingAsync(timing);
         if (request.SmallDragKeyIcons is { } small) return StartupClient.ApplyDragKeySizeAsync(small);
-        return StartupClient.ApplyKeyboardPreferencesAsync(request.KeyboardLayout, request.KeyboardArea, request.SecondaryKeyLegends);
+        return StartupClient.ApplyKeyboardPreferencesAsync(request.KeyboardLayout, request.KeyboardArea, request.SecondaryKeyLegends, request.Theme);
     }
 
     void ApplyRestoredKeyboardAndDragKeyLive(KeyboardBackupSection kb)

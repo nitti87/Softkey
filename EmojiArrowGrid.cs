@@ -534,14 +534,14 @@ sealed class EmojiArrowGrid : Grid
         return button;
     }
 
-    static readonly Brush PillPrimary = SoftKeyTheme.Paint(0x35393D, 0x23659A);
-    static readonly Brush PillPrimaryHover = SoftKeyTheme.Paint(0x495055, 0x2873AA);
-    static readonly Brush PillPrimaryPressed = SoftKeyTheme.Paint(0x202427, 0x17476F);
-    static readonly Brush PillPrimaryBorder = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x5094C7));
-    static readonly Brush PillSecondaryHover = SoftKeyTheme.Paint(0x35393D, 0x35495E);
-    static readonly Brush PillSecondaryPressed = SoftKeyTheme.Paint(0x202427, 0x225D8E);
+    static readonly Brush PillPrimary = SoftKeyTheme.Paint(0x35393D, 0x23659A, ThemeInk.Accent);
+    static readonly Brush PillPrimaryHover = SoftKeyTheme.Paint(0x495055, 0x2873AA, ThemeInk.Accent);
+    static readonly Brush PillPrimaryPressed = SoftKeyTheme.Paint(0x202427, 0x17476F, ThemeInk.Accent);
+    static readonly Brush PillPrimaryBorder = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x5094C7), ThemeInk.Accent);
+    static readonly Brush PillSecondaryHover = SoftKeyTheme.Paint(0x35393D, 0x35495E, ThemeInk.Accent);
+    static readonly Brush PillSecondaryPressed = SoftKeyTheme.Paint(0x202427, 0x225D8E, ThemeInk.Accent);
     static readonly Brush PillSecondaryBorder = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x39424D));
-    static readonly Brush PillSecondaryHoverBorder = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x6BAFE5));
+    static readonly Brush PillSecondaryHoverBorder = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x6BAFE5), ThemeInk.Accent);
 
     internal static Button CreatePill(string label, string geometry, bool iconRight = false, bool primary = false)
     {

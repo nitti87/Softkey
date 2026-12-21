@@ -28,12 +28,14 @@ partial class KeyboardWindow
         "M 6.2,4.5 H 14.5 Q 15.5,4.5 15.5,5.5 V 11.5 Q 15.5,12.5 14.5,12.5 H 6.2 L 2.5,8.5 Z M 8.6,6.8 L 12.0,10.2 M 12.0,6.8 L 8.6,10.2");
     static readonly Geometry SignInEnterGlyph = FrozenGeometry(
         "M 13.5,3.5 V 8.2 Q 13.5,9.5 12.2,9.5 H 3.5 M 3.5,9.5 L 6.3,6.7 M 3.5,9.5 L 6.3,12.3");
-    static readonly Brush SignInCapsuleSurfaceBrush = FrozenBrush(0xE2, 0xDF, 0xD7);
-    static readonly Brush SignInCapsuleDividerBrush = FrozenBrush(0xC8, 0xC4, 0xBA);
-    static readonly Brush SignInCapsuleHoverBrush = FrozenBrush(0xD6, 0xD2, 0xC9);
-    static readonly Brush SignInSegmentTrackBrush = FrozenBrush(0xDF, 0xDC, 0xD4);
-    static readonly Brush SignInGripHoverBrush = FrozenBrush(0xE2, 0xDF, 0xD7);
-    static readonly Brush SignInParkedDotBrush = FrozenBrush(0x9A, 0x95, 0x8C);
+    static readonly Brush SignInCapsuleSurfaceBrush = SoftKeyTheme.Paint(0xE2DFD7, 0x242A34);
+    static readonly Brush SignInCapsuleDividerBrush = SoftKeyTheme.Paint(0xC8C4BA, 0x3C4654);
+    static readonly Brush SignInCapsuleHoverBrush = SoftKeyTheme.Paint(0xD6D2C9, 0x323C4A);
+    static readonly Brush SignInSegmentTrackBrush = SoftKeyTheme.Paint(0xDFDCD4, 0x161B22);
+    static readonly Brush SignInGripHoverBrush = SoftKeyTheme.Paint(0xE2DFD7, 0x262F3B, ThemeInk.Accent);
+    static readonly Brush SignInMoveGripActiveBrush = SoftKeyTheme.Paint(0x285879, 0x96D3FF, ThemeInk.Accent);
+    static readonly Brush SignInParkedDotBrush = SoftKeyTheme.Paint(0x9A958C, 0xBFCDE0);
+    static readonly Brush PinKeyRimBrush = SoftKeyTheme.Paint(0xC2C1BC, 0x0B0F14);
     Border signInMoveGrip, signInMoveGripBar, signInHeaderBand, signInRightCapsule, signInLettersSegment, signInSymbolsSegment, signInPinPanel, signInParkedGrip;
     TextBlock signInLettersText, signInSymbolsText, signInPinToggleText, signInPinEnterText;
     FrameworkElement signInPinKeypadGlyph;
@@ -427,6 +429,14 @@ partial class KeyboardWindow
             Margin = new Thickness(0), Padding = new Thickness(6), Child = actions
         };
         outer.Children.Add(signInParkedBar);
+        bool win11 = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+        outer.Children.Add(new Border
+        {
+            IsHitTestVisible = false,
+            BorderThickness = new Thickness(1),
+            CornerRadius = win11 ? new CornerRadius(7) : new CornerRadius(0),
+            BorderBrush = win11 ? DesktopWin11InnerRimBrush : DesktopWin10OuterRimBrush
+        });
         RefreshParkedSignInAutoclick();
         RefreshSignInGripVisual();
         return outer;
@@ -455,20 +465,9 @@ partial class KeyboardWindow
         sheen.Freeze();
 
         // Keep the existing blue edge on Enter and during pointer feedback.
-        var rim = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 0), EndPoint = new Point(1, 0),
-            GradientStops =
-            {
-                new GradientStop(Color.FromRgb(0xB6, 0xB6, 0xB1), 0),
-                new GradientStop(Color.FromRgb(0xD6, 0xD5, 0xD0), 0.5),
-                new GradientStop(Color.FromRgb(0xB6, 0xB6, 0xB1), 1)
-            }
-        };
-        rim.Freeze();
         var neutral = new Trigger { Property = SoftKeyKeyDesign.EdgeBrushProperty, Value = KeyShadow };
-        neutral.Setters.Add(new Setter(Border.BackgroundProperty, rim, "KeyEdge"));
-        neutral.Setters.Add(new Setter(Border.BorderBrushProperty, KeyBorder, "KeyEdge"));
+        neutral.Setters.Add(new Setter(Border.BackgroundProperty, new Binding { Source = PinKeyRimBrush }, "KeyEdge"));
+        neutral.Setters.Add(new Setter(Border.BorderBrushProperty, new Binding { Source = KeyBorder }, "KeyEdge"));
         neutral.Setters.Add(new Setter(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1), "KeyEdge"));
         template.Triggers.Add(neutral);
 
@@ -501,8 +500,8 @@ partial class KeyboardWindow
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 22,
                 Foreground = SoftKeyKeyDesign.PrimaryText,
-                Background = SoftKeyKeyDesign.LetterFace,
-                BorderBrush = KeyBorder,
+                Background = SoftKeyKeyDesign.LetterKey,
+                BorderBrush = SoftKeyKeyDesign.KeyOutline,
                 BorderThickness = new Thickness(1),
                 Margin = new Thickness(4),
                 Padding = new Thickness(0),
@@ -524,8 +523,8 @@ partial class KeyboardWindow
         var backButton = new Button
         {
             Content = backGlyph,
-            Background = SoftKeyKeyDesign.FunctionFace,
-            BorderBrush = KeyBorder,
+            Background = SoftKeyKeyDesign.FunctionKey,
+            BorderBrush = SoftKeyKeyDesign.KeyOutline,
             BorderThickness = new Thickness(1),
             Foreground = SoftKeyKeyDesign.PrimaryText,
             Margin = new Thickness(4),
@@ -707,8 +706,8 @@ partial class KeyboardWindow
         template.VisualTree = border;
 
         var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BorderBrushProperty, hoverBorder, "PillFrame"));
-        if (hoverBackground != null) hover.Setters.Add(new Setter(Border.BackgroundProperty, hoverBackground, "PillFrame"));
+        hover.Setters.Add(new Setter(Border.BorderBrushProperty, new Binding { Source = hoverBorder }, "PillFrame"));
+        if (hoverBackground != null) hover.Setters.Add(new Setter(Border.BackgroundProperty, new Binding { Source = hoverBackground }, "PillFrame"));
         template.Triggers.Add(hover);
         return template;
     }
@@ -849,7 +848,19 @@ partial class KeyboardWindow
         bool dragging = mouseActions.IsWindowDragging && draggedWindow == this;
         signInMoveGrip.Background = dragging ? SoftKeyKeyDesign.AccentFace
             : signInMoveHovered ? SignInGripHoverBrush : Brushes.Transparent;
-        signInMoveGripBar.Background = dragging || signInMoveHovered ? SoftKeyKeyDesign.SlateAccent : TitleBarDragGripBrush;
+        signInMoveGripBar.Background = dragging || signInMoveHovered ? SignInMoveGripActiveBrush : TitleBarDragGripBrush;
+    }
+
+    void RefreshSignInThemeVisuals()
+    {
+        if (!secureMode) return;
+        foreach (var key in signInPinKeys.Keys) UpdatePinKeyVisual(key);
+        RefreshSignInGripVisual();
+        RefreshParkedSignInAutoclick();
+        if (signInPinKeyboardGlyph != null)
+            signInPinKeyboardGlyph.Source = DragKeySymbols.KeyboardImage(14, SoftKeyKeyDesign.SlateAccentText);
+        if (signInShow?.Content is StackPanel row && row.Children.Count > 0 && row.Children[0] is Image showGlyph)
+            showGlyph.Source = DragKeySymbols.KeyboardImage(16, signInShow.Foreground);
     }
 
     void CenterSignInMoveGripBar()

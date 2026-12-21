@@ -18,7 +18,7 @@ partial class KeyboardWindow
     static readonly Brush TitleBarDragGripBrush = SoftKeyTheme.Paint(0xB9B9B4, 0x8D9EB5);
     static readonly Brush TitleBarDragGripHoverBrush = SoftKeyTheme.Paint(0xB9B9B4, 0x96D3FF, ThemeInk.Accent);
     static readonly Brush TitleBarIconStroke = SoftKeyTheme.Paint(0x285879, 0x96D3FF, ThemeInk.IconAccent);
-    static readonly Brush TitleBarHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x262F3B));
+    static readonly Brush TitleBarHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x262F3B), ThemeInk.Accent);
     static readonly Brush DesktopWin11InnerRimBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0x52, 0x8A, 0x9F, 0xBA));
     static readonly Brush DesktopWin10OuterRimBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x627288));
     static readonly Brush DesktopTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x16, 255, 255, 255));

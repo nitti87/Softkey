@@ -162,6 +162,13 @@ partial class KeyboardWindow
             dwellTracker.SetMotionFilter(cfg.MotionFilter, cfg.CustomMotion);
             SuppressCurrentDwell();
         }
+        var theme = SignInThemeSettings.ReadInstalled() ?? SignInThemeSettings.Default;
+        var choice = theme.ToThemeChoice();
+        if (choice != ThemeChoice.From(cfg) || SoftKeyTheme.Current != choice)
+        {
+            theme.ApplyTo(cfg);
+            SoftKeyTheme.Apply(choice);
+        }
     }
 
     void ChangeKeyboardLayout(KeyboardLayoutSettings layout)

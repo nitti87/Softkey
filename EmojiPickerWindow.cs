@@ -15,14 +15,14 @@ using System.Windows.Threading;
 
 sealed class EmojiPickerWindow : Window
 {
-    static readonly Brush CategoryPillHover = SoftKeyTheme.Paint(Color.FromArgb(0xB8, 0xFD, 0xFC, 0xFA), SoftKeyTheme.Rgb(0x35495E));
+    static readonly Brush CategoryPillHover = SoftKeyTheme.Paint(Color.FromArgb(0xB8, 0xFD, 0xFC, 0xFA), SoftKeyTheme.Rgb(0x35495E), ThemeInk.Accent);
     static readonly Brush FooterBorderBrush = SoftKeyTheme.Paint(0xD7D3CA, 0x39424D);
     static readonly Brush DragGripBrush = SoftKeyTheme.Paint(0xC0BBB0, 0x8D9EB5);
-    static readonly Brush DragGripHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF);
-    static readonly Brush DragGripActiveBrush = SoftKeyTheme.Paint(0x285879, 0x96D3FF);
-    static readonly Brush TitleBarHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x262F3B));
+    static readonly Brush DragGripHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF, ThemeInk.Accent);
+    static readonly Brush DragGripActiveBrush = SoftKeyTheme.Paint(0x285879, 0x96D3FF, ThemeInk.Accent);
+    static readonly Brush TitleBarHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x262F3B), ThemeInk.Accent);
     static readonly Brush TitleBarTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x16, 255, 255, 255));
-    static readonly Brush TitleBarTopEdgeHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x72B2E4));
+    static readonly Brush TitleBarTopEdgeHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x72B2E4), ThemeInk.Accent);
 
     readonly Action<string> insertEmoji;
     readonly bool colorEnabled;

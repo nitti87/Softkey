@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -14,7 +15,7 @@ partial class KeyboardWindow
         if (secureMode || safeDesktop || desktopSessionSuspended || mainWindowActionsLocked
             || !CancelMouseAction() || !ReleaseHeldModifiers()) return;
         IntPtr previous = Native.ForegroundWindow;
-        themeWindow = new ThemeWindow(cfg, SaveTheme) { Owner = this };
+        themeWindow = new ThemeWindow(cfg, SaveThemeAsync) { Owner = this };
         themeWindow.Closed += (_, _) =>
         {
             themeWindow = null;
@@ -33,15 +34,24 @@ partial class KeyboardWindow
         }
     }
 
-    // DWM expects COLORREF (BGR). Keep the original frame for light mode and sign-in.
-    internal int FrameBorderColor => SoftKeyTheme.Dark && !secureMode && !safeDesktop
+    // DWM expects COLORREF (BGR). Keep the original frame for light mode and safe desktop.
+    internal int FrameBorderColor => SoftKeyTheme.Dark && !safeDesktop
         ? 0x00887262 : 0x00A4B0B5;
 
     void OnThemeChanged()
     {
-        if (secureMode || Dispatcher.HasShutdownStarted) return;
-        UpdateEmojiKeyIcon(force: true);
+        if (safeDesktop || Dispatcher.HasShutdownStarted) return;
         Native.ApplyRoundedWindowFrame(new System.Windows.Interop.WindowInteropHelper(this).Handle, FrameBorderColor);
+        if (secureMode)
+        {
+            if (IsLoaded)
+            {
+                foreach (var key in btn.Keys) UpdateKeyVisual(key);
+                RefreshSignInThemeVisuals();
+            }
+            return;
+        }
+        UpdateEmojiKeyIcon(force: true);
         RefreshDesktopFrameTheme();
         if (!IsLoaded) return;
         foreach (var key in btn.Keys) UpdateKeyVisual(key);
@@ -63,7 +73,7 @@ partial class KeyboardWindow
         }));
     }
 
-    bool SaveTheme(ThemeChoice choice)
+    async Task<bool> SaveThemeAsync(ThemeChoice choice)
     {
         if (desktopSessionSuspended || desktopSessionClosing || settingsReadOnly) return false;
         // Don't expose the pending choice to concurrent position saves.
@@ -72,6 +82,19 @@ partial class KeyboardWindow
         choice.CopyTo(snapshot);
         if (!WriteSettings(snapshot, System.Threading.Interlocked.Increment(ref settingsSaveVersion))) return false;
         choice.CopyTo(cfg);
+        if (useInstalledLayout)
+        {
+            try { await StartupClient.ApplyThemeAsync(SignInThemeSettings.From(choice)); }
+            catch (InvalidOperationException ex)
+            {
+                throw new InvalidOperationException($"Sparat för skrivbordet. {ex.Message}", ex);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or System.IO.IOException
+                or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
+            {
+                throw new InvalidOperationException("Sparat för skrivbordet. Temat vid Windows-inloggning kunde inte uppdateras.", ex);
+            }
+        }
         return true;
     }
 }

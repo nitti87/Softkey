@@ -289,8 +289,8 @@ sealed class DragKeyWindow : Window
     static readonly Brush FloatingBorderBrush = SoftKeyTheme.Paint(0xB0B3B2, 0x6A7B93);
     static readonly Brush FloatingHoverBorderBrush = SoftKeyTheme.Paint(0xB0B3B2, 0x72B2E4, ThemeInk.Accent);
     static readonly Brush FloatingTitleDividerBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x3F4A59));
-    static readonly Brush FloatingTitleHoverDividerBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x4F6782));
-    static readonly Brush FloatingTitleHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x27313E));
+    static readonly Brush FloatingTitleHoverDividerBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x4F6782), ThemeInk.Accent);
+    static readonly Brush FloatingTitleHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x27313E), ThemeInk.Accent);
     static readonly Brush FloatingTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x18, 255, 255, 255));
     static readonly Brush GripDotBrush = SoftKeyTheme.Paint(0x9A958C, 0xBFCDE0);
     static readonly Brush GripDotHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF, ThemeInk.Accent);
