@@ -206,7 +206,7 @@ static class SoftKeyKeyDesign
         skirt.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 1, 0, 0));
         skirt.SetValue(UIElement.IsHitTestVisibleProperty, false);
         surface.AppendChild(skirt);
-        cap.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 0.5, 2, 4.5));
+        cap.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 0, 2, 4));
         cap.SetValue(UIElement.RenderTransformOriginProperty, new Point(0.5, 0.5));
         surface.AppendChild(cap);
         return surface;

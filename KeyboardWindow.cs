@@ -1397,7 +1397,7 @@ partial class KeyboardWindow : Window
                 : SoftKeyKeyDesign.Raised(border, surface, edgeBrush: KeyShadow, dynamicEdge: true);
             var sheen = new FrameworkElementFactory(typeof(Border), "KeySheen");
             sheen.SetValue(Border.CornerRadiusProperty, new CornerRadius(tactile3D ? 5 : 6));
-            sheen.SetValue(FrameworkElement.MarginProperty, tactile3D ? new Thickness(3, 1.5, 3, 5.5) : new Thickness(1, 1, 1, 2));
+            sheen.SetValue(FrameworkElement.MarginProperty, tactile3D ? new Thickness(3, 1, 3, 5) : new Thickness(1, 1, 1, 2));
             sheen.SetValue(Border.BorderThicknessProperty, new Thickness(0, 1, 0, 0));
             sheen.SetValue(Border.BackgroundProperty, Brushes.Transparent);
             sheen.SetValue(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenLightTopBorder);
@@ -1405,7 +1405,7 @@ partial class KeyboardWindow : Window
             sheen.SetValue(Border.SnapsToDevicePixelsProperty, true);
             raisedSurface.AppendChild(sheen);
             var legendsOverlay = new FrameworkElementFactory(typeof(Grid), "SecondaryLegendsOverlay");
-            legendsOverlay.SetValue(FrameworkElement.MarginProperty, tactile3D ? new Thickness(3, 1.5, 3, 5.5) : new Thickness(1, 1, 1, 2));
+            legendsOverlay.SetValue(FrameworkElement.MarginProperty, tactile3D ? new Thickness(3, 1, 3, 5) : new Thickness(1, 1, 1, 2));
             legendsOverlay.SetValue(UIElement.ClipToBoundsProperty, true);
             legendsOverlay.SetValue(IsHitTestVisibleProperty, false);
             legendsOverlay.SetValue(SnapsToDevicePixelsProperty, true);
@@ -1439,7 +1439,7 @@ partial class KeyboardWindow : Window
             indicator.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
             indicator.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
             indicator.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
-            indicator.SetValue(MarginProperty, tactile3D ? new Thickness(0, 0, 0, 6.2) : new Thickness(0, 0, 0, 2.5));
+            indicator.SetValue(MarginProperty, tactile3D ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 0, 2.5));
             indicator.SetValue(IsHitTestVisibleProperty, false);
             raisedSurface.AppendChild(indicator);
             if (tactile3D)
@@ -1451,7 +1451,7 @@ partial class KeyboardWindow : Window
                 homing.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.HomingMark);
                 homing.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
                 homing.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
-                homing.SetValue(MarginProperty, new Thickness(0, 0, 0, 6.2));
+                homing.SetValue(MarginProperty, new Thickness(0, 0, 0, 6));
                 homing.SetValue(VisibilityProperty, Visibility.Collapsed);
                 homing.SetValue(IsHitTestVisibleProperty, false);
                 raisedSurface.AppendChild(homing);
