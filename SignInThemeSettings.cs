@@ -13,6 +13,7 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
     internal const string RegistryValue = "Theme";
     internal const string LiveRegistryPath = RegistryPath + @"\LiveTheme";
     internal const string LiveDarkValue = "Dark";
+    internal const string LiveAccentValue = "Accent";
     const int PresentFlag = 0x1000;
     const int DarkFlag = 0x0001;
     const int AccentShift = 1;
@@ -79,6 +80,53 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         return null;
     }
 
+    internal static ThemeAccent MapWindowsAccent(byte r, byte g, byte b)
+    {
+        double rf = r / 255.0, gf = g / 255.0, bf = b / 255.0;
+        double max = Math.Max(rf, Math.Max(gf, bf));
+        double min = Math.Min(rf, Math.Min(gf, bf));
+        double chroma = max - min;
+        if (chroma < 0.08 || (max > 0 && chroma / max < 0.14))
+            return ThemeAccent.Slate;
+        double hue;
+        if (max == rf) hue = ((gf - bf) / chroma) % 6.0;
+        else if (max == gf) hue = (bf - rf) / chroma + 2.0;
+        else hue = (rf - gf) / chroma + 4.0;
+        hue *= 60.0;
+        if (hue < 0) hue += 360.0;
+        (ThemeAccent Accent, double Hue)[] anchors =
+        [
+            (ThemeAccent.Copper, 28.0),
+            (ThemeAccent.Petrol, 172.0),
+            (ThemeAccent.Slate, 212.0),
+            (ThemeAccent.Lavender, 268.0),
+            (ThemeAccent.Burgundy, 342.0)
+        ];
+        var best = ThemeAccent.Slate;
+        double bestDist = double.MaxValue;
+        foreach (var (accent, anchor) in anchors)
+        {
+            double diff = Math.Abs(hue - anchor);
+            double dist = Math.Min(diff, 360.0 - diff);
+            if (dist < bestDist) { bestDist = dist; best = accent; }
+        }
+        return best;
+    }
+
+    internal static ThemeAccent? ReadWindowsAccent()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM");
+            if (key?.GetValue("AccentColor") is int abgr)
+                return MapWindowsAccent((byte)(abgr & 0xFF), (byte)((abgr >> 8) & 0xFF), (byte)((abgr >> 16) & 0xFF));
+            if (key?.GetValue("ColorizationColor") is int argb)
+                return MapWindowsAccent((byte)((argb >> 16) & 0xFF), (byte)((argb >> 8) & 0xFF), (byte)(argb & 0xFF));
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or SecurityException) { }
+        return null;
+    }
+
     internal static bool? ReadLiveDark()
     {
         try
@@ -92,31 +140,54 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         return null;
     }
 
-    internal static bool TryWriteLiveDark(bool dark)
+    internal static ThemeAccent? ReadLiveAccent()
     {
+        try
+        {
+            using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = machine.OpenSubKey(LiveRegistryPath);
+            if (key?.GetValue(LiveAccentValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is int n
+                && Enum.IsDefined((ThemeAccent)n))
+                return (ThemeAccent)n;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException) { }
+        return null;
+    }
+
+    internal static bool TryWriteLiveState(bool dark, ThemeAccent accent)
+    {
+        if (!Enum.IsDefined(accent)) return false;
         try
         {
             using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
             using var key = machine.OpenSubKey(LiveRegistryPath, RegistryKeyPermissionCheck.ReadWriteSubTree,
                 RegistryRights.QueryValues | RegistryRights.SetValue);
             if (key == null) return false;
-            int desired = dark ? 1 : 0;
-            if (key.GetValue(LiveDarkValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is int current && current == desired)
-                return true;
-            key.SetValue(LiveDarkValue, desired, RegistryValueKind.DWord);
+            int desiredDark = dark ? 1 : 0;
+            if (key.GetValue(LiveDarkValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not int curDark || curDark != desiredDark)
+                key.SetValue(LiveDarkValue, desiredDark, RegistryValueKind.DWord);
+            int desiredAccent = (int)accent;
+            if (key.GetValue(LiveAccentValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not int curAccent || curAccent != desiredAccent)
+                key.SetValue(LiveAccentValue, desiredAccent, RegistryValueKind.DWord);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException) { return false; }
     }
 
-    internal static bool SyncLiveDarkIfFollowing(bool dark) =>
-        ReadInstalled() is { FollowWindows: true } && TryWriteLiveDark(dark);
+    internal static bool SyncLiveStateIfFollowing(bool dark, ThemeAccent accent) =>
+        ReadInstalled() is { FollowWindows: true } && TryWriteLiveState(dark, accent);
 
     internal SignInThemeSettings ResolveLive() =>
-        ResolveLive(ProcessIsSystem ? null : ReadWindowsAppsDark(), ReadLiveDark());
+        ResolveLive(ProcessIsSystem ? null : ReadWindowsAppsDark(), ReadLiveDark(),
+            ProcessIsSystem ? null : ReadWindowsAccent(), ReadLiveAccent());
 
-    internal SignInThemeSettings ResolveLive(bool? userWindowsDark, bool? liveDark) =>
-        !FollowWindows ? this : this with { Dark = userWindowsDark ?? liveDark ?? Dark };
+    internal SignInThemeSettings ResolveLive(bool? userWindowsDark, bool? liveDark,
+        ThemeAccent? userWindowsAccent = null, ThemeAccent? liveAccent = null) =>
+        !FollowWindows ? this : this with
+        {
+            Dark = userWindowsDark ?? liveDark ?? Dark,
+            Accent = userWindowsAccent ?? liveAccent ?? Accent
+        };
 
     public static SignInThemeSettings? ReadInstalled()
     {
@@ -132,21 +203,21 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
     public static SignInThemeSettings? ReadEffectiveInstalled() =>
         ReadInstalled() is { } installed ? installed.ResolveLive() : null;
 
-    internal bool IsSyncedWith(SignInThemeSettings? installed, bool? liveDark)
+    internal bool IsSyncedWith(SignInThemeSettings? installed, bool? liveDark, ThemeAccent? liveAccent)
     {
         if (installed is not { } current) return false;
         if (!FollowWindows) return current == this;
-        return current.FollowWindows && current.Accent == Accent && current.Contrast == Contrast
-            && current.Feedback == Feedback && liveDark == Dark;
+        return current.FollowWindows && current.Contrast == Contrast && current.Feedback == Feedback
+            && liveDark == Dark && liveAccent == Accent;
     }
 
     public void WriteInstalled(IStartupStore store)
     {
         store.Write(StartupHive.Machine, RegistryPath, RegistryValue, new(Encode(), RegistryValueKind.DWord));
-        if (FollowWindows) store.SyncLiveTheme(Dark);
+        if (FollowWindows) store.SyncLiveTheme(Dark, Accent);
     }
 
-    internal static void EnsureLiveThemeKey(RegistryKey machine64, string userSid, bool dark)
+    internal static void EnsureLiveThemeKey(RegistryKey machine64, string userSid, bool dark, ThemeAccent accent)
     {
         var user = new SecurityIdentifier(userSid);
         using var key = machine64.CreateSubKey(LiveRegistryPath);
@@ -163,5 +234,6 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
                 user, RegistryRights.ReadKey | RegistryRights.SetValue, AccessControlType.Allow));
         key.SetAccessControl(security);
         key.SetValue(LiveDarkValue, dark ? 1 : 0, RegistryValueKind.DWord);
+        key.SetValue(LiveAccentValue, (int)accent, RegistryValueKind.DWord);
     }
 }

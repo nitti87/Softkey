@@ -100,8 +100,10 @@ static class LockedDesktopBroker
         Task<bool> secureReturnLaunch = null;
         void SyncLiveSignInTheme()
         {
-            if (SignInThemeSettings.ReadWindowsAppsDark() is bool windowsDark)
-                SignInThemeSettings.SyncLiveDarkIfFollowing(windowsDark);
+            if (SignInThemeSettings.ReadInstalled() is not { FollowWindows: true } installed) return;
+            bool dark = SignInThemeSettings.ReadWindowsAppsDark() ?? installed.Dark;
+            ThemeAccent accent = SignInThemeSettings.ReadWindowsAccent() ?? installed.Accent;
+            SignInThemeSettings.TryWriteLiveState(dark, accent);
         }
         void Check()
         {
@@ -193,7 +195,9 @@ static class LockedDesktopBroker
         SyncLiveSignInTheme();
         UserPreferenceChangedEventHandler onUserPreferenceChanged = (_, _) =>
             dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(SyncLiveSignInTheme));
+        SessionEndingEventHandler onSessionEnding = (_, _) => SyncLiveSignInTheme();
         SystemEvents.UserPreferenceChanged += onUserPreferenceChanged;
+        SystemEvents.SessionEnding += onSessionEnding;
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => Check();
         dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Check));
@@ -201,6 +205,7 @@ static class LockedDesktopBroker
         try { Dispatcher.Run(); }
         finally
         {
+            SystemEvents.SessionEnding -= onSessionEnding;
             SystemEvents.UserPreferenceChanged -= onUserPreferenceChanged;
             timer.Stop();
             child?.Dispose();

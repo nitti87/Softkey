@@ -16,10 +16,14 @@ partial class KeyboardWindow
             || !CancelMouseAction() || !ReleaseHeldModifiers()) return;
         IntPtr previous = Native.ForegroundWindow;
         if (useInstalledLayout && cfg.Appearance.FollowWindows)
-            SignInThemeSettings.SyncLiveDarkIfFollowing(ThemeChoice.From(cfg).Resolve().Dark);
+        {
+            var resolved = ThemeChoice.From(cfg).Resolve();
+            SignInThemeSettings.SyncLiveStateIfFollowing(resolved.Dark, resolved.Options.Accent);
+        }
         themeWindow = new ThemeWindow(cfg, SaveThemeAsync,
             useInstalledLayout ? SignInThemeSettings.ReadInstalled : null,
-            useInstalledLayout ? SignInThemeSettings.ReadLiveDark : null) { Owner = this };
+            useInstalledLayout ? SignInThemeSettings.ReadLiveDark : null,
+            useInstalledLayout ? SignInThemeSettings.ReadLiveAccent : null) { Owner = this };
         themeWindow.Closed += (_, _) =>
         {
             themeWindow = null;
@@ -75,7 +79,8 @@ partial class KeyboardWindow
             if (cfg.Appearance.FollowWindows)
             {
                 SoftKeyTheme.Apply(ThemeChoice.From(cfg));
-                if (useInstalledLayout) SignInThemeSettings.SyncLiveDarkIfFollowing(SoftKeyTheme.Dark);
+                if (useInstalledLayout)
+                    SignInThemeSettings.SyncLiveStateIfFollowing(SoftKeyTheme.Dark, SoftKeyTheme.Current.Options.Accent);
             }
             themeWindow?.RefreshWindowsPreview();
         }));

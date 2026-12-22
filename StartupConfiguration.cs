@@ -13,7 +13,7 @@ interface IStartupStore
     void Write(StartupHive hive, string path, string name, StartupValue value);
     void DeleteValue(StartupHive hive, string path, string name);
     void DeleteKey(StartupHive hive, string path);
-    void SyncLiveTheme(bool dark);
+    void SyncLiveTheme(bool dark, ThemeAccent accent);
 }
 
 sealed class WindowsStartupStore : IStartupStore, IDisposable
@@ -60,7 +60,7 @@ sealed class WindowsStartupStore : IStartupStore, IDisposable
         key?.DeleteValue(name, false);
     }
     public void DeleteKey(StartupHive hive, string path) => Hive(hive).DeleteSubKeyTree(KeyPath(hive, path), false);
-    public void SyncLiveTheme(bool dark) => SignInThemeSettings.EnsureLiveThemeKey(machine, userSid, dark);
+    public void SyncLiveTheme(bool dark, ThemeAccent accent) => SignInThemeSettings.EnsureLiveThemeKey(machine, userSid, dark, accent);
     public void Dispose() { machine.Dispose(); users.Dispose(); }
 }
 
@@ -157,14 +157,20 @@ sealed class StartupConfiguration
                 if (theme.FollowWindows)
                 {
                     bool liveExisted = store.ReadKey(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath) != null;
-                    var previousLive = store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue);
+                    var previousLiveDark = store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue);
+                    var previousLiveAccent = store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveAccentValue);
                     undo.Add(() =>
                     {
                         if (!liveExisted) store.DeleteKey(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath);
-                        else if (previousLive == null) store.DeleteValue(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue);
-                        else store.Write(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue, previousLive);
+                        else
+                        {
+                            if (previousLiveDark == null) store.DeleteValue(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue);
+                            else store.Write(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue, previousLiveDark);
+                            if (previousLiveAccent == null) store.DeleteValue(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveAccentValue);
+                            else store.Write(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveAccentValue, previousLiveAccent);
+                        }
                     });
-                    store.SyncLiveTheme(theme.Dark);
+                    store.SyncLiveTheme(theme.Dark, theme.Accent);
                 }
             }
             if (desired.StartView is { } view && original.StartView != view)
@@ -229,8 +235,10 @@ sealed class StartupConfiguration
             if (!desired.Matches(actual) || RegisteredBeforeSignIn != desired.Login
                 || (desired.Login && request.Theme.HasValue && ReadTheme() != request.Theme)
                 || (desired.Login && request.Theme is { FollowWindows: true } follow
-                    && store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue)
-                        != new StartupValue(follow.Dark ? 1 : 0, RegistryValueKind.DWord))
+                    && (store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue)
+                        != new StartupValue(follow.Dark ? 1 : 0, RegistryValueKind.DWord)
+                        || store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveAccentValue)
+                            != new StartupValue((int)follow.Accent, RegistryValueKind.DWord)))
                 || (desired.Login && !StartupTask.MatchesBroker(brokerTasks.Read(), installation, brokerTasks.UserSid)))
             {
                 var error = new InvalidOperationException("Windows kunde inte bekräfta startinställningarna.");

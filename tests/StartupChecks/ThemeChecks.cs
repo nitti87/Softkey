@@ -228,31 +228,55 @@ static partial class StartupChecks
         Check(Field<Button>(stale, "apply").IsEnabled, "a stale accent is detected independently of dark mode");
         stale.Close();
         var followSettings = new Settings { AlwaysOnTop = false, DarkTheme = false,
-            Appearance = new ThemeOptions(FollowWindows: true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear) };
+            Appearance = new ThemeOptions(FollowWindows: true, ThemeAccent.Copper, KeyContrast.Strong, KeyFeedback.Clear) };
         var followChoice = ThemeChoice.From(followSettings).Resolve();
         SoftKeyTheme.Apply(followChoice);
         bool resolvedDark = followChoice.Dark;
-        SignInThemeSettings? followInstalled = new SignInThemeSettings(!resolvedDark, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true);
+        var resolvedAccent = followChoice.Options.Accent;
+        var otherAccent = resolvedAccent == ThemeAccent.Petrol ? ThemeAccent.Lavender : ThemeAccent.Petrol;
+        SignInThemeSettings? followInstalled = new SignInThemeSettings(!resolvedDark, otherAccent, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true);
         bool? liveDark = resolvedDark;
-        var syncedFollow = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark);
+        ThemeAccent? liveAccent = resolvedAccent;
+        var syncedFollow = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark, () => liveAccent);
         ShowOffscreen(syncedFollow);
+        Pump(180);
+        var followAccentRadios = Descendants<RadioButton>(syncedFollow).Where(r => r.GroupName == "ThemeAccent").ToArray();
+        Check(!Field<Button>(syncedFollow, "apply").IsEnabled && !Field<TextBlock>(syncedFollow, "syncHint").IsVisible
+            && followAccentRadios.Length == 5
+            && followAccentRadios.All(r => !r.IsEnabled)
+            && Equals(followAccentRadios.Single(r => r.IsChecked == true).Tag, resolvedAccent)
+            && Field<TextBlock>(syncedFollow, "accentSubtitle").Text == "Följer Windows-accentfärg",
+            "Follow Windows keeps Apply disabled when LiveTheme matches Windows mode and accent, disables manual chips and highlights the mapped Windows accent");
+        if (output != null) Render(syncedFollow, Path.Combine(output, "tema-folj-windows.png"));
+        Field<RadioButton>(syncedFollow, resolvedDark ? "light" : "dark").IsChecked = true;
         Pump(150);
-        Check(!Field<Button>(syncedFollow, "apply").IsEnabled && !Field<TextBlock>(syncedFollow, "syncHint").IsVisible,
-            "Follow Windows keeps Apply disabled when LiveTheme matches the current Windows mode even if the stored base dark bit differs");
+        Check(followAccentRadios.All(r => r.IsEnabled)
+            && Equals(followAccentRadios.Single(r => r.IsChecked == true).Tag, ThemeAccent.Copper)
+            && Field<TextBlock>(syncedFollow, "accentSubtitle").Text == "Primärfärg och sekundärfärg",
+            "leaving Follow Windows re-enables manual accent chips and restores the saved manual accent");
         syncedFollow.Close();
         liveDark = !resolvedDark;
-        var driftedFollow = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark);
+        var driftedFollow = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark, () => liveAccent);
         ShowOffscreen(driftedFollow);
         Pump(150);
         Check(Field<Button>(driftedFollow, "apply").IsEnabled && Field<TextBlock>(driftedFollow, "syncHint").IsVisible,
             "Follow Windows enables Apply when LiveTheme\\Dark differs from the current Windows mode");
         driftedFollow.Close();
+        liveDark = resolvedDark;
+        liveAccent = otherAccent;
+        var driftedAccent = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark, () => liveAccent);
+        ShowOffscreen(driftedAccent);
+        Pump(150);
+        Check(Field<Button>(driftedAccent, "apply").IsEnabled && Field<TextBlock>(driftedAccent, "syncHint").IsVisible,
+            "Follow Windows enables Apply when LiveTheme\\Accent differs from the current Windows accent");
+        driftedAccent.Close();
         liveDark = null;
-        var missingLiveFollow = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark);
+        liveAccent = null;
+        var missingLiveFollow = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark, () => liveAccent);
         ShowOffscreen(missingLiveFollow);
         Pump(150);
         Check(Field<Button>(missingLiveFollow, "apply").IsEnabled && Field<TextBlock>(missingLiveFollow, "syncHint").IsVisible,
-            "Follow Windows enables Apply when LiveTheme\\Dark is missing");
+            "Follow Windows enables Apply when LiveTheme values are missing");
         missingLiveFollow.Close();
         SoftKeyTheme.Apply(false);
     }
@@ -911,13 +935,25 @@ static partial class StartupChecks
                 && SignInThemeSettings.Decode(0x1000 | 0x2000) == null
                 && SignInThemeSettings.Decode(0x1000 | (7 << 1)) == null,
                 "SignInThemeSettings round-trips valid themes including FollowWindows and rejects invalid bits");
-            Check(encodedTheme.ResolveLive(userWindowsDark: false, liveDark: false).Dark
-                && encodedFollow.ResolveLive(userWindowsDark: true, liveDark: false).Dark
-                && encodedFollow.ResolveLive(userWindowsDark: null, liveDark: true).Dark
-                && !encodedFollow.ResolveLive(userWindowsDark: null, liveDark: null).Dark
-                && encodedFollow.IsSyncedWith(encodedFollow with { Dark = true }, true) == false
-                && (encodedFollow with { Dark = true }).IsSyncedWith(encodedFollow, true),
+            Check(encodedTheme.ResolveLive(userWindowsDark: false, liveDark: false, userWindowsAccent: ThemeAccent.Copper, liveAccent: ThemeAccent.Lavender) == encodedTheme
+                && encodedFollow.ResolveLive(userWindowsDark: true, liveDark: false, userWindowsAccent: ThemeAccent.Lavender, liveAccent: ThemeAccent.Copper)
+                    == (encodedFollow with { Dark = true, Accent = ThemeAccent.Lavender })
+                && encodedFollow.ResolveLive(userWindowsDark: null, liveDark: true, userWindowsAccent: null, liveAccent: ThemeAccent.Copper)
+                    == (encodedFollow with { Dark = true, Accent = ThemeAccent.Copper })
+                && encodedFollow.ResolveLive(userWindowsDark: null, liveDark: null, userWindowsAccent: null, liveAccent: null) == encodedFollow
+                && encodedFollow.IsSyncedWith(encodedFollow with { Dark = true, Accent = ThemeAccent.Copper }, true, ThemeAccent.Petrol) == false
+                && (encodedFollow with { Dark = true, Accent = ThemeAccent.Lavender }).IsSyncedWith(encodedFollow, true, ThemeAccent.Lavender),
                 "SignInThemeSettings ResolveLive and IsSyncedWith respect manual, lock-screen user and SYSTEM live contexts");
+            Check(SignInThemeSettings.MapWindowsAccent(0x00, 0x78, 0xD4) == ThemeAccent.Slate
+                && SignInThemeSettings.MapWindowsAccent(0x7A, 0x75, 0x74) == ThemeAccent.Slate
+                && SignInThemeSettings.MapWindowsAccent(0x87, 0x64, 0xB8) == ThemeAccent.Lavender
+                && SignInThemeSettings.MapWindowsAccent(0x00, 0xB7, 0xC3) == ThemeAccent.Petrol
+                && SignInThemeSettings.MapWindowsAccent(0x10, 0x7C, 0x10) == ThemeAccent.Petrol
+                && SignInThemeSettings.MapWindowsAccent(0xF7, 0x63, 0x0C) == ThemeAccent.Copper
+                && SignInThemeSettings.MapWindowsAccent(0xFF, 0xB9, 0x00) == ThemeAccent.Copper
+                && SignInThemeSettings.MapWindowsAccent(0xE8, 0x11, 0x23) == ThemeAccent.Burgundy
+                && SignInThemeSettings.MapWindowsAccent(0xE3, 0x00, 0x8C) == ThemeAccent.Burgundy,
+                "MapWindowsAccent maps representative Windows colors to the closest SoftKey palette");
             var signInSettings = new Settings { AutoClick = false, AlwaysOnTop = false };
             encodedTheme.ApplyTo(signInSettings);
             var signInKeyboard = new KeyboardWindow(null, true, signInSettings);

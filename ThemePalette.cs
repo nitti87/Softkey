@@ -23,9 +23,13 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     }
 
     // Only the effective palette follows Windows. The saved manual choice remains a fallback.
-    internal ThemeChoice Resolve() =>
-        Options.FollowWindows && SignInThemeSettings.ReadWindowsAppsDark() is bool dark
-            ? this with { Dark = dark } : this;
+    internal ThemeChoice Resolve()
+    {
+        if (!Options.FollowWindows) return this;
+        bool dark = SignInThemeSettings.ReadWindowsAppsDark() ?? Dark;
+        ThemeAccent accent = SignInThemeSettings.ReadWindowsAccent() ?? Options.Accent;
+        return new(dark, Options with { Accent = accent });
+    }
 }
 
 enum ThemeInk { Neutral, Accent, Secondary, SecondarySurface, IconAccent, Letter, Function, Modifier, KeyEdge, Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress }

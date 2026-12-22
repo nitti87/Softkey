@@ -119,7 +119,7 @@ partial class KeyboardWindow : Window
         cfg.Normalize();
         if (!safeDesktop) SoftKeyTheme.Apply(ThemeChoice.From(cfg));
         if (!secureMode && !safeDesktop && useInstalledLayout && cfg.Appearance.FollowWindows)
-            SignInThemeSettings.SyncLiveDarkIfFollowing(SoftKeyTheme.Dark);
+            SignInThemeSettings.SyncLiveStateIfFollowing(SoftKeyTheme.Dark, SoftKeyTheme.Current.Options.Accent);
         if (secureMode) cfg.AlwaysOnTop = true;
         if (useInstalledLayout && !cfg.HasPersonalKeyboardLayout) KeyboardLayoutSettings.ReadInstalled()?.ApplyTo(cfg);
         words = secureMode || safeDesktop ? new Dictionary<string, int>() : LoadWordList(out wordsReadOnly);
@@ -585,7 +585,7 @@ partial class KeyboardWindow : Window
 
     IntPtr FilterMainWindowCommands(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (message is 0x001A or 0x031A && !secureMode && !safeDesktop)
+        if (message is 0x001A or 0x031A or 0x0320 && !secureMode && !safeDesktop)
             QueueWindowsThemeRefresh();
         if (message is 0x007E or 0x001A or 0x02E0) // Display, work area or DPI changed.
         {

@@ -1815,8 +1815,11 @@ static partial class StartupChecks
         }
         public void DeleteValue(StartupHive hive, string path, string name) { if (Keys.TryGetValue((hive, path), out var key)) key.Remove(name); }
         public void DeleteKey(StartupHive hive, string path) => Keys.Remove((hive, path));
-        public void SyncLiveTheme(bool dark) => Write(StartupHive.Machine,
-            SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue, new(dark ? 1 : 0, RegistryValueKind.DWord));
+        public void SyncLiveTheme(bool dark, ThemeAccent accent)
+        {
+            Write(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue, new(dark ? 1 : 0, RegistryValueKind.DWord));
+            Write(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveAccentValue, new((int)accent, RegistryValueKind.DWord));
+        }
     }
     sealed class Installation : StartupInstallation
     {
@@ -1896,17 +1899,21 @@ static partial class StartupChecks
         Apply(new StartupRequest { Login = true, Theme = followTheme });
         Check(ReadTheme() == followTheme
             && store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue)
-                == new StartupValue(1, RegistryValueKind.DWord),
-            "enabling Follow Windows writes both the FollowWindows flag and LiveTheme\\Dark");
+                == new StartupValue(1, RegistryValueKind.DWord)
+            && store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveAccentValue)
+                == new StartupValue((int)ThemeAccent.Petrol, RegistryValueKind.DWord),
+            "enabling Follow Windows writes FollowWindows, LiveTheme\\Dark and LiveTheme\\Accent");
         broker.BeforeRun = () => throw new IOException("simulated failure after updating LiveTheme");
         bool liveRollbackFailed = false;
-        try { Apply(new StartupRequest { Login = true, Theme = followTheme with { Dark = false } }); }
+        try { Apply(new StartupRequest { Login = true, Theme = followTheme with { Dark = false, Accent = ThemeAccent.Copper } }); }
         catch (IOException) { liveRollbackFailed = true; }
         finally { broker.BeforeRun = null; }
         Check(liveRollbackFailed && ReadTheme() == followTheme
             && store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue)
-                == new StartupValue(1, RegistryValueKind.DWord),
-            "a failed Follow Windows update rolls back both Theme and LiveTheme\\Dark");
+                == new StartupValue(1, RegistryValueKind.DWord)
+            && store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveAccentValue)
+                == new StartupValue((int)ThemeAccent.Petrol, RegistryValueKind.DWord),
+            "a failed Follow Windows update rolls back Theme, LiveTheme\\Dark and LiveTheme\\Accent");
     }
 
     static void Configuration()

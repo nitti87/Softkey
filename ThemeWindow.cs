@@ -55,6 +55,7 @@ sealed partial class ThemeWindow : Window
     ThemeChoice applied, pending;
     readonly Func<SignInThemeSettings?> readSignIn;
     readonly Func<bool?> readLiveDark;
+    readonly Func<ThemeAccent?> readLiveAccent;
     readonly TextBlock syncHint = new()
     {
         Text = "Välj Verkställ för att synka temat med Windows-inloggningen.",
@@ -64,11 +65,13 @@ sealed partial class ThemeWindow : Window
     bool closed, signInPending;
     internal bool Saving { get; private set; }
 
-    internal ThemeWindow(Settings settings, Func<ThemeChoice, Task<bool>> save, Func<SignInThemeSettings?> readSignIn = null, Func<bool?> readLiveDark = null)
+    internal ThemeWindow(Settings settings, Func<ThemeChoice, Task<bool>> save,
+        Func<SignInThemeSettings?> readSignIn = null, Func<bool?> readLiveDark = null, Func<ThemeAccent?> readLiveAccent = null)
     {
         this.save = save;
         this.readSignIn = readSignIn;
         this.readLiveDark = readLiveDark;
+        this.readLiveAccent = readLiveAccent;
         Title = "Tema";
         ShowActivated = ShowInTaskbar = false;
         Topmost = settings.AlwaysOnTop;
@@ -263,7 +266,7 @@ sealed partial class ThemeWindow : Window
             string modeText = pending.Options.FollowWindows
                 ? $"Följ Windows ({(resolved.Dark ? "Mörkt" : "Ljust")})"
                 : pending.Dark ? "Mörkt" : "Ljust";
-            previewBadge.Text = $"{modeText} · {ThemePalette.Name(pending.Options.Accent)}";
+            previewBadge.Text = $"{modeText} · {ThemePalette.Name(resolved.Options.Accent)}";
         }
         else if (page == 1)
         {
@@ -295,7 +298,8 @@ sealed partial class ThemeWindow : Window
         if (readSignIn == null) return true;
         var installed = readSignIn();
         bool? liveDark = readLiveDark != null ? readLiveDark() : installed?.Dark;
-        return choice.ToSignIn().IsSyncedWith(installed, liveDark);
+        ThemeAccent? liveAccent = readLiveAccent != null ? readLiveAccent() : installed?.Accent;
+        return choice.ToSignIn().IsSyncedWith(installed, liveDark, liveAccent);
     }
 
     void RefreshSyncState()

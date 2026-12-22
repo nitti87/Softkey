@@ -56,7 +56,8 @@ sealed class StartupClient : ISoftKeyStartupService
             (layout == null || (KeyboardLayoutSettings.ReadInstalled() == layout
                 && (area == null || KeyboardAreaSize.ReadInstalled() == area)))
             && (secondaryLegends == null || SecondaryKeyLegendsSettings.ReadInstalled() == secondaryLegends)
-            && (theme == null || theme.Value.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark()));
+            && (theme == null || theme.Value.IsSyncedWith(SignInThemeSettings.ReadInstalled(),
+                SignInThemeSettings.ReadLiveDark(), SignInThemeSettings.ReadLiveAccent()));
         if (InstalledMatches()) return;
         await RequestAsync(new StartupRequest
         {
@@ -68,14 +69,14 @@ sealed class StartupClient : ISoftKeyStartupService
 
     public static async Task ApplyThemeAsync(SignInThemeSettings theme)
     {
-        if (theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark())) return;
+        if (theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark(), SignInThemeSettings.ReadLiveAccent())) return;
         if (theme.FollowWindows && SignInThemeSettings.ReadInstalled() is { FollowWindows: true } installed
-            && installed.Accent == theme.Accent && installed.Contrast == theme.Contrast && installed.Feedback == theme.Feedback
-            && SignInThemeSettings.TryWriteLiveDark(theme.Dark)
-            && theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark()))
+            && installed.Contrast == theme.Contrast && installed.Feedback == theme.Feedback
+            && SignInThemeSettings.TryWriteLiveState(theme.Dark, theme.Accent)
+            && theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark(), SignInThemeSettings.ReadLiveAccent()))
             return;
         await RequestAsync(new StartupRequest { Theme = theme }, null);
-        if (!theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark()))
+        if (!theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark(), SignInThemeSettings.ReadLiveAccent()))
             throw new InvalidOperationException("Windows kunde inte bekräfta det sparade temat för inloggningen.");
     }
 

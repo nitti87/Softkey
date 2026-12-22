@@ -22,8 +22,11 @@ sealed partial class ThemeWindow
     };
 
     readonly List<(ThemeAccent Accent, Border Primary, Border Secondary)> swatches = new();
+    readonly List<(ThemeAccent Accent, RadioButton Radio, Action<bool> Repaint)> accentChips = new();
     readonly List<Border> lightThumbEnters = new();
     readonly List<Border> darkThumbEnters = new();
+    TextBlock accentSubtitle;
+    bool syncingAccents;
 
     static Path CheckGlyph(double size, Brush ink, double thickness = 2.0) => new()
     {
@@ -78,11 +81,25 @@ sealed partial class ThemeWindow
             secondary.Background = SoftKeyTheme.Sample(SoftKeyPopupDesign.SecondaryAccent, choice);
         }
         var lightAccent = SoftKeyTheme.Sample(SoftKeyKeyDesign.EnterFace,
-            new ThemeChoice(false, new ThemeOptions(false, pending.Options.Accent, default, default)));
+            new ThemeChoice(false, new ThemeOptions(false, resolved.Options.Accent, default, default)));
         var darkAccent = SoftKeyTheme.Sample(SoftKeyKeyDesign.EnterFace,
-            new ThemeChoice(true, new ThemeOptions(false, pending.Options.Accent, default, default)));
+            new ThemeChoice(true, new ThemeOptions(false, resolved.Options.Accent, default, default)));
         foreach (var border in lightThumbEnters) border.Background = lightAccent;
         foreach (var border in darkThumbEnters) border.Background = darkAccent;
+        bool follow = resolved.Options.FollowWindows;
+        if (accentSubtitle != null)
+            accentSubtitle.Text = follow ? "Följer Windows-accentfärg" : "Primärfärg och sekundärfärg";
+        syncingAccents = true;
+        try
+        {
+            foreach (var (accent, radio, repaint) in accentChips)
+            {
+                radio.IsEnabled = !follow;
+                radio.IsChecked = accent == resolved.Options.Accent;
+                repaint(false);
+            }
+        }
+        finally { syncingAccents = false; }
     }
 
     Border MiniKeyboardCanvas(bool darkTheme)
@@ -344,9 +361,11 @@ sealed partial class ThemeWindow
         void Paint(bool animate)
         {
             bool on = radio.IsChecked == true;
-            bool over = radio.IsMouseOver || radio.IsKeyboardFocusWithin;
+            bool enabled = radio.IsEnabled;
+            bool over = enabled && (radio.IsMouseOver || radio.IsKeyboardFocusWithin);
             check.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
             caption.Foreground = on ? SoftKeyPopupDesign.PrimaryText : SoftKeyPopupDesign.SecondaryText;
+            face.Opacity = enabled || on ? 1.0 : 0.45;
             face.BorderBrush = on ? SoftKeyPopupDesign.ActionBorder
                 : over ? SoftKeyPopupDesign.ControlOutline : SoftKeyPopupDesign.CardBorder;
             AnimateOpacity(selectedOverlay, on ? 1.0 : 0.0, animate);
@@ -355,13 +374,14 @@ sealed partial class ThemeWindow
 
         radio.Checked += (_, _) =>
         {
-            Paint(animate: true);
-            Change(pending with { Options = pending.Options with { Accent = accent } });
+            Paint(animate: !syncingAccents);
+            if (!syncingAccents) Change(pending with { Options = pending.Options with { Accent = accent } });
         };
-        radio.Unchecked += (_, _) => Paint(animate: true);
+        radio.Unchecked += (_, _) => Paint(animate: !syncingAccents);
         radio.MouseEnter += (_, _) => Paint(animate: true);
         radio.MouseLeave += (_, _) => Paint(animate: true);
         radio.IsKeyboardFocusWithinChanged += (_, _) => Paint(animate: true);
+        accentChips.Add((accent, radio, Paint));
         Paint(animate: false);
         return radio;
     }
@@ -378,9 +398,11 @@ sealed partial class ThemeWindow
         foreach (var accent in Enum.GetValues<ThemeAccent>())
             colors.Children.Add(AccentChip(accent));
 
+        var accentHeader = SectionCardHeader("Accentfärg", "Primärfärg och sekundärfärg");
+        accentSubtitle = (TextBlock)accentHeader.Children[1];
         var accentCard = SoftKeySettingsDesign.Card(new StackPanel
         {
-            Children = { SectionCardHeader("Accentfärg", "Primärfärg och sekundärfärg"), colors }
+            Children = { accentHeader, colors }
         });
         accentCard.Margin = new Thickness(0, 10, 0, 0);
 

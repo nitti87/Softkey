@@ -164,6 +164,50 @@ function ConvertTo-ThemeEnumIndex($value, [string[]]$names, [int]$maxValue) {
     }
     return 0
 }
+function ConvertTo-WindowsThemeAccent {
+    $dwm = $user.OpenSubKey('Software\Microsoft\Windows\DWM')
+    try {
+        if ($null -eq $dwm) { return $null }
+        $raw = $dwm.GetValue('AccentColor')
+        if ($raw -is [int]) {
+            $r = $raw -band 0xFF
+            $g = ($raw -shr 8) -band 0xFF
+            $b = ($raw -shr 16) -band 0xFF
+        }
+        else {
+            $raw = $dwm.GetValue('ColorizationColor')
+            if ($raw -isnot [int]) { return $null }
+            $r = ($raw -shr 16) -band 0xFF
+            $g = ($raw -shr 8) -band 0xFF
+            $b = $raw -band 0xFF
+        }
+    }
+    finally { if ($null -ne $dwm) { $dwm.Dispose() } }
+    $rf = $r / 255.0; $gf = $g / 255.0; $bf = $b / 255.0
+    $max = [Math]::Max($rf, [Math]::Max($gf, $bf))
+    $min = [Math]::Min($rf, [Math]::Min($gf, $bf))
+    $chroma = $max - $min
+    if ($chroma -lt 0.08 -or ($max -gt 0 -and ($chroma / $max) -lt 0.14)) { return 0 }
+    if ($max -eq $rf) { $hue = (($gf - $bf) / $chroma) % 6.0 }
+    elseif ($max -eq $gf) { $hue = ($bf - $rf) / $chroma + 2.0 }
+    else { $hue = ($rf - $gf) / $chroma + 4.0 }
+    $hue *= 60.0
+    if ($hue -lt 0) { $hue += 360.0 }
+    $anchors = @(
+        @{ Index = 3; Hue = 28.0 },
+        @{ Index = 2; Hue = 172.0 },
+        @{ Index = 0; Hue = 212.0 },
+        @{ Index = 1; Hue = 268.0 },
+        @{ Index = 4; Hue = 342.0 }
+    )
+    $best = 0; $bestDist = [double]::MaxValue
+    foreach ($a in $anchors) {
+        $diff = [Math]::Abs($hue - $a.Hue)
+        $dist = [Math]::Min($diff, 360.0 - $diff)
+        if ($dist -lt $bestDist) { $bestDist = $dist; $best = $a.Index }
+    }
+    return $best
+}
 function Initialize-SignInTheme {
     $key = $machine.CreateSubKey('SOFTWARE\SoftKey')
     try {
@@ -176,6 +220,9 @@ function Initialize-SignInTheme {
             $appearance = $settings.Appearance
             $accent = 0; $contrast = 0; $feedback = 0; $followWindows = $false
             if ($null -ne $appearance) {
+                $accent = ConvertTo-ThemeEnumIndex $appearance.Accent @('Slate','Lavender','Petrol','Copper','Burgundy') 4
+                $contrast = ConvertTo-ThemeEnumIndex $appearance.Contrast @('Standard','Soft','Strong') 2
+                $feedback = ConvertTo-ThemeEnumIndex $appearance.Feedback @('Standard','Subtle','Clear') 2
                 if ($appearance.FollowWindows -is [bool] -and $appearance.FollowWindows) {
                     $followWindows = $true
                     $personalize = $user.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Themes\Personalize')
@@ -184,10 +231,9 @@ function Initialize-SignInTheme {
                         elseif ($null -ne $personalize -and $personalize.GetValue('AppsUseLightTheme') -eq 1) { $dark = $false }
                     }
                     finally { if ($null -ne $personalize) { $personalize.Dispose() } }
+                    $winAccent = ConvertTo-WindowsThemeAccent
+                    if ($null -ne $winAccent) { $accent = [int]$winAccent }
                 }
-                $accent = ConvertTo-ThemeEnumIndex $appearance.Accent @('Slate','Lavender','Petrol','Copper','Burgundy') 4
-                $contrast = ConvertTo-ThemeEnumIndex $appearance.Contrast @('Standard','Soft','Strong') 2
-                $feedback = ConvertTo-ThemeEnumIndex $appearance.Feedback @('Standard','Subtle','Clear') 2
             }
             $encoded = 0x1000 -bor ([int]$dark) -bor ($accent -shl 1) -bor ($contrast -shl 4) -bor ($feedback -shl 6)
             if ($followWindows) { $encoded = $encoded -bor 0x0100 }
@@ -209,6 +255,7 @@ function Initialize-SignInTheme {
                     $security.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new($identity.User, $userRights, $allow))
                     $liveKey.SetAccessControl($security)
                     $liveKey.SetValue('Dark', [int]$dark, [Microsoft.Win32.RegistryValueKind]::DWord)
+                    $liveKey.SetValue('Accent', [int]$accent, [Microsoft.Win32.RegistryValueKind]::DWord)
                 }
                 finally { $liveKey.Dispose() }
             }

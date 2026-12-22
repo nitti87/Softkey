@@ -398,7 +398,8 @@ static class SoftKeyUpdateInstaller
                 // Only an explicit desktop snapshot may update the shared sign-in choice.
                 // Legacy runners supplied only a light/dark flag. Keep their saved accent.
                 if (logonEnabled && request.Theme is { } theme
-                    && !theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark()))
+                    && !theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(),
+                        SignInThemeSettings.ReadLiveDark(), SignInThemeSettings.ReadLiveAccent()))
                 {
                     try
                     {
