@@ -9469,14 +9469,15 @@ static partial class StartupChecks
                     && !Descendants<ScrollViewer>(pickerWin).Any(),
                     "the emoji picker has a draggable header, frameless close button and zero scrollbars");
                 var frame = (Border)pickerWin.Content;
-                double areaRatio = frame.ActualWidth * frame.ActualHeight / (420 * 500);
+                double restFrameWidth = frame.ActualWidth;
+                double restFrameHeight = frame.ActualHeight;
                 var secondTile = Field<Button[]>(pickerGrid, "cells")[1];
                 double gap = secondTile.TranslatePoint(default, pageOneFirst).X - pageOneFirst.ActualWidth;
                 Check(Math.Abs(pageOneFirst.ActualWidth - 46) <= 1
-                    && Math.Abs(pageOneFirst.ActualHeight - 40) <= 1 && Math.Abs(gap - 10) <= 1
-                    && areaRatio is >= 0.68 and <= 0.72
-                    && Field<Button[]>(pickerGrid, "cells").Length == 12 && pageOneFirst.Margin == new Thickness(0),
-                    $"compact picker ({frame.RenderSize} excluding shadow) uses {areaRatio:P1} of the original area with 12 tiles of size {pageOneFirst.RenderSize}");
+                    && Math.Abs(pageOneFirst.ActualHeight - 44) <= 1 && Math.Abs(gap - 7) <= 1
+                    && Math.Abs(restFrameWidth - 367) <= 2 && Math.Abs(restFrameHeight - 453) <= 4
+                    && Field<Button[]>(pickerGrid, "cells").Length == 18 && pageOneFirst.Margin == new Thickness(0),
+                    $"redesigned picker ({frame.RenderSize} excluding shadow) displays 18 tiles (3x6) of size {pageOneFirst.RenderSize} with gap {gap:0.#}");
                 var pin = Field<Button>(pickerWin, "pinButton");
                 var searchField = Field<Border>(pickerWin, "searchField");
                 Check(Math.Abs(searchField.ActualWidth - pickerGrid.ActualWidth) <= 1
@@ -9488,13 +9489,21 @@ static partial class StartupChecks
                     && Math.Abs(prevPageButton.ActualWidth - nextPageButton.ActualWidth) <= 1
                     && !prevPageButton.IsEnabled && nextPageButton.IsEnabled,
                     $"only the next page is enabled at the start, button size {nextPageButton.RenderSize}");
+                var progressTrack = Field<Border>(pickerGrid, "pageProgressTrack");
+                var progressFill = Field<Border>(pickerGrid, "pageProgressFill");
+                double pageOneProgressWidth = progressFill.Width;
+                Check(progressTrack.Visibility == Visibility.Visible && pageOneProgressWidth >= 3,
+                    "multi-page emoji categories show the page progress bar");
                 Check(PageText().StartsWith("Sida 1 av ", StringComparison.Ordinal),
                     $"the page counter starts on page 1 ({PageText()})");
 
+                var previewSubtitleText = Field<TextBlock>(pickerWin, "previewSubtitleText");
                 pageOneFirst.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
                 Pump();
-                Check(previewNameText.Text == pageOneFirstEntry.Name,
-                    $"hovering an emoji updates the footer preview to its Swedish name ({previewNameText.Text})");
+                Check(previewNameText.Text == pageOneFirstEntry.Name
+                    && previewSubtitleText.Visibility == Visibility.Visible
+                    && Math.Abs(frame.ActualHeight - restFrameHeight) <= 0.5,
+                    $"hovering an emoji updates the footer preview to its Swedish name and category without shifting height ({previewNameText.Text})");
 
                 var tileGrid = Field<Grid>(pickerGrid, "grid");
                 var outgoing = Field<Image>(pickerGrid, "outgoingPage");
@@ -9518,7 +9527,7 @@ static partial class StartupChecks
                     pickerWin.UpdateLayout();
                     if (!string.IsNullOrWhiteSpace(previewDir))
                         Render(pickerWin, Path.Combine(previewDir, $"emoji-slide-{direction}.png"));
-                    Check(Math.Abs(incomingOffset.X * direction - 168) <= 1
+                    Check(Math.Abs(incomingOffset.X * direction - 159) <= 1
                         && Math.Abs(outgoingOffset.X + incomingOffset.X) <= 1
                         && outgoing.Source != null && !outgoing.IsHitTestVisible && !tileGrid.IsHitTestVisible
                         && tileGrid.Opacity is > 0.75 and < 1 && outgoing.Opacity is > 0.75 and < 1
@@ -9532,8 +9541,9 @@ static partial class StartupChecks
                 var pageTwoFirstEntry = (EmojiEntry)Field<Button[]>(pickerGrid, "cells")[0].Tag;
                 Check(PageText().StartsWith("Sida 2 av ", StringComparison.Ordinal)
                     && prevPageButton.IsEnabled
+                    && progressFill.Width > pageOneProgressWidth
                     && pageTwoFirstEntry.Symbol != pageOneFirstEntry.Symbol,
-                    $"clicking Nästa sida advances the emoji grid cleanly ({PageText()})");
+                    $"clicking Nästa sida advances the emoji grid and progress bar cleanly ({PageText()})");
                 var previousPosition = outgoingOffset.X;
                 prevPageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(Math.Abs(incomingOffset.X - previousPosition) <= 1,
@@ -9564,25 +9574,45 @@ static partial class StartupChecks
                 Check(AtRest() && pickerGrid.TotalCount == 0 && Field<TextBlock>(pickerGrid, "emptyLabel").Text.Contains("Fäst"),
                     "opening the star tab cancels the slide and explains how to pin the first emoji");
                 Category("Fäst");
-                Check(pickerGrid.TotalCount == EmojiCatalog.All.Length, "adding from empty Favorites opens the catalog");
+                Pump(200);
+                var footerBar = Field<Border>(pickerWin, "footerBar");
+                var stageBorder = Field<Border>(pickerGrid, "stage");
+                Check(pickerGrid.TotalCount == EmojiCatalog.All.Length
+                    && footerBar.Background == SoftKeyPopupDesign.FieldSelected
+                    && ((SolidColorBrush)stageBorder.BorderBrush).Color == ((SolidColorBrush)SoftKeyPopupDesign.SecondaryAccent).Color
+                    && previewNameText.Text.Contains("fästa")
+                    && previewSubtitleText.Text.Contains("Klicka"),
+                    "adding from empty Favorites opens the catalog and highlights pin mode on footer and stage");
                 Category("Ansikten & känslor");
                 Category("Nästa sida");
-                var face = tiles.Single(t => t.Tag is EmojiEntry { Symbol: "🥰" });
+                var face = tiles.Single(t => t.Tag is EmojiEntry { Symbol: "😘" });
+                face.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+                Pump();
+                Check(previewNameText.Text == "Slängkyss" && previewSubtitleText.Text.Contains("fästa")
+                    && Math.Abs(frame.ActualHeight - restFrameHeight) <= 0.5,
+                    "hovering an emoji in pin mode still shows its Swedish name and pin hint without shifting height");
                 face.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(previewNameText.Text == "Tillagd i favoriter" && inserted.Count == 0,
-                    "adding survives category and page changes without inserting the chosen emoji");
+                Check(previewNameText.Text == "Tillagd i favoriter" && inserted.Count == 0
+                    && footerBar.Background == SoftKeyPopupDesign.TitleBarSurface,
+                    "adding survives category and page changes without inserting the chosen emoji and clears pin mode highlight");
                 Category("Favoriter");
                 Pump(170);
+                var badges = Field<System.Windows.Shapes.Path[]>(pickerGrid, "tileFavoriteBadges");
                 if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-favorites.png"));
-                Check(pageOneFirst.Tag is EmojiEntry { Symbol: "🥰" } && inserted.Count == 0,
-                    "pinning a favorite leaves the foreground document untouched");
+                Check(pageOneFirst.Tag is EmojiEntry { Symbol: "😘" } && badges[0].Visibility == Visibility.Visible && inserted.Count == 0,
+                    "pinning a favorite shows a star badge and leaves the foreground document untouched");
                 Category("Lossa");
+                Pump(200);
+                Check(footerBar.Background == SoftKeyPopupDesign.ErrorSurface
+                    && ((SolidColorBrush)stageBorder.BorderBrush).Color == ((SolidColorBrush)SoftKeyPopupDesign.ErrorBorder).Color,
+                    "unpin mode highlights the footer and stage border in error tone");
                 pageOneFirst.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(pickerGrid.TotalCount == 0 && inserted.Count == 0
                     && AutomationProperties.GetName(Field<Button>(pickerWin, "pinButton")) == "Fäst",
                     "unpinning the last favorite restores Fäst and leaves the document untouched");
                 Category("Senast använda");
-                Check(pageOneFirst.Tag is EmojiEntry { Symbol: "☕" }, "recent emoji history stays independent of favorites");
+                Check(pageOneFirst.Tag is EmojiEntry { Symbol: "☕" } && badges[0].Visibility == Visibility.Collapsed,
+                    "recent emoji history stays independent of favorites and shows no favorite star when unpinned");
                 Category("Fäst");
                 saveAllowed = false;
                 pageOneFirst.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -9612,19 +9642,19 @@ static partial class StartupChecks
                 Pump(230);
                 var done = Field<Button>(pickerWin, "finishSearchButton");
                 Check(Math.Abs(done.ActualWidth - 68) <= 1 && Math.Abs(done.ActualHeight - 30) <= 1
-                    && Math.Abs(frame.ActualWidth - 366) <= 2 && Math.Abs(frame.ActualHeight - 402) <= 4,
+                    && Math.Abs(frame.ActualWidth - restFrameWidth) <= 1 && Math.Abs(frame.ActualHeight - restFrameHeight) <= 1,
                     "opening search fits the smaller Klar button without shifting the picker");
                 Check(done.IsVisible && done.Foreground is SolidColorBrush doneInk && doneInk.Color == Colors.White
                     && done.Background is SolidColorBrush doneFace && doneFace.Color.R < 100
                     && Descendants<System.Windows.Shapes.Path>(done).Single().Stroke == done.Foreground,
                     "Klar keeps white text and checkmark on graphite when search opens");
-                Check(PageText() == "Sida 2 av 7" && AutomationProperties.GetName(pageLabel) == PageText()
-                    && pickerGrid.RangeText == "13–24 av 75"
+                Check(PageText() == "Sida 2 av 5" && AutomationProperties.GetName(pageLabel) == PageText()
+                    && pickerGrid.RangeText == "19–36 av 75"
                     && nextPageButton.Foreground is SolidColorBrush fg && fg.Color == Colors.White,
                     "page two highlights Nästa and announces the same page number it displays");
                 if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-picker.png"));
                 nextPageButton.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseLeaveEvent });
-                pickerGrid.StepPage(6);
+                pickerGrid.StepPage(4);
                 Check(!nextPageButton.IsEnabled && prevPageButton.IsEnabled && pickerGrid.RangeText == "73–75 av 75",
                     "the final partial page disables Nästa");
                 Category("Hjärtan & symboler");
@@ -9700,12 +9730,16 @@ static partial class StartupChecks
                     Check(!pickerWin.IsSearchModeActive && !pickerWin.Editor.CapsInverted && pickerWin.SearchQuery.Length == 0
                         && Field<bool>(desktop, "capsLockOn") == capsBefore && externalKeySends == 0 && modifierSends == 0,
                         "Ctrl+A clears the selection with Delete and Enter restores the previous keyboard mode");
+                    Category("Ansikten & känslor");
                     searchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     foreach (string ch in new[] { "k", "a", "f", "f", "e" })
                         Call(desktop, "Press", FindLetter(ch));
                     Pump();
-                    Check(pickerWin.SearchQuery.Equals("kaffe", StringComparison.OrdinalIgnoreCase) && externalKeySends == 0,
-                        "typing on SoftKey while emoji search is active updates the emoji query without sending keys to the background window");
+                    var allTab = Descendants<Button>(pickerWin).Single(b => AutomationProperties.GetName(b) == "Alla emojis");
+                    Check(pickerWin.SearchQuery.Equals("kaffe", StringComparison.OrdinalIgnoreCase) && externalKeySends == 0
+                        && progressTrack.Visibility == Visibility.Collapsed
+                        && AutomationProperties.GetItemStatus(allTab) == "Vald",
+                        "typing on SoftKey while emoji search is active searches across all emojis from any category, hides the single-page progress bar, and highlights Alla emojis");
                     if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-search.png"));
                     Category("Fäst");
                     pageOneFirst.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -182,6 +182,64 @@ static partial class StartupChecks
         }
     }
 
+    static void CheckPinDepth(KeyboardWindow keyboard, Button digit, Action<FrameworkElement, string> capture)
+    {
+        var tray = (Border)Field<Border>(keyboard, "signInPinPanel").Child;
+        var keys = Descendants<Button>(tray).ToArray();
+        var sourceKeys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Keys;
+        var original = SoftKeyTheme.Current;
+        var targets = keys.Select(k => new Rect(k.TranslatePoint(default, keyboard), k.RenderSize)).ToArray();
+        bool SameTargets() => targets.SequenceEqual(keys.Select(k => new Rect(k.TranslatePoint(default, keyboard), k.RenderSize)));
+        Border Part(Button b, string name) => (Border)b.Template.FindName(name, b);
+        Color Face(Button b) => ((SolidColorBrush)b.Background).Color;
+        void Feedback(string label, bool hover, bool down) =>
+            Call(keyboard, "UpdatePinKeyVisual", sourceKeys.Single(k => k.Label == label), hover, down);
+        Check(keys.Length == 12 && keys.All(k => Part(k, "KeyFace").Margin.Bottom == 4
+            && Part(k, "KeyEdge").Effect != null && Part(k, "KeyFace").CornerRadius.TopLeft == 8)
+            && tray.Background == DarkPinKeys.Tray, "all dark PIN keys share the raised matte profile");
+        foreach (var label in new[] { "1", "BkSp", "Enter" })
+        {
+            var button = keys.Single(k => System.Windows.Automation.AutomationProperties.GetName(k) ==
+                (label == "BkSp" ? "Backsteg" : label));
+            var face = Part(button, "KeyFace");
+            var resting = Face(button);
+            var size = face.RenderSize;
+            Feedback(label, true, false);
+            Pump(220);
+            var hover = Face(button);
+            Check(hover != resting && face.Margin.Top == 0 && SameTargets(), $"dark PIN {label} hover keeps its height");
+            if (button == digit) capture(keyboard, "pin-dark-hover");
+            Feedback(label, true, true);
+            Pump(130);
+            Check(Face(button) != hover && face.Margin == new Thickness(0, 3, 0, 1)
+                && face.RenderSize == size && SameTargets() && Part(button, "KeyEdge").Effect == null,
+                $"dark PIN {label} sinks without changing hit areas or legend space");
+            if (button == digit) capture(keyboard, "pin-dark-pressed");
+            Feedback(label, false, false);
+            Pump(220);
+            Check(Face(button) == resting && face.Margin.Bottom == 4 && SameTargets(),
+                $"dark PIN {label} returns to its raised position");
+        }
+        var colors = new HashSet<Color>();
+        foreach (var accent in Enum.GetValues<ThemeAccent>())
+        {
+            SoftKeyTheme.Apply(new ThemeChoice(true, original.Options with { Accent = accent }));
+            Feedback("1", true, false);
+            Pump(220);
+            Check(colors.Add(Face(digit)) && digit.BorderBrush == SoftKeyKeyDesign.SlateOutline && SameTargets(),
+                $"dark PIN hover follows {accent} without moving buttons");
+            Feedback("1", false, false);
+        }
+        SoftKeyTheme.Apply(false);
+        Pump(220);
+        Check(Part(digit, "KeyFace").Margin.Bottom == 3 && tray.Background == SoftKeyKeyDesign.TraySurface
+            && digit.BorderBrush == SoftKeyKeyDesign.KeyOutline && SameTargets(), "live light PIN view restores the original profile");
+        SoftKeyTheme.Apply(original);
+        Pump(220);
+        Check(Part(digit, "KeyFace").Margin.Bottom == 4 && tray.Background == DarkPinKeys.Tray
+            && SameTargets(), "live dark PIN view restores matte keys with the same targets");
+    }
+
     static void CheckSignInSync(string output)
     {
         var settings = new Settings { AlwaysOnTop = false, DarkTheme = true,
@@ -976,6 +1034,7 @@ static partial class StartupChecks
                 Check(((SolidColorBrush)pinOne.Background).Color == SoftKeyTheme.Rgb(0x303A48),
                     "sign-in PIN keypad uses the configured dark Strong contrast surface");
                 Capture(signInKeyboard, "signin-pin-dark-petrol");
+                CheckPinDepth(signInKeyboard, pinOne, Capture);
             }
             finally
             {

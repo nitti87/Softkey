@@ -46,6 +46,7 @@ partial class KeyboardWindow
     Grid[] signInKeyRows;
     Button[] signInPinDigitButtons = Array.Empty<Button>();
     readonly Dictionary<KeyDef, (Button Button, Brush Face)> signInPinKeys = new();
+    bool darkPinTemplate;
     KeyDef signInPinFlash;
     Button signInPinButton, signInPage, signInBackspace, signInEnter, signInMoveEdge, signInHide, signInShow, signInParkedAutoclick;
     bool adaptiveSignIn, signInCompact, signInSymbols, signInPinMode, signInParked, signInFitQueued;
@@ -445,6 +446,7 @@ partial class KeyboardWindow
     static ControlTemplate CreatePinKeyTemplate()
     {
         var template = KeyButtonTemplate(raised: true);
+        if (SoftKeyTheme.Dark) return DarkPinKeys.Configure(template);
         var shadow = new System.Windows.Media.Effects.DropShadowEffect
         {
             BlurRadius = 2.3, ShadowDepth = 1.15, Direction = 270,
@@ -485,6 +487,7 @@ partial class KeyboardWindow
 
     Border BuildSignInPinPanel()
     {
+        darkPinTemplate = SoftKeyTheme.Dark;
         var pinTemplate = CreatePinKeyTemplate();
         var pad = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Rows = 4 };
         var digitButtons = new Button[10];
@@ -579,8 +582,8 @@ partial class KeyboardWindow
         signInPinDigitButtons = digitButtons;
         var tray = new Border
         {
-            Background = KeyboardTray,
-            BorderBrush = SoftKeyKeyDesign.MutedDivider,
+            Background = darkPinTemplate ? DarkPinKeys.Tray : KeyboardTray,
+            BorderBrush = darkPinTemplate ? DarkPinKeys.TrayBorder : SoftKeyKeyDesign.MutedDivider,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(8),
@@ -607,6 +610,7 @@ partial class KeyboardWindow
     void ConnectPinKey(Button button, KeyDef key, string name)
     {
         signInPinKeys.Add(key, (button, button.Background));
+        if (darkPinTemplate) UpdatePinKeyVisual(key);
         TrackKeyPointer(button, (hovered, pressed) => UpdatePinKeyVisual(key, hovered, pressed));
         button.Click += (_, _) => Press(key);
         AutomationProperties.SetName(button, name);
@@ -635,20 +639,29 @@ partial class KeyboardWindow
         bool isHovered = hovered ?? button.IsMouseOver;
         bool isPressed = key == signInPinFlash || (isHovered && (pressed ?? button.IsPressed));
         bool isEnter = key.Label == "Enter";
-        Brush face = isPressed ? (isEnter ? EnterKeyPressed : KeyFlash)
-            : isHovered ? (isEnter ? EnterKeyHover : KeyHover) : normalFace;
-        Brush outline = isEnter ? SoftKeyKeyDesign.EnterBorder
-            : isPressed ? KeyActiveBorder
-            : isHovered ? SoftKeyKeyDesign.HoverBorder : KeyBorder;
-        Brush edge = isEnter ? SoftKeyKeyDesign.EnterShadow
-            : isPressed ? SoftKeyKeyDesign.PressedShadow
-            : isHovered ? SoftKeyKeyDesign.HoverShadow : KeyShadow;
+        Brush face, outline, edge;
+        if (darkPinTemplate)
+        {
+            (face, outline, edge) = DarkPinKeys.KeyBrushes(normalFace, isEnter, key.Label == "BkSp", isHovered, isPressed);
+            button.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isPressed);
+        }
+        else
+        {
+            face = isPressed ? (isEnter ? EnterKeyPressed : KeyFlash)
+                : isHovered ? (isEnter ? EnterKeyHover : KeyHover) : normalFace;
+            outline = isEnter ? SoftKeyKeyDesign.EnterBorder
+                : isPressed ? KeyActiveBorder
+                : isHovered ? SoftKeyKeyDesign.HoverBorder : KeyBorder;
+            edge = isEnter ? SoftKeyKeyDesign.EnterShadow
+                : isPressed ? SoftKeyKeyDesign.PressedShadow
+                : isHovered ? SoftKeyKeyDesign.HoverShadow : KeyShadow;
+        }
         SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, face, animate: !isPressed);
         SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty, outline, animate: !isPressed);
         button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, edge);
-        button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, isEnter);
+        button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, darkPinTemplate || isEnter);
         button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty,
-            isPressed ? isEnter ? Brushes.White : SoftKeyKeyDesign.SlateAccent : null);
+            !isPressed ? null : isEnter ? Brushes.White : darkPinTemplate ? SoftKeyKeyDesign.SlateOutline : SoftKeyKeyDesign.SlateAccent);
     }
 
     static Image SignInKeyboardGlyph(Brush ink, double size) => new()
@@ -854,6 +867,18 @@ partial class KeyboardWindow
     void RefreshSignInThemeVisuals()
     {
         if (!secureMode) return;
+        if (signInPinPanel?.Child is Border tray && darkPinTemplate != SoftKeyTheme.Dark)
+        {
+            darkPinTemplate = SoftKeyTheme.Dark;
+            tray.Background = darkPinTemplate ? DarkPinKeys.Tray : KeyboardTray;
+            tray.BorderBrush = darkPinTemplate ? DarkPinKeys.TrayBorder : SoftKeyKeyDesign.MutedDivider;
+            var template = CreatePinKeyTemplate();
+            foreach (var pin in signInPinKeys.Values)
+            {
+                pin.Button.ClearValue(SoftKeyKeyDesign.KeyPressedProperty);
+                pin.Button.Template = template;
+            }
+        }
         foreach (var key in signInPinKeys.Keys) UpdatePinKeyVisual(key);
         RefreshSignInGripVisual();
         RefreshParkedSignInAutoclick();

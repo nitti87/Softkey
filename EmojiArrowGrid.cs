@@ -14,7 +14,10 @@ using System.Windows.Threading;
 sealed class EmojiArrowGrid : Grid
 {
     static readonly Brush TileBorderIdle = SoftKeyTheme.Paint(0xDFDCD4, 0x454E59);
-    static readonly Brush StageSurface = SoftKeyTheme.Paint(0xF7F5F0, 0x1B2028);
+    static readonly Brush StageSurface = SoftKeyTheme.Paint(0xECEAE3, 0x14181E);
+    static readonly Brush ProgressTrack = SoftKeyTheme.Paint(0xDCD8CE, 0x303844);
+    const double ProgressTrackWidth = 68;
+    static readonly Geometry FavoriteStarGeometry = Geometry.Parse("M12 2L15.1 8.6 22 9.6 17 14.5 18.2 21.5 12 18.2 5.8 21.5 7 14.5 2 9.6 8.9 8.6Z");
 
     readonly int columns;
     readonly int visibleRows;
@@ -25,17 +28,23 @@ sealed class EmojiArrowGrid : Grid
 
     readonly Grid grid;
     readonly Grid viewport;
+    readonly Border stage;
     readonly TranslateTransform gridSlide = new();
     readonly Image outgoingPage;
     readonly double pageStride;
     static readonly TimeSpan SlideDuration = TimeSpan.FromMilliseconds(300);
     Storyboard pageSlide;
     readonly Button[] cells;
+    readonly ContentControl[] tileIconHosts;
+    readonly System.Windows.Shapes.Path[] tileFavoriteBadges;
+    readonly HashSet<string> favoriteSymbols = new(StringComparer.Ordinal);
     readonly DispatcherTimer[] flashTimers;
     readonly TextBlock emptyLabel;
     readonly Button prevButton;
     readonly Button nextButton;
     readonly TextBlock pageLabel;
+    readonly Border pageProgressTrack;
+    readonly Border pageProgressFill;
 
     IReadOnlyList<EmojiEntry> items = Array.Empty<EmojiEntry>();
     string selectedSymbol;
@@ -69,9 +78,10 @@ sealed class EmojiArrowGrid : Grid
         this.wide = wide;
 
         double viewportHeight = visibleRows * cellSize + (visibleRows - 1) * cellGap;
-        double cellWidth = wide ? cellSize + 6 : cellSize;
+        double cellWidth = wide ? cellSize + 2 : cellSize;
         double viewportWidth = columns * cellWidth + (columns - 1) * cellGap;
-        if (wide) Width = viewportWidth;
+        const double stageInset = 18;
+        if (wide) Width = viewportWidth + stageInset;
 
         grid = new Grid
         {
@@ -93,6 +103,8 @@ sealed class EmojiArrowGrid : Grid
 
         int slotCount = columns * visibleRows;
         cells = new Button[slotCount];
+        tileIconHosts = wide ? new ContentControl[slotCount] : null;
+        tileFavoriteBadges = wide ? new System.Windows.Shapes.Path[slotCount] : null;
         flashTimers = new DispatcherTimer[slotCount];
         var tileTemplate = SoftKeyButtonDesign.ButtonTemplate(tileCornerRadius);
         for (int i = 0; i < slotCount; i++)
@@ -116,6 +128,38 @@ sealed class EmojiArrowGrid : Grid
                 Template = tileTemplate,
                 Visibility = Visibility.Hidden
             };
+            if (wide)
+            {
+                var iconHost = new ContentControl
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false
+                };
+                var badge = new System.Windows.Shapes.Path
+                {
+                    Data = FavoriteStarGeometry,
+                    Width = 8,
+                    Height = 8,
+                    Stretch = Stretch.Uniform,
+                    Fill = SoftKeyPopupDesign.IconAccent,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 3, 3, 0),
+                    Visibility = Visibility.Collapsed,
+                    IsHitTestVisible = false
+                };
+                AutomationProperties.SetAutomationId(badge, "FavoriteBadge");
+                tileIconHosts[i] = iconHost;
+                tileFavoriteBadges[i] = badge;
+                tile.Content = new Grid
+                {
+                    Width = cellWidth,
+                    Height = cellSize,
+                    IsHitTestVisible = false,
+                    Children = { iconHost, badge }
+                };
+            }
             SetColumn(tile, (i % columns) * 2);
             SetRow(tile, (i / columns) * 2);
             tile.MouseEnter += (_, _) =>
@@ -162,13 +206,13 @@ sealed class EmojiArrowGrid : Grid
             Unloaded += (_, _) => EndPageSlide();
         }
 
-        var stage = new Border
+        stage = new Border
         {
-            Background = wide ? Brushes.Transparent : StageSurface,
+            Background = StageSurface,
             BorderBrush = TileBorderIdle,
-            BorderThickness = new Thickness(wide ? 0 : 1),
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(wide ? 0 : 8),
+            Padding = new Thickness(8),
             SnapsToDevicePixels = true,
             UseLayoutRounding = true,
             Child = viewport
@@ -199,24 +243,52 @@ sealed class EmojiArrowGrid : Grid
         if (wide)
         {
             var pager = new Grid();
-            pager.ColumnDefinitions.Add(new ColumnDefinition());
-            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(98) });
-            pager.ColumnDefinitions.Add(new ColumnDefinition());
-            pageLabel.FontSize = 13;
+            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            pager.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+            pageLabel.FontSize = 12.5;
             pageLabel.Margin = new Thickness(0);
             pageLabel.FontWeight = FontWeights.Normal;
             pageLabel.Foreground = SoftKeyPopupDesign.PrimaryText;
-            SetColumn(pageLabel, 1);
+            Typography.SetNumeralAlignment(pageLabel, FontNumeralAlignment.Tabular);
+            pageProgressFill = new Border
+            {
+                Height = 3,
+                Width = 8,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                CornerRadius = new CornerRadius(1.5),
+                Background = SoftKeyPopupDesign.SecondaryAccent,
+                IsHitTestVisible = false
+            };
+            pageProgressTrack = new Border
+            {
+                Width = ProgressTrackWidth,
+                Height = 3,
+                CornerRadius = new CornerRadius(1.5),
+                Background = ProgressTrack,
+                Margin = new Thickness(0, 4, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                IsHitTestVisible = false,
+                Child = pageProgressFill
+            };
+            var centerStack = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { pageLabel, pageProgressTrack }
+            };
+            SetColumn(centerStack, 1);
             SetColumn(nextButton, 2);
             pager.Children.Add(prevButton);
-            pager.Children.Add(pageLabel);
+            pager.Children.Add(centerStack);
             pager.Children.Add(nextButton);
             PagerControl = new Border
             {
-                Child = pager, Margin = new Thickness(0, 16, 0, 0),
-                Padding = new Thickness(3), CornerRadius = new CornerRadius(21),
-                Background = SoftKeyPopupDesign.TitleBarSurface,
-                BorderBrush = SoftKeyTheme.Paint(0xD6D1CA, 0x414954), BorderThickness = new Thickness(1)
+                Child = pager,
+                Margin = new Thickness(0, 10, 0, 0),
+                Padding = new Thickness(0),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0)
             };
         }
         else PagerControl = new Border
@@ -247,6 +319,29 @@ sealed class EmojiArrowGrid : Grid
         colorEnabled = enabled;
         RenderVisibleSlice(slideDirection: 0);
     }
+
+    public void SetFavorites(IEnumerable<string> symbols)
+    {
+        favoriteSymbols.Clear();
+        if (symbols != null)
+        {
+            foreach (string s in symbols)
+                if (!string.IsNullOrWhiteSpace(s)) favoriteSymbols.Add(s);
+        }
+        if (!wide) return;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            tileFavoriteBadges[i].Visibility = cells[i].Tag is EmojiEntry entry && favoriteSymbols.Contains(entry.Symbol)
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    public void SetStageHighlight(Brush borderBrush)
+    {
+        SoftKeyHoverTransition.Apply(stage, Border.BorderBrushProperty, borderBrush ?? TileBorderIdle, animate: IsLoaded);
+    }
+
+    public void RefreshVisuals() => RenderVisibleSlice(slideDirection: 0);
 
     public void SetItems(IReadOnlyList<EmojiEntry> newItems, string emptyMessage, string selected = null, bool resetPosition = true)
     {
@@ -318,7 +413,7 @@ sealed class EmojiArrowGrid : Grid
         emptyLabel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
 
         renderedDpiScale = CurrentDpiScale();
-        double iconDip = Math.Round(cellSize * (wide ? 0.72 : 0.60));
+        double iconDip = Math.Round(cellSize * (wide ? 0.66 : 0.60));
         int startIndex = currentPage * PageSize;
         EmojiEntry hoveredEntry = null;
         for (int i = 0; i < cells.Length; i++)
@@ -329,7 +424,16 @@ sealed class EmojiArrowGrid : Grid
             {
                 var entry = items[itemIndex];
                 button.Tag = entry;
-                button.Content = EmojiRenderer.CreateVisual(entry.Symbol, iconDip, renderedDpiScale, colorEnabled);
+                var visual = EmojiRenderer.CreateVisual(entry.Symbol, iconDip, renderedDpiScale, colorEnabled);
+                if (wide)
+                {
+                    tileIconHosts[i].Content = visual;
+                    tileFavoriteBadges[i].Visibility = favoriteSymbols.Contains(entry.Symbol) ? Visibility.Visible : Visibility.Collapsed;
+                }
+                else
+                {
+                    button.Content = visual;
+                }
                 button.ToolTip = entry.Name;
                 AutomationProperties.SetName(button, entry.Name);
                 button.Visibility = Visibility.Visible;
@@ -339,7 +443,15 @@ sealed class EmojiArrowGrid : Grid
             else
             {
                 button.Tag = null;
-                button.Content = null;
+                if (wide)
+                {
+                    tileIconHosts[i].Content = null;
+                    tileFavoriteBadges[i].Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    button.Content = null;
+                }
                 button.ToolTip = null;
                 button.Visibility = Visibility.Hidden;
             }
@@ -363,6 +475,8 @@ sealed class EmojiArrowGrid : Grid
             pageLabel.Inlines.Add(new Run((currentPage + 1).ToString()) { FontWeight = FontWeights.Bold });
             pageLabel.Inlines.Add(new Run($" av {totalPages}"));
             AutomationProperties.SetName(pageLabel, $"Sida {currentPage + 1} av {totalPages}");
+            pageProgressTrack.Visibility = totalPages > 1 ? Visibility.Visible : Visibility.Collapsed;
+            pageProgressFill.Width = Math.Max(3, Math.Round(ProgressTrackWidth * (currentPage + 1) / totalPages, 1));
         }
         else pageLabel.Text = $"{currentPage + 1} / {totalPages}";
 
@@ -565,7 +679,7 @@ sealed class EmojiArrowGrid : Grid
             Background = primary ? PillPrimary : SoftKeyPopupDesign.CardSurface,
             BorderBrush = primary ? PillPrimaryBorder : PillSecondaryBorder,
             BorderThickness = new Thickness(1),
-            Template = SoftKeyButtonDesign.ButtonTemplate(primary ? 15 : 17)
+            Template = SoftKeyButtonDesign.ButtonTemplate(primary ? 6 : 8)
         };
         icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Button.Foreground)) { Source = button });
         AutomationProperties.SetName(button, label);
