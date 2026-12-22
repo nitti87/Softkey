@@ -15,7 +15,11 @@ partial class KeyboardWindow
         if (secureMode || safeDesktop || desktopSessionSuspended || mainWindowActionsLocked
             || !CancelMouseAction() || !ReleaseHeldModifiers()) return;
         IntPtr previous = Native.ForegroundWindow;
-        themeWindow = new ThemeWindow(cfg, SaveThemeAsync, useInstalledLayout ? SignInThemeSettings.ReadInstalled : null) { Owner = this };
+        if (useInstalledLayout && cfg.Appearance.FollowWindows)
+            SignInThemeSettings.SyncLiveDarkIfFollowing(ThemeChoice.From(cfg).Resolve().Dark);
+        themeWindow = new ThemeWindow(cfg, SaveThemeAsync,
+            useInstalledLayout ? SignInThemeSettings.ReadInstalled : null,
+            useInstalledLayout ? SignInThemeSettings.ReadLiveDark : null) { Owner = this };
         themeWindow.Closed += (_, _) =>
         {
             themeWindow = null;
@@ -68,7 +72,11 @@ partial class KeyboardWindow
         {
             windowsThemeRefreshQueued = false;
             if (!IsLoaded || themeWindow?.Saving == true) return;
-            if (cfg.Appearance.FollowWindows) SoftKeyTheme.Apply(ThemeChoice.From(cfg));
+            if (cfg.Appearance.FollowWindows)
+            {
+                SoftKeyTheme.Apply(ThemeChoice.From(cfg));
+                if (useInstalledLayout) SignInThemeSettings.SyncLiveDarkIfFollowing(SoftKeyTheme.Dark);
+            }
             themeWindow?.RefreshWindowsPreview();
         }));
     }

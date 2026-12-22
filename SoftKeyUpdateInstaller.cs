@@ -397,12 +397,12 @@ static class SoftKeyUpdateInstaller
                 completed = true;
                 // Only an explicit desktop snapshot may update the shared sign-in choice.
                 // Legacy runners supplied only a light/dark flag. Keep their saved accent.
-                if (logonEnabled && request.Theme is { } theme && SignInThemeSettings.ReadInstalled() != theme)
+                if (logonEnabled && request.Theme is { } theme
+                    && !theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark()))
                 {
                     try
                     {
-                        using var identity = WindowsIdentity.GetCurrent();
-                        using var store = new WindowsStartupStore(identity.User.Value);
+                        using var store = new WindowsStartupStore(userSid);
                         theme.WriteInstalled(store);
                     }
                     catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))

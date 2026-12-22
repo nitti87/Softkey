@@ -13,6 +13,7 @@ interface IStartupStore
     void Write(StartupHive hive, string path, string name, StartupValue value);
     void DeleteValue(StartupHive hive, string path, string name);
     void DeleteKey(StartupHive hive, string path);
+    void SyncLiveTheme(bool dark);
 }
 
 sealed class WindowsStartupStore : IStartupStore, IDisposable
@@ -59,6 +60,7 @@ sealed class WindowsStartupStore : IStartupStore, IDisposable
         key?.DeleteValue(name, false);
     }
     public void DeleteKey(StartupHive hive, string path) => Hive(hive).DeleteSubKeyTree(KeyPath(hive, path), false);
+    public void SyncLiveTheme(bool dark) => SignInThemeSettings.EnsureLiveThemeKey(machine, userSid, dark);
     public void Dispose() { machine.Dispose(); users.Dispose(); }
 }
 
@@ -152,6 +154,18 @@ sealed class StartupConfiguration
                 if (ReadTheme() != theme)
                     Set(StartupHive.Machine, SignInThemeSettings.RegistryPath, SignInThemeSettings.RegistryValue,
                         new(theme.Encode(), RegistryValueKind.DWord));
+                if (theme.FollowWindows)
+                {
+                    bool liveExisted = store.ReadKey(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath) != null;
+                    var previousLive = store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue);
+                    undo.Add(() =>
+                    {
+                        if (!liveExisted) store.DeleteKey(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath);
+                        else if (previousLive == null) store.DeleteValue(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue);
+                        else store.Write(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue, previousLive);
+                    });
+                    store.SyncLiveTheme(theme.Dark);
+                }
             }
             if (desired.StartView is { } view && original.StartView != view)
                 Set(StartupHive.Machine, SignInStartViewSettings.RegistryPath, SignInStartViewSettings.RegistryValue,
@@ -214,6 +228,9 @@ sealed class StartupConfiguration
             var actual = Read(includeLegacyRun: false);
             if (!desired.Matches(actual) || RegisteredBeforeSignIn != desired.Login
                 || (desired.Login && request.Theme.HasValue && ReadTheme() != request.Theme)
+                || (desired.Login && request.Theme is { FollowWindows: true } follow
+                    && store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue)
+                        != new StartupValue(follow.Dark ? 1 : 0, RegistryValueKind.DWord))
                 || (desired.Login && !StartupTask.MatchesBroker(brokerTasks.Read(), installation, brokerTasks.UserSid)))
             {
                 var error = new InvalidOperationException("Windows kunde inte bekräfta startinställningarna.");

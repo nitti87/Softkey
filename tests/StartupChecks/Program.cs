@@ -1815,6 +1815,8 @@ static partial class StartupChecks
         }
         public void DeleteValue(StartupHive hive, string path, string name) { if (Keys.TryGetValue((hive, path), out var key)) key.Remove(name); }
         public void DeleteKey(StartupHive hive, string path) => Keys.Remove((hive, path));
+        public void SyncLiveTheme(bool dark) => Write(StartupHive.Machine,
+            SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue, new(dark ? 1 : 0, RegistryValueKind.DWord));
     }
     sealed class Installation : StartupInstallation
     {
@@ -1890,6 +1892,21 @@ static partial class StartupChecks
         catch (InvalidOperationException) { rejected = true; }
         Check(rejected && config.Read() == new StartupChoices(true, false, false, SignInStartView.Alphabetic),
             "an invalid view is rejected before changing the current startup settings");
+        var followTheme = new SignInThemeSettings(true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true);
+        Apply(new StartupRequest { Login = true, Theme = followTheme });
+        Check(ReadTheme() == followTheme
+            && store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue)
+                == new StartupValue(1, RegistryValueKind.DWord),
+            "enabling Follow Windows writes both the FollowWindows flag and LiveTheme\\Dark");
+        broker.BeforeRun = () => throw new IOException("simulated failure after updating LiveTheme");
+        bool liveRollbackFailed = false;
+        try { Apply(new StartupRequest { Login = true, Theme = followTheme with { Dark = false } }); }
+        catch (IOException) { liveRollbackFailed = true; }
+        finally { broker.BeforeRun = null; }
+        Check(liveRollbackFailed && ReadTheme() == followTheme
+            && store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue)
+                == new StartupValue(1, RegistryValueKind.DWord),
+            "a failed Follow Windows update rolls back both Theme and LiveTheme\\Dark");
     }
 
     static void Configuration()

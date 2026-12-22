@@ -54,6 +54,7 @@ sealed partial class ThemeWindow : Window
     };
     ThemeChoice applied, pending;
     readonly Func<SignInThemeSettings?> readSignIn;
+    readonly Func<bool?> readLiveDark;
     readonly TextBlock syncHint = new()
     {
         Text = "Välj Verkställ för att synka temat med Windows-inloggningen.",
@@ -63,10 +64,11 @@ sealed partial class ThemeWindow : Window
     bool closed, signInPending;
     internal bool Saving { get; private set; }
 
-    internal ThemeWindow(Settings settings, Func<ThemeChoice, Task<bool>> save, Func<SignInThemeSettings?> readSignIn = null)
+    internal ThemeWindow(Settings settings, Func<ThemeChoice, Task<bool>> save, Func<SignInThemeSettings?> readSignIn = null, Func<bool?> readLiveDark = null)
     {
         this.save = save;
         this.readSignIn = readSignIn;
+        this.readLiveDark = readLiveDark;
         Title = "Tema";
         ShowActivated = ShowInTaskbar = false;
         Topmost = settings.AlwaysOnTop;
@@ -288,9 +290,17 @@ sealed partial class ThemeWindow : Window
         RefreshSyncState();
     }
 
+    bool IsSignInSynced(ThemeChoice choice)
+    {
+        if (readSignIn == null) return true;
+        var installed = readSignIn();
+        bool? liveDark = readLiveDark != null ? readLiveDark() : installed?.Dark;
+        return choice.ToSignIn().IsSyncedWith(installed, liveDark);
+    }
+
     void RefreshSyncState()
     {
-        if (readSignIn != null) signInPending = readSignIn() != applied.ToSignIn();
+        if (readSignIn != null) signInPending = !IsSignInSynced(applied);
         syncHint.Visibility = signInPending && pending == applied && error.Visibility != Visibility.Visible
             ? Visibility.Visible : Visibility.Collapsed;
         SoftKeyButtonDesign.SetApplyState(apply, signInPending || pending != applied);
@@ -357,7 +367,7 @@ sealed partial class ThemeWindow : Window
             try
             {
                 if (closed || !await save(next)) return;
-                if (readSignIn != null && readSignIn() != next.ToSignIn())
+                if (readSignIn != null && !IsSignInSynced(next))
                     throw new InvalidOperationException("Sparat för skrivbordet. Välj Verkställ för att synka Windows-inloggningen igen.");
                 saved = desktopSaved = true;
                 signInPending = false;

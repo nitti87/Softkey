@@ -174,9 +174,10 @@ function Initialize-SignInTheme {
             if ($settings.DarkTheme -isnot [bool] -and $null -eq $settings.Appearance) { continue }
             $dark = $settings.DarkTheme -is [bool] -and $settings.DarkTheme
             $appearance = $settings.Appearance
-            $accent = 0; $contrast = 0; $feedback = 0
+            $accent = 0; $contrast = 0; $feedback = 0; $followWindows = $false
             if ($null -ne $appearance) {
                 if ($appearance.FollowWindows -is [bool] -and $appearance.FollowWindows) {
+                    $followWindows = $true
                     $personalize = $user.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Themes\Personalize')
                     try {
                         if ($null -ne $personalize -and $personalize.GetValue('AppsUseLightTheme') -eq 0) { $dark = $true }
@@ -189,8 +190,27 @@ function Initialize-SignInTheme {
                 $feedback = ConvertTo-ThemeEnumIndex $appearance.Feedback @('Standard','Subtle','Clear') 2
             }
             $encoded = 0x1000 -bor ([int]$dark) -bor ($accent -shl 1) -bor ($contrast -shl 4) -bor ($feedback -shl 6)
+            if ($followWindows) { $encoded = $encoded -bor 0x0100 }
             if ($installedTheme -isnot [int] -or $installedTheme -ne $encoded) {
                 $key.SetValue('Theme', $encoded, [Microsoft.Win32.RegistryValueKind]::DWord)
+            }
+            if ($followWindows) {
+                $liveKey = $machine.CreateSubKey('SOFTWARE\SoftKey\LiveTheme')
+                try {
+                    $security = [System.Security.AccessControl.RegistrySecurity]::new()
+                    $security.SetAccessRuleProtection($true, $false)
+                    $full = [System.Security.AccessControl.RegistryRights]::FullControl
+                    $userRights = [System.Security.AccessControl.RegistryRights]::ReadKey -bor [System.Security.AccessControl.RegistryRights]::SetValue
+                    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+                    $security.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new(
+                        [System.Security.Principal.SecurityIdentifier]::new([System.Security.Principal.WellKnownSidType]::LocalSystemSid, $null), $full, $allow))
+                    $security.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new(
+                        [System.Security.Principal.SecurityIdentifier]::new([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null), $full, $allow))
+                    $security.AddAccessRule([System.Security.AccessControl.RegistryAccessRule]::new($identity.User, $userRights, $allow))
+                    $liveKey.SetAccessControl($security)
+                    $liveKey.SetValue('Dark', [int]$dark, [Microsoft.Win32.RegistryValueKind]::DWord)
+                }
+                finally { $liveKey.Dispose() }
             }
             return
         }

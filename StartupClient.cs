@@ -47,11 +47,16 @@ sealed class StartupClient : ISoftKeyStartupService
         SecondaryKeyLegendsSettings? secondaryLegends, SignInThemeSettings? theme = null)
     {
         if (layout == null && secondaryLegends == null && theme == null) return;
+        if (layout == null && secondaryLegends == null && theme is { } onlyTheme)
+        {
+            await ApplyThemeAsync(onlyTheme);
+            return;
+        }
         bool InstalledMatches() =>
             (layout == null || (KeyboardLayoutSettings.ReadInstalled() == layout
                 && (area == null || KeyboardAreaSize.ReadInstalled() == area)))
             && (secondaryLegends == null || SecondaryKeyLegendsSettings.ReadInstalled() == secondaryLegends)
-            && (theme == null || SignInThemeSettings.ReadInstalled() == theme);
+            && (theme == null || theme.Value.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark()));
         if (InstalledMatches()) return;
         await RequestAsync(new StartupRequest
         {
@@ -63,9 +68,14 @@ sealed class StartupClient : ISoftKeyStartupService
 
     public static async Task ApplyThemeAsync(SignInThemeSettings theme)
     {
-        if (SignInThemeSettings.ReadInstalled() == theme) return;
+        if (theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark())) return;
+        if (theme.FollowWindows && SignInThemeSettings.ReadInstalled() is { FollowWindows: true } installed
+            && installed.Accent == theme.Accent && installed.Contrast == theme.Contrast && installed.Feedback == theme.Feedback
+            && SignInThemeSettings.TryWriteLiveDark(theme.Dark)
+            && theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark()))
+            return;
         await RequestAsync(new StartupRequest { Theme = theme }, null);
-        if (SignInThemeSettings.ReadInstalled() != theme)
+        if (!theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark()))
             throw new InvalidOperationException("Windows kunde inte bekräfta det sparade temat för inloggningen.");
     }
 

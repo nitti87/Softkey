@@ -227,6 +227,33 @@ static partial class StartupChecks
         var stale = Open();
         Check(Field<Button>(stale, "apply").IsEnabled, "a stale accent is detected independently of dark mode");
         stale.Close();
+        var followSettings = new Settings { AlwaysOnTop = false, DarkTheme = false,
+            Appearance = new ThemeOptions(FollowWindows: true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear) };
+        var followChoice = ThemeChoice.From(followSettings).Resolve();
+        SoftKeyTheme.Apply(followChoice);
+        bool resolvedDark = followChoice.Dark;
+        SignInThemeSettings? followInstalled = new SignInThemeSettings(!resolvedDark, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true);
+        bool? liveDark = resolvedDark;
+        var syncedFollow = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark);
+        ShowOffscreen(syncedFollow);
+        Pump(150);
+        Check(!Field<Button>(syncedFollow, "apply").IsEnabled && !Field<TextBlock>(syncedFollow, "syncHint").IsVisible,
+            "Follow Windows keeps Apply disabled when LiveTheme matches the current Windows mode even if the stored base dark bit differs");
+        syncedFollow.Close();
+        liveDark = !resolvedDark;
+        var driftedFollow = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark);
+        ShowOffscreen(driftedFollow);
+        Pump(150);
+        Check(Field<Button>(driftedFollow, "apply").IsEnabled && Field<TextBlock>(driftedFollow, "syncHint").IsVisible,
+            "Follow Windows enables Apply when LiveTheme\\Dark differs from the current Windows mode");
+        driftedFollow.Close();
+        liveDark = null;
+        var missingLiveFollow = new ThemeWindow(followSettings, _ => Task.FromResult(true), () => followInstalled, () => liveDark);
+        ShowOffscreen(missingLiveFollow);
+        Pump(150);
+        Check(Field<Button>(missingLiveFollow, "apply").IsEnabled && Field<TextBlock>(missingLiveFollow, "syncHint").IsVisible,
+            "Follow Windows enables Apply when LiveTheme\\Dark is missing");
+        missingLiveFollow.Close();
         SoftKeyTheme.Apply(false);
     }
 
@@ -872,11 +899,25 @@ static partial class StartupChecks
             }
             finally { petrolEmoji.Close(); }
             var encodedTheme = new SignInThemeSettings(true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear);
+            var encodedFollow = new SignInThemeSettings(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true);
+            string[] followMain = ["9", new string('a', 40), "8", "17", "123", "50", "60", "488"];
+            string followArg = SoftKeyUpdateInstaller.ThemeArgument(encodedFollow);
             Check(SignInThemeSettings.Decode(encodedTheme.Encode()) == encodedTheme
+                && SignInThemeSettings.Decode(encodedFollow.Encode()) == encodedFollow
+                && SoftKeyUpdateInstaller.TryParseRequest([SoftKeyUpdateInstaller.ApplyArgument, .. followMain, followArg], false, out var parsedFollow)
+                && parsedFollow.Theme == encodedFollow
                 && SignInThemeSettings.Decode(0) == null
+                && SignInThemeSettings.Decode(0x1000 | 0x0200) == null
                 && SignInThemeSettings.Decode(0x1000 | 0x2000) == null
                 && SignInThemeSettings.Decode(0x1000 | (7 << 1)) == null,
-                "SignInThemeSettings round-trips valid themes and rejects invalid bits");
+                "SignInThemeSettings round-trips valid themes including FollowWindows and rejects invalid bits");
+            Check(encodedTheme.ResolveLive(userWindowsDark: false, liveDark: false).Dark
+                && encodedFollow.ResolveLive(userWindowsDark: true, liveDark: false).Dark
+                && encodedFollow.ResolveLive(userWindowsDark: null, liveDark: true).Dark
+                && !encodedFollow.ResolveLive(userWindowsDark: null, liveDark: null).Dark
+                && encodedFollow.IsSyncedWith(encodedFollow with { Dark = true }, true) == false
+                && (encodedFollow with { Dark = true }).IsSyncedWith(encodedFollow, true),
+                "SignInThemeSettings ResolveLive and IsSyncedWith respect manual, lock-screen user and SYSTEM live contexts");
             var signInSettings = new Settings { AutoClick = false, AlwaysOnTop = false };
             encodedTheme.ApplyTo(signInSettings);
             var signInKeyboard = new KeyboardWindow(null, true, signInSettings);

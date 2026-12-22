@@ -162,7 +162,7 @@ partial class KeyboardWindow
             dwellTracker.SetMotionFilter(cfg.MotionFilter, cfg.CustomMotion);
             SuppressCurrentDwell();
         }
-        var theme = SignInThemeSettings.ReadInstalled() ?? SignInThemeSettings.Default;
+        var theme = SignInThemeSettings.ReadEffectiveInstalled() ?? SignInThemeSettings.Default;
         var choice = ThemeChoice.From(theme);
         if (choice != ThemeChoice.From(cfg) || SoftKeyTheme.Current != choice)
         {

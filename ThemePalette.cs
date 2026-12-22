@@ -13,7 +13,7 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     {
         var resolved = Resolve();
         var options = resolved.Options.Validated();
-        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback);
+        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback, options.FollowWindows);
     }
 
     internal void CopyTo(Settings settings)
@@ -23,18 +23,9 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     }
 
     // Only the effective palette follows Windows. The saved manual choice remains a fallback.
-    internal ThemeChoice Resolve()
-    {
-        if (!Options.FollowWindows) return this;
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            if (key?.GetValue("AppsUseLightTheme") is int light && light is 0 or 1)
-                return this with { Dark = light == 0 };
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or System.IO.IOException or System.Security.SecurityException) { }
-        return this;
-    }
+    internal ThemeChoice Resolve() =>
+        Options.FollowWindows && SignInThemeSettings.ReadWindowsAppsDark() is bool dark
+            ? this with { Dark = dark } : this;
 }
 
 enum ThemeInk { Neutral, Accent, Secondary, SecondarySurface, IconAccent, Letter, Function, Modifier, KeyEdge, Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress }

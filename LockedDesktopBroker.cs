@@ -6,6 +6,7 @@ using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 // Runs only on the user's Default desktop. Windows owns the SYSTEM keyboard on Winlogon.
 static class LockedDesktopBroker
@@ -97,6 +98,11 @@ static class LockedDesktopBroker
         Task<bool> handoffTask = null;
         var secureReturn = new SecureDesktopReturn(() => LogonRegistration.ReadSecureKeyboardVisit(sessionId));
         Task<bool> secureReturnLaunch = null;
+        void SyncLiveSignInTheme()
+        {
+            if (SignInThemeSettings.ReadWindowsAppsDark() is bool windowsDark)
+                SignInThemeSettings.SyncLiveDarkIfFollowing(windowsDark);
+        }
         void Check()
         {
             if (stopping) return;
@@ -125,6 +131,7 @@ static class LockedDesktopBroker
             if (locked != previousLocked)
             {
                 previousLocked = locked;
+                SyncLiveSignInTheme();
                 LogonDiagnostics.Record(locked == true ? "broker-session-locked" : locked == false ? "broker-session-unlocked" : "broker-session-unknown");
             }
             if (active != previousActive)
@@ -183,12 +190,21 @@ static class LockedDesktopBroker
         }
         LogonDiagnostics.Record("broker-started");
         var dispatcher = Dispatcher.CurrentDispatcher;
+        SyncLiveSignInTheme();
+        UserPreferenceChangedEventHandler onUserPreferenceChanged = (_, _) =>
+            dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(SyncLiveSignInTheme));
+        SystemEvents.UserPreferenceChanged += onUserPreferenceChanged;
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => Check();
         dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Check));
         timer.Start();
-        Dispatcher.Run();
-        timer.Stop(); child?.Dispose();
+        try { Dispatcher.Run(); }
+        finally
+        {
+            SystemEvents.UserPreferenceChanged -= onUserPreferenceChanged;
+            timer.Stop();
+            child?.Dispose();
+        }
     }
 }
 

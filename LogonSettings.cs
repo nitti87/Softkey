@@ -32,7 +32,7 @@ sealed class LogonSettings
         SecondaryKeyLegendsSettings.ReadInstalled()?.ApplyTo(settings);
         settings.KeyboardArea = KeyboardAreaSize.ReadInstalled();
         settings.SmallDragKeyIcons = SignInDragKeySettings.ReadSmallSize();
-        SignInThemeSettings.ReadInstalled()?.ApplyTo(settings);
+        SignInThemeSettings.ReadEffectiveInstalled()?.ApplyTo(settings);
         AutoclickTimingSettings.ReadInstalled()?.ApplyTo(settings);
         return settings;
     }

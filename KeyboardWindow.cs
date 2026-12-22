@@ -118,6 +118,8 @@ partial class KeyboardWindow : Window
                 ?? storage.LoadForEditing("settings.json", new Settings(), out settingsReadOnly);
         cfg.Normalize();
         if (!safeDesktop) SoftKeyTheme.Apply(ThemeChoice.From(cfg));
+        if (!secureMode && !safeDesktop && useInstalledLayout && cfg.Appearance.FollowWindows)
+            SignInThemeSettings.SyncLiveDarkIfFollowing(SoftKeyTheme.Dark);
         if (secureMode) cfg.AlwaysOnTop = true;
         if (useInstalledLayout && !cfg.HasPersonalKeyboardLayout) KeyboardLayoutSettings.ReadInstalled()?.ApplyTo(cfg);
         words = secureMode || safeDesktop ? new Dictionary<string, int>() : LoadWordList(out wordsReadOnly);
