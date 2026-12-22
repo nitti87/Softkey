@@ -6,7 +6,6 @@ using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Runtime.InteropServices;
 
 // The toolbar only displays state and raises actions. KeyboardWindow owns all click behaviour.
@@ -287,13 +286,11 @@ sealed class DragKeyWindow : Window
     }
 
     static readonly Brush FloatingBorderBrush = SoftKeyTheme.Paint(0xB0B3B2, 0x6A7B93);
-    static readonly Brush FloatingHoverBorderBrush = SoftKeyTheme.Paint(0xB0B3B2, 0x72B2E4, ThemeInk.Accent);
-    static readonly Brush FloatingTitleDividerBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x3F4A59));
-    static readonly Brush FloatingTitleHoverDividerBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x4F6782), ThemeInk.Accent);
-    static readonly Brush FloatingTitleHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x27313E), ThemeInk.Accent);
-    static readonly Brush FloatingTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x18, 255, 255, 255));
+    static readonly Brush FloatingTitleDividerBrush = SoftKeyTheme.Paint(0xD9D7D0, 0x3F4A59);
+    static readonly Brush FloatingTitleHoverDividerBrush = SoftKeyTheme.Paint(0x91B2CA, 0x4F6782, ThemeInk.Accent);
+    static readonly Brush FloatingTitleHoverOverlayBrush = SoftKeyTheme.Paint(0xDDEBF5, 0x27313E, ThemeInk.Accent);
+    static readonly Brush FloatingTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0xA0, 255, 255, 255), Color.FromArgb(0x18, 255, 255, 255));
     static readonly Brush GripDotBrush = SoftKeyTheme.Paint(0x9A958C, 0xBFCDE0);
-    static readonly Brush GripDotHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF, ThemeInk.Accent);
     static readonly Brush AccentFace = SoftKeyTheme.Paint(0xC5DDF0, 0x1F3B56, ThemeInk.Accent), AccentEdge = SoftKeyTheme.Paint(0x245982, 0x5C9ED4, ThemeInk.Accent);
     static readonly Brush ClickFace = SoftKeyTheme.Paint(0xD6E3EF, 0x223E58, ThemeInk.Accent), ClickEdge = SoftKeyTheme.Paint(0x385472, 0x72B8EE, ThemeInk.Accent);
     static readonly Brush DragFace = SoftKeyTheme.Paint(0xF3DFD2, 0x392C28), DragEdge = SoftKeyTheme.Paint(0x965030, 0xCE9370);
@@ -452,15 +449,16 @@ sealed class DragKeyWindow : Window
     }
 
     void UpdateMoveAreaHover(DependencyObject source)
-        => SetMoveAreaHovered(!isDocked && !autoClickOnly && SoftKeyTheme.Dark && IsBackgroundSource(source));
+        => SetMoveAreaHovered(!isDocked && !autoClickOnly && IsBackgroundSource(source));
 
     internal void SetMoveAreaHovered(bool hovered)
     {
-        bool active = hovered && !isDocked && !autoClickOnly && SoftKeyTheme.Dark;
+        bool active = hovered && !isDocked && !autoClickOnly;
+        if (active == moveAreaHovered) return;
         moveAreaHovered = active;
-        if (!isDocked) ((Border)Surface).BorderBrush = active ? FloatingHoverBorderBrush : FloatingBorderBrush;
+        if (!isDocked) ((Border)Surface).BorderBrush = active ? SoftKeyPopupDesign.EdgeHover : FloatingBorderBrush;
         title.BorderBrush = active ? FloatingTitleHoverDividerBrush : FloatingTitleDividerBrush;
-        var dotFill = active ? GripDotHoverBrush : GripDotBrush;
+        var dotFill = active ? SoftKeyPopupDesign.GripHover : GripDotBrush;
         foreach (var dot in gripDots) if (dot != null) dot.Fill = dotFill;
 
         double target = active ? 1.0 : 0.0;
@@ -483,7 +481,6 @@ sealed class DragKeyWindow : Window
     void OnThemeChanged()
     {
         if (Dispatcher.HasShutdownStarted) return;
-        SetMoveAreaHovered(moveAreaHovered && SoftKeyTheme.Dark);
         SyncShadow();
     }
 
@@ -492,7 +489,7 @@ sealed class DragKeyWindow : Window
     void SyncShadow(Native.RECT? overrideBounds = null)
     {
         if (syncingShadow || Dispatcher.HasShutdownStarted) return;
-        bool wantShadow = !autoClickOnly && !isDocked && IsVisible && SoftKeyTheme.Dark && WindowState == WindowState.Normal;
+        bool wantShadow = !autoClickOnly && !isDocked && IsVisible && WindowState == WindowState.Normal;
         if (!wantShadow)
         {
             if (shadow is { IsVisible: true }) shadow.Hide();
@@ -538,14 +535,7 @@ sealed class DragKeyWindow : Window
                 Margin = new Thickness(ShadowMarginDip),
                 CornerRadius = PanelCornerRadius,
                 Background = SoftKeyKeyDesign.WindowSurface,
-                Effect = new DropShadowEffect
-                {
-                    Color = Colors.Black,
-                    BlurRadius = 22,
-                    ShadowDepth = 5,
-                    Direction = 270,
-                    Opacity = 0.72
-                }
+                Effect = SoftKeyTheme.Shadow(0.24, 0.72, blur: 22, depth: 5)
             };
             SourceInitialized += (_, _) => Native.MakePassiveShadow(new WindowInteropHelper(this).Handle);
         }
@@ -567,7 +557,7 @@ sealed class DragKeyWindow : Window
         frame.Background = framelessSignInDock ? Brushes.Transparent
             : docked ? SoftKeyKeyDesign.DockCapsuleSurface : SoftKeyKeyDesign.WindowSurface;
         frame.BorderBrush = docked ? SoftKeyKeyDesign.DockCapsuleBorder
-            : moveAreaHovered && SoftKeyTheme.Dark && !autoClickOnly ? FloatingHoverBorderBrush : FloatingBorderBrush;
+            : moveAreaHovered && !autoClickOnly ? SoftKeyPopupDesign.EdgeHover : FloatingBorderBrush;
         frame.BorderThickness = new Thickness(framelessSignInDock ? 0 : 1);
         buttons.Margin = framelessSignInDock ? new Thickness(2) : size.PanelMargin;
         FitButtons();

@@ -18,11 +18,7 @@ sealed class EmojiPickerWindow : Window
     static readonly Brush CategoryPillHover = SoftKeyTheme.Paint(Color.FromArgb(0xB8, 0xFD, 0xFC, 0xFA), SoftKeyTheme.Rgb(0x35495E), ThemeInk.Accent);
     static readonly Brush FooterBorderBrush = SoftKeyTheme.Paint(0xD7D3CA, 0x39424D);
     static readonly Brush DragGripBrush = SoftKeyTheme.Paint(0xC0BBB0, 0x8D9EB5);
-    static readonly Brush DragGripHoverBrush = SoftKeyTheme.Paint(0x9A958C, 0x96D3FF, ThemeInk.Accent);
-    static readonly Brush DragGripActiveBrush = SoftKeyTheme.Paint(0x285879, 0x96D3FF, ThemeInk.Accent);
-    static readonly Brush TitleBarHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x262F3B), ThemeInk.Accent);
-    static readonly Brush TitleBarTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x16, 255, 255, 255));
-    static readonly Brush TitleBarTopEdgeHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x72B2E4), ThemeInk.Accent);
+    const double GripWidth = 36;
 
     readonly Action<string> insertEmoji;
     readonly bool colorEnabled;
@@ -215,8 +211,8 @@ sealed class EmojiPickerWindow : Window
 
         dragGripPill = new Border
         {
-            Width = SoftKeyTheme.Dark ? 36 : 32,
-            Height = SoftKeyTheme.Dark ? 4 : 3,
+            Width = GripWidth,
+            Height = 4,
             CornerRadius = new CornerRadius(2),
             Background = DragGripBrush,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -237,7 +233,7 @@ sealed class EmojiPickerWindow : Window
         dragHeaderHoverOverlay = new Border
         {
             CornerRadius = new CornerRadius(10, 10, 0, 0),
-            Background = TitleBarHoverOverlayBrush,
+            Background = SoftKeyPopupDesign.TitleHover,
             Opacity = 0,
             IsHitTestVisible = false
         };
@@ -246,7 +242,7 @@ sealed class EmojiPickerWindow : Window
             Height = 1,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(8, 0, 8, 0),
-            Background = TitleBarTopSheenBrush,
+            Background = SoftKeyPopupDesign.TopSheen,
             IsHitTestVisible = false
         };
         dragHeaderTopEdgeHighlight = new Border
@@ -255,7 +251,7 @@ sealed class EmojiPickerWindow : Window
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(7, 0, 7, 0),
             CornerRadius = new CornerRadius(1),
-            Background = TitleBarTopEdgeHoverBrush,
+            Background = SoftKeyPopupDesign.EdgeHover,
             Opacity = 0,
             IsHitTestVisible = false
         };
@@ -590,18 +586,12 @@ sealed class EmojiPickerWindow : Window
     void RefreshDragGripVisual(bool? forcedHover, bool animate)
     {
         bool hovered = forcedHover ?? (isMouseDragging || (dragHeader.IsMouseOver && !closeButton.IsMouseOver));
-        dragGripPill.Background = isMouseDragging
-            ? DragGripActiveBrush
-            : hovered
-                ? DragGripHoverBrush
-                : DragGripBrush;
-        bool darkActive = SoftKeyTheme.Dark && hovered;
-        if (appliedTitleBarHover == darkActive && animate) return;
-        appliedTitleBarHover = darkActive;
-        dragGripPill.Height = SoftKeyTheme.Dark ? 4 : 3;
-        AnimateHeaderDouble(dragHeaderHoverOverlay, OpacityProperty, darkActive ? 1.0 : 0.0, animate);
-        AnimateHeaderDouble(dragHeaderTopEdgeHighlight, OpacityProperty, darkActive ? 0.85 : 0.0, animate);
-        AnimateHeaderDouble(dragGripPill, WidthProperty, SoftKeyTheme.Dark ? (darkActive ? 48.0 : 36.0) : 32.0, animate);
+        if (appliedTitleBarHover == hovered && animate) return;
+        appliedTitleBarHover = hovered;
+        dragGripPill.Background = hovered ? SoftKeyPopupDesign.GripHover : DragGripBrush;
+        AnimateHeaderDouble(dragHeaderHoverOverlay, OpacityProperty, hovered ? 1.0 : 0.0, animate);
+        AnimateHeaderDouble(dragHeaderTopEdgeHighlight, OpacityProperty, hovered ? 0.85 : 0.0, animate);
+        AnimateHeaderDouble(dragGripPill, WidthProperty, hovered ? 48.0 : GripWidth, animate);
     }
 
     void AnimateHeaderDouble(FrameworkElement element, DependencyProperty property, double to, bool animate)

@@ -16,14 +16,10 @@ partial class KeyboardWindow
     const double DesktopTitleBarResizeStripDip = 5;
 
     static readonly Brush TitleBarDragGripBrush = SoftKeyTheme.Paint(0xB9B9B4, 0x8D9EB5);
-    static readonly Brush TitleBarDragGripHoverBrush = SoftKeyTheme.Paint(0xB9B9B4, 0x96D3FF, ThemeInk.Accent);
     static readonly Brush TitleBarIconStroke = SoftKeyTheme.Paint(0x285879, 0x96D3FF, ThemeInk.IconAccent);
-    static readonly Brush TitleBarHoverOverlayBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x262F3B), ThemeInk.Accent);
-    static readonly Brush DesktopWin11InnerRimBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0x52, 0x8A, 0x9F, 0xBA));
-    static readonly Brush DesktopWin10OuterRimBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x627288));
-    static readonly Brush DesktopTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0x16, 255, 255, 255));
-    static readonly Brush DesktopEdgeHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x72B2E4), ThemeInk.Accent);
-    static readonly Brush DesktopCornerHoverBrush = SoftKeyTheme.Paint(Color.FromArgb(0, 0, 0, 0), SoftKeyTheme.Rgb(0x96D3FF), ThemeInk.Accent);
+    static readonly Brush DesktopWin11InnerRimBrush = SoftKeyTheme.Paint(Color.FromArgb(0x38, 0x85, 0x80, 0x75), Color.FromArgb(0x52, 0x8A, 0x9F, 0xBA));
+    static readonly Brush DesktopWin10OuterRimBrush = SoftKeyTheme.Paint(0xB5B0A4, 0x627288);
+    const double DesktopGripWidth = 44;
     static readonly Brush TitleBarClosePressedBrush = SoftKeyButtonDesign.DestructivePressed;
     static readonly Geometry KeyboardOutlineGlyph = FrozenGeometry(
         "M 1.8,4.2 Q 1.8,3 3,3 H 13 Q 14.2,3 14.2,4.2 V 11.8 Q 14.2,13 13,13 H 3 Q 1.8,13 1.8,11.8 Z " +
@@ -67,7 +63,7 @@ partial class KeyboardWindow
 
         desktopTitleBarHoverOverlay = new Border
         {
-            Background = TitleBarHoverOverlayBrush,
+            Background = SoftKeyPopupDesign.TitleHover,
             Opacity = 0,
             IsHitTestVisible = false
         };
@@ -118,7 +114,7 @@ partial class KeyboardWindow
 
         desktopTitleBarDragPill = new Border
         {
-            Width = SoftKeyTheme.Dark ? 44 : 38,
+            Width = DesktopGripWidth,
             Height = 4,
             CornerRadius = new CornerRadius(2),
             Background = TitleBarDragGripBrush,
@@ -172,7 +168,7 @@ partial class KeyboardWindow
             Height = 1,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(6, 1, 6, 0),
-            Background = DesktopTopSheenBrush
+            Background = SoftKeyPopupDesign.TopSheen
         };
 
         desktopTopEdgeHighlight = CreateEdgeHighlight(HorizontalAlignment.Stretch, VerticalAlignment.Top, double.NaN, 2, new Thickness(7, 0, 7, 0));
@@ -208,7 +204,7 @@ partial class KeyboardWindow
         Height = height,
         Margin = margin,
         CornerRadius = new CornerRadius(1),
-        Background = DesktopEdgeHoverBrush,
+        Background = SoftKeyPopupDesign.EdgeHover,
         Opacity = 0,
         IsHitTestVisible = false
     };
@@ -221,7 +217,7 @@ partial class KeyboardWindow
         Height = 14,
         BorderThickness = thickness,
         CornerRadius = radius,
-        BorderBrush = DesktopCornerHoverBrush,
+        BorderBrush = SoftKeyPopupDesign.GripHover,
         Opacity = 0,
         IsHitTestVisible = false
     };
@@ -235,14 +231,13 @@ partial class KeyboardWindow
     void RefreshDesktopFrameTheme()
     {
         appliedDesktopFrameHover = null;
-        if (!SoftKeyTheme.Dark) desktopHoverHitTest = 0;
         RefreshDesktopFrameHover(animate: false);
     }
 
     void RefreshDesktopFrameHover(bool animate = true)
     {
         if (desktopTitleBarDragPill == null) return;
-        bool active = SoftKeyTheme.Dark && !secureMode && !safeDesktop && !mainWindowActionsLocked
+        bool active = !secureMode && !safeDesktop && !mainWindowActionsLocked
             && !desktopSessionSuspended && WindowState == WindowState.Normal;
         WindowResizeEdges edges = active
             ? (windowResizeEdges != WindowResizeEdges.None ? windowResizeEdges : WindowResizeGeometry.FromHitTest(desktopHoverHitTest))
@@ -253,8 +248,8 @@ partial class KeyboardWindow
         appliedDesktopFrameHover = (titleHovered, edges);
 
         AnimateFrameDouble(desktopTitleBarHoverOverlay, OpacityProperty, titleHovered ? 1.0 : 0.0, animate);
-        AnimateFrameDouble(desktopTitleBarDragPill, WidthProperty, titleHovered ? 56.0 : (SoftKeyTheme.Dark ? 44.0 : 38.0), animate);
-        desktopTitleBarDragPill.Background = titleHovered ? TitleBarDragGripHoverBrush : TitleBarDragGripBrush;
+        AnimateFrameDouble(desktopTitleBarDragPill, WidthProperty, titleHovered ? 56.0 : DesktopGripWidth, animate);
+        desktopTitleBarDragPill.Background = titleHovered ? SoftKeyPopupDesign.GripHover : TitleBarDragGripBrush;
 
         AnimateFrameDouble(desktopTopEdgeHighlight, OpacityProperty, edges.HasFlag(WindowResizeEdges.Top) ? 1.0 : titleHovered ? 0.85 : 0.0, animate);
         AnimateFrameDouble(desktopBottomEdgeHighlight, OpacityProperty, edges.HasFlag(WindowResizeEdges.Bottom) ? 1.0 : 0.0, animate);

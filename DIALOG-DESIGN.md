@@ -4,6 +4,10 @@
 
 Dialogerna följer tangentbordets tema. Ljust har varma stenytor. Mörkt har grafitgrå ytor och ljus text. Båda använder vald accentfärg för markeringar. Använd färgerna från `SoftKeyPopupDesign` och `SoftKeyKeyDesign` även i egna fält, ikoner, listor och reglage. Laddningsindikatorer använder `SoftKeyPopupDesign.ProgressTemplate` för både bestämt och obestämt förlopp.
 
+Hovring, klick och dragning ska ge samma återkoppling i båda lägena. Låt temat styra färg och skuggstyrka. Använd samma villkor och samma mått för markeringar i båda lägena. Återanvänd `SoftKeyPopupDesign.TitleHover`, `GripHover` och `EdgeHover` för flyttbara titelrader. Respektera Windows inställning för animationer via `SoftKeyHoverTransition.Duration`. När animationer är avstängda ska markeringen synas direkt.
+
+Tematestet ska kontrollera samma tillstånd före, under och efter hovring i båda lägena. Kontrollera även att markeringen syns när temat växlar under pågående hovring. Testa både kontrollens opacitet och färgens alfavärde.
+
 ## Visa → Tema…
 
 De tre flikarna delar förhandsvisning och knapprad. Osparade val följer med mellan flikarna. Verkställ sparar med dialogen öppen. OK sparar och stänger. Avbryt behåller senast verkställda val.

@@ -29,8 +29,8 @@ static class SoftKeyKeyDesign
     public static readonly Brush EnterHover = SoftKeyTheme.Paint(0x173F60, 0x2777B3, ThemeInk.Accent);
     public static readonly Brush EnterPressed = SoftKeyTheme.Paint(0x12334E, 0x16456C, ThemeInk.Accent);
     public static readonly Brush EnterBorder = SoftKeyTheme.Paint(0x224665, 0x5094C7, ThemeInk.Accent);
-    public static readonly Brush EnterHoverBorder = SoftKeyTheme.Paint(0x224665, 0xAFDCFF, ThemeInk.Accent);
-    public static readonly Brush EnterPressedBorder = SoftKeyTheme.Paint(0x224665, 0x6CB6F0, ThemeInk.Accent);
+    public static readonly Brush EnterHoverBorder = SoftKeyTheme.Paint(0x8EC2E7, 0xAFDCFF, ThemeInk.Accent);
+    public static readonly Brush EnterPressedBorder = SoftKeyTheme.Paint(0x6799BE, 0x6CB6F0, ThemeInk.Accent);
     public static readonly Brush Outline = SoftKeyTheme.Paint(0xB0B3B2, 0x404957);
     public static readonly Brush Shadow = SoftKeyTheme.Paint(0x9C9E9B, 0x080B0F);
     public static readonly Brush PrimaryText = SoftKeyTheme.Paint(0x202B35, 0xF4F7FA);

@@ -10,7 +10,7 @@ static class SoftKeyButtonDesign
     static readonly Brush DestructiveHover = SoftKeyTheme.Paint(0x88281D, 0xCE463A);
     internal static readonly Brush DestructivePressed = SoftKeyTheme.Paint(0x722017, 0x992D24);
     static readonly Brush DestructiveBorder = SoftKeyTheme.Paint(0x82251B, 0xDF6D62);
-    static readonly Brush DestructiveHoverBorder = SoftKeyTheme.Paint(0x82251B, 0xF0857B);
+    static readonly Brush DestructiveHoverBorder = SoftKeyTheme.Paint(0xDA796D, 0xF0857B);
     static readonly Style ActionFocusStyle = CreateFocusStyle();
 
     public static Button Destructive(string text)

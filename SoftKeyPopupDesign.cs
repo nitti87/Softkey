@@ -18,6 +18,11 @@ static class SoftKeyPopupDesign
     internal const string RetryOutline = "M 2.3,7.9 L 5.5,4.7 A 7.5,7.5 0 1 1 3.75,12.57 M 2.3,2.7 V 7.9 H 7.5";
     public static readonly Brush DialogSurface = SoftKeyKeyDesign.WindowSurface;
     public static readonly Brush TitleBarSurface = SoftKeyKeyDesign.FunctionFace;
+    // The draggable parts of SoftKey, DragKey and the emoji picker share feedback in both modes.
+    public static readonly Brush TitleHover = SoftKeyTheme.Paint(0xDDEBF5, 0x262F3B, ThemeInk.Accent);
+    public static readonly Brush GripHover = SoftKeyTheme.Paint(0x285879, 0x96D3FF, ThemeInk.Accent);
+    public static readonly Brush EdgeHover = SoftKeyTheme.Paint(0x386C93, 0x72B2E4, ThemeInk.Accent);
+    public static readonly Brush TopSheen = SoftKeyTheme.Paint(Color.FromArgb(0xA0, 255, 255, 255), Color.FromArgb(0x16, 255, 255, 255));
     public static readonly Brush DialogFooter = SoftKeyKeyDesign.FunctionFace;
     public static readonly Brush CardSurface = SoftKeyKeyDesign.LetterFace;
     public static readonly Brush CardBorder = SoftKeyKeyDesign.MutedDivider;

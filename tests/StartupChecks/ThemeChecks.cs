@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 static partial class StartupChecks
@@ -359,38 +360,69 @@ static partial class StartupChecks
                 ((SolidColorBrush)letter.Foreground).Color == SoftKeyTheme.Rgb(0xF4F7FA),
                 "the existing letter key matches the preview after Apply");
             CheckThemeFrame(keyboard, 0x00887262);
-            var titlePill = Field<Border>(keyboard, "desktopTitleBarDragPill");
-            var titleHoverOverlay = Field<Border>(keyboard, "desktopTitleBarHoverOverlay");
-            var titleSurfaceCheck = Field<Grid>(keyboard, "desktopTitleBarSurface");
-            var topEdgeHighlight = Field<Border>(keyboard, "desktopTopEdgeHighlight");
-            var rightEdgeHighlight = Field<Border>(keyboard, "desktopRightEdgeHighlight");
-            var leftEdgeHighlight = Field<Border>(keyboard, "desktopLeftEdgeHighlight");
-            var topRightCornerHighlight = Field<Border>(keyboard, "desktopTopRightCornerHighlight");
-            Check(titlePill.Width == 44 && titleHoverOverlay.Opacity == 0 && topEdgeHighlight.Opacity == 0
-                && titleSurfaceCheck.Background == SoftKeyPopupDesign.TitleBarSurface
-                && ((SolidColorBrush)SoftKeyPopupDesign.WindowBorder).Color == SoftKeyTheme.Rgb(0x627288),
-                "dark resting frame uses wider drag pill, hidden hover overlays and slate dialog border");
-            Capture(keyboard, "tangentbord");
-            Call(keyboard, "SetDesktopFrameHover", Native.HtCaption);
-            Pump(200);
-            Check(titleHoverOverlay.Opacity == 1 && titlePill.Width == 56
-                && ((SolidColorBrush)titlePill.Background).Color == SoftKeyTheme.Rgb(0x96D3FF)
-                && topEdgeHighlight.Opacity >= 0.8,
-                "dark title bar hover lifts the surface, widens and illuminates the drag pill and top rim");
-            Capture(keyboard, "tangentbord-titel-hover");
-            Call(keyboard, "SetDesktopFrameHover", 14); // HTTOPRIGHT
-            Pump(200);
-            Check(topEdgeHighlight.Opacity == 1 && rightEdgeHighlight.Opacity == 1
-                && topRightCornerHighlight.Opacity == 1 && leftEdgeHighlight.Opacity == 0
-                && titleHoverOverlay.Opacity == 0,
-                "dark corner hover illuminates only the active edges and corner bracket");
-            Capture(keyboard, "tangentbord-kant-hover");
-            Call(keyboard, "SetDesktopFrameHover", 0);
-            Pump(200);
-            Check(titleHoverOverlay.Opacity == 0 && topEdgeHighlight.Opacity == 0
-                && titlePill.Width == 44
-                && titleSurfaceCheck.Background == SoftKeyPopupDesign.TitleBarSurface,
-                "clearing desktop frame hover restores the resting dark frame");
+            void CheckFrameHover(bool night)
+            {
+                var grip = Field<Border>(keyboard, "desktopTitleBarDragPill");
+                var overlay = Field<Border>(keyboard, "desktopTitleBarHoverOverlay");
+                var titleSurface = Field<Grid>(keyboard, "desktopTitleBarSurface");
+                string[] names = ["LeftEdge", "RightEdge", "TopEdge", "TopLeftCorner", "TopRightCorner",
+                    "BottomEdge", "BottomLeftCorner", "BottomRightCorner"];
+                var highlights = names.Select(name => Field<Border>(keyboard, "desktop" + name + "Highlight")).ToArray();
+                bool Resting() => grip.Width == 44 && overlay.Opacity == 0 && highlights.All(h => h.Opacity == 0)
+                    && titleSurface.Background == SoftKeyPopupDesign.TitleBarSurface;
+                Check(Resting() && ((SolidColorBrush)SoftKeyPopupDesign.WindowBorder).Color ==
+                    SoftKeyTheme.Rgb(night ? 0x627288 : 0xD9D7D0), $"frame and grip at rest, dark={night}");
+                Capture(keyboard, night ? "tangentbord" : "ljust");
+                Call(keyboard, "SetDesktopFrameHover", Native.HtCaption);
+                Pump(200);
+                Check(overlay.Opacity == 1 && ((SolidColorBrush)overlay.Background).Color.A > 0
+                    && grip.Width == 56 && highlights[2].Opacity >= 0.8
+                    && ((SolidColorBrush)grip.Background).Color == SoftKeyTheme.Rgb(night ? 0x96D3FF : 0x285879),
+                    $"title hover highlights the surface, grip and top edge, dark={night}");
+                Capture(keyboard, night ? "tangentbord-titel-hover" : "tangentbord-titel-ljust");
+                SoftKeyTheme.Apply(!night);
+                Pump();
+                Check(grip.Width == 56 && overlay.Opacity == 1, $"switching away from dark={night} preserves hover");
+                SoftKeyTheme.Apply(new ThemeChoice(night, new ThemeOptions(false, ThemeAccent.Copper, default, default)));
+                Pump();
+                Check(grip.Width == 56 && overlay.Opacity == 1
+                    && ((SolidColorBrush)grip.Background).Color != SoftKeyTheme.Rgb(night ? 0x96D3FF : 0x285879),
+                    $"switching to copper recolors the active title grip, dark={night}");
+                Capture(keyboard, night ? "koppar-morkt" : "koppar-ljust");
+                SoftKeyTheme.Apply(night);
+                int[][] targets = [[0], [1], [2], [0,2,3], [1,2,4], [5], [0,5,6], [1,5,7]];
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    Call(keyboard, "SetDesktopFrameHover", 10 + i); // HTLEFT through HTBOTTOMRIGHT
+                    Pump(200);
+                    Check(overlay.Opacity == 0 && grip.Width == 44 && highlights.Select((h, j) =>
+                        h.Opacity == (targets[i].Contains(j) ? 1 : 0)
+                        && ((SolidColorBrush)(h.Background ?? h.BorderBrush)).Color.A > 0).All(ok => ok),
+                        $"only the active edges and corner light up for {names[i]}, dark={night}");
+                    if (i == 4) Capture(keyboard, night ? "tangentbord-kant-hover" : "tangentbord-kant-ljust");
+                }
+                Call(keyboard, "SetDesktopFrameHover", 0);
+                Pump(200);
+                Check(Resting(), $"clearing frame hover restores the resting frame, dark={night}");
+
+                var enter = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Single(p => p.Key.Label == "Enter");
+                Color EnterEdge(bool hover, bool pressed)
+                {
+                    Call(keyboard, "UpdateKeyVisual", enter.Key, hover, pressed);
+                    return ((SolidColorBrush)enter.Value.BorderBrush).Color;
+                }
+                var normalEdge = EnterEdge(false, false);
+                Check(new[] { normalEdge, EnterEdge(true, false), EnterEdge(true, true) }.Distinct().Count() == 3
+                    && EnterEdge(false, false) == normalEdge, $"Enter has distinct resting, hover and click borders, dark={night}");
+                var destructive = SoftKeyButtonDesign.Destructive("Test");
+                var original = ((SolidColorBrush)destructive.BorderBrush).Color;
+                destructive.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
+                var hover = ((SolidColorBrush)destructive.BorderBrush).Color;
+                destructive.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseLeaveEvent });
+                Check(hover != original && hover.R > hover.B && ((SolidColorBrush)destructive.BorderBrush).Color == original,
+                    $"destructive actions keep a red hover outline and restore it on leave, dark={night}");
+            }
+            CheckFrameHover(true);
             var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
             var keyA = keys.Single(p => p.Key.Label == "a");
             var keyS = keys.Single(p => p.Key.Label == "s");
@@ -589,6 +621,34 @@ static partial class StartupChecks
                 previewToolbar.Refresh(false, MouseAction.Left, dragging: false, actionsAvailable: true);
                 Pump();
                 Capture(previewToolbar, "dragkey-pausad-mork");
+                previewToolbar.Refresh(true, MouseAction.Left, dragging: false, actionsAvailable: true);
+                SoftKeyTheme.Apply(false);
+                Pump();
+                var shadow = (System.Windows.Media.Effects.DropShadowEffect)((Border)dkShadow.Content).Effect;
+                Check(dkShadow.IsVisible && !dkShadow.IsHitTestVisible && shadow.Opacity is > 0 and < 0.72,
+                    "floating DragKey has a softer, passive shadow in light mode");
+                var restingBorder = dkFrame.BorderBrush;
+                var restingDot = dkDots[0].Fill;
+                Call(previewToolbar, "UpdateMoveAreaHover", dkDots[0]);
+                Pump(200);
+                Check(dkHoverOverlay.Opacity == 1 && ((SolidColorBrush)dkHoverOverlay.Background).Color.A > 0
+                    && dkFrame.BorderBrush != restingBorder && dkDots[0].Fill != restingDot,
+                    "light DragKey responds to the actual grip area with a visible title, border and dots");
+                Capture(previewToolbar, "dragkey-hover-ljust");
+                SoftKeyTheme.Apply(true);
+                Pump();
+                Check(dkHoverOverlay.Opacity == 1 && shadow.Opacity == 0.72 && Field<Window>(previewToolbar, "shadow") == dkShadow,
+                    "changing theme keeps DragKey hovered and reuses the same shadow window");
+                SoftKeyTheme.Apply(false);
+                Call(previewToolbar, "UpdateMoveAreaHover", Field<DragKeyButton>(previewToolbar, "autoClick"));
+                Pump(200);
+                Check(dkHoverOverlay.Opacity == 0 && dkFrame.BorderBrush == restingBorder && dkDots[0].Fill == restingDot,
+                    "moving onto a DragKey button clears move-area feedback");
+                previewToolbar.SetDockLayout(true, false);
+                previewToolbar.SetMoveAreaHovered(true);
+                Pump(200);
+                Check(!dkShadow.IsVisible && dkHoverOverlay.Opacity == 0, "docked light DragKey has no floating feedback");
+                SoftKeyTheme.Apply(true);
             }
             finally { previewToolbar.CloseWithApplication(); }
             var emojiPicker = new EmojiPickerWindow(new[] { "☕" }, false, true, _ => { });
@@ -612,6 +672,26 @@ static partial class StartupChecks
                 Pump(200);
                 Check(emojiHoverOverlay.Opacity == 0 && emojiTopEdge.Opacity == 0 && emojiPill.Width == 36,
                     "leaving emoji picker title bar restores its resting dark appearance");
+                SoftKeyTheme.Apply(false);
+                Pump();
+                emojiPicker.SetTitleBarHoverForPreview(true);
+                Pump(200);
+                Check(emojiPill.Width == 48 && emojiHoverOverlay.Opacity == 1 && emojiTopEdge.Opacity >= 0.8
+                    && ((SolidColorBrush)emojiHoverOverlay.Background).Color.A > 0
+                    && ((SolidColorBrush)emojiTopEdge.Background).Color.A > 0
+                    && emojiPill.Background == SoftKeyPopupDesign.GripHover,
+                    "light emoji picker shows the same title, edge and grip feedback");
+                Capture(emojiPicker, "emoji-titel-ljust");
+                emojiPicker.SetTitleBarHoverForPreview(false);
+                Pump(200);
+                Check(emojiPill.Width == 36 && emojiHoverOverlay.Opacity == 0 && emojiTopEdge.Opacity == 0,
+                    "light emoji picker rests after leaving the header");
+                var done = Field<Button>(emojiPicker, "finishSearchButton");
+                var next = EmojiArrowGrid.CreatePill("Nästa", "M1,1 L7,7 L1,13", iconRight: true);
+                Check(done.Background == SoftKeyPopupDesign.PrimaryAccent
+                    && ((SolidColorBrush)done.BorderBrush).Color.A > 0 && ((SolidColorBrush)next.BorderBrush).Color.A > 0,
+                    "light emoji search and paging buttons keep visible borders");
+                SoftKeyTheme.Apply(true);
             }
             finally { emojiPicker.Close(); }
             var failed = Open();
@@ -629,13 +709,7 @@ static partial class StartupChecks
             Check(!dialog.IsVisible && !cfg.DarkTheme && !SoftKeyTheme.Dark && surface.Color == SoftKeyTheme.Rgb(0xF4F3EF)
                 && !storage.Load("settings.json", new Settings()).DarkTheme, "OK saves light again and closes");
             CheckThemeFrame(keyboard, 0x00A4B0B5);
-            Call(keyboard, "SetDesktopFrameHover", Native.HtCaption);
-            Pump();
-            Check(((SolidColorBrush)SoftKeyPopupDesign.WindowBorder).Color == SoftKeyTheme.Rgb(0xD9D7D0)
-                && Field<Border>(keyboard, "desktopTitleBarDragPill").Width == 38
-                && Field<Border>(keyboard, "desktopTitleBarHoverOverlay").Opacity == 0,
-                "light mode keeps the original dialog border, drag pill width and no hover overlay");
-            Capture(keyboard, "ljust");
+            CheckFrameHover(false);
             // Exercise pending changes in more than one tab before a single Apply.
             dialog = Open();
             Capture(dialog, "tema-ljust");
@@ -736,7 +810,7 @@ static partial class StartupChecks
                     && edgeBrush.Color != SoftKeyTheme.Rgb(0x72B2E4)
                     && overlayBrush.Color != SoftKeyTheme.Rgb(0x262F3B)
                     && pillBrush.Color == ((SolidColorBrush)SoftKeyTheme.Sample(
-                        SoftKeyTheme.Paint(0x9A958C, 0x96D3FF, ThemeInk.Accent), new ThemeChoice(true, expected))).Color,
+                        SoftKeyPopupDesign.GripHover, new ThemeChoice(true, expected))).Color,
                     "emoji picker title bar hover follows the active accent color");
                 Capture(petrolEmoji, "emoji-titel-hover-petrol");
             }
@@ -810,6 +884,9 @@ static partial class StartupChecks
                 Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, choice);
                 if (Ratio(Ink(SoftKeyKeyDesign.KeyHoverText), Ink(SoftKeyKeyDesign.KeyHover)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.KeyPressedText), Ink(SoftKeyKeyDesign.KeyFlash)) < 4.5
+                    || Ratio(Ink(SoftKeyPopupDesign.GripHover), Ink(SoftKeyPopupDesign.TitleHover)) < 3
+                    || Ratio(Ink(SoftKeyPopupDesign.EdgeHover), Ink(SoftKeyPopupDesign.TitleHover)) < 3
+                    || Ratio(Ink(SoftKeyPopupDesign.PrimaryText), Ink(SoftKeyPopupDesign.TitleHover)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyPopupDesign.PrimaryAccent)) < 4.5
                     || Ratio(Ink(SoftKeyPopupDesign.SecondaryAccent), Ink(SoftKeyPopupDesign.CardSurface)) < 3
                     || Ratio(Ink(SoftKeyPopupDesign.ActionText), Ink(SoftKeyPopupDesign.ActionSurface)) < 4.5
