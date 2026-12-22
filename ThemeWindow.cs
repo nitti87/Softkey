@@ -13,7 +13,7 @@ sealed partial class ThemeWindow : Window
 {
     readonly RadioButton light, dark, system;
     readonly Settings settings;
-    readonly TabControl tabs = SoftKeyTabDesign.Headers("Utseende", "Kontrast", "Återkoppling");
+    readonly TabControl tabs = SoftKeyTabDesign.Headers("Utseende", "Stil", "Kontrast", "Återkoppling");
     readonly ThemeSamples sample = new();
     readonly TextBlock previewBadge = new()
     {
@@ -106,6 +106,7 @@ sealed partial class ThemeWindow : Window
         system = Mode("Följ Windows", ThemeThumbKind.System);
 
         choices.Children.Add(AppearancePage());
+        choices.Children.Add(StylePage());
         choices.Children.Add(ContrastPage());
         choices.Children.Add(FeedbackPage());
 
@@ -270,6 +271,10 @@ sealed partial class ThemeWindow : Window
         }
         else if (page == 1)
         {
+            previewBadge.Text = $"{ThemePalette.StyleName(resolved.Options.Style)} · {(resolved.Dark ? "Mörkt" : "Ljust")}";
+        }
+        else if (page == 2)
+        {
             previewBadge.Text = pending.Options.Contrast switch
             {
                 KeyContrast.Soft => "Mjuk kontrast",
@@ -288,6 +293,7 @@ sealed partial class ThemeWindow : Window
         }
 
         UpdateModeThumbnails(resolved);
+        UpdateStyleThumbnails(resolved);
         sample.Show(page, resolved, settings);
         FadeIn(sample);
         RefreshSyncState();

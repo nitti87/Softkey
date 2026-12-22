@@ -28,7 +28,7 @@ partial class KeyboardWindow : Window
     static readonly Brush KeyLocked = SoftKeyKeyDesign.KeyLockedFace;
     static readonly Brush KeyActiveBorder = SoftKeyKeyDesign.KeyPressedBorder;
     static readonly Brush AltGrValueColor = SoftKeyTheme.Paint(0x2A587E, 0x8ACBFF, ThemeInk.Accent);
-    static readonly ControlTemplate KeyTemplate = KeyButtonTemplate(raised: true);
+    static readonly ControlTemplate KeyTemplate = KeyButtonTemplate(raised: true, tactile3D: true);
 
     readonly Settings cfg;
     readonly JsonFileStorage storage;
@@ -336,22 +336,25 @@ partial class KeyboardWindow : Window
         bool isHovered = hovered ?? button.IsMouseOver;
         bool isPressed = pressed ?? button.IsPressed;
         bool isEnter = key.Label == "Enter";
+        bool isEsc = key.Label == "Esc";
         bool isHeld = DisplayModifier(key);
         bool isLocked = isHeld && (EmojiSearch?.IsLocked(key) ?? lockedModifiers.Contains(key));
         bool isSelected = isHeld || mouseWin?.IsChordModifierSelected(key) == true;
         bool isFlashing = flashingKeys.Contains(key);
         bool capsActive = key.Label == "Cap" && DisplayCaps;
-        bool isDepressed = capsActive || isFlashing || (isHovered && isPressed);
-        bool isDark = isEnter || isLocked;
+        bool isVisuallyPressed = isFlashing || (isHovered && isPressed);
+        bool isDepressed = capsActive || isVisuallyPressed;
+        bool isLatched = isLocked || isSelected || capsActive;
+        bool isDark = isEnter || isEsc || isLocked;
         var style = keyBaseStyle[key];
         Brush background = style.Background;
         Brush foreground = DisplayModifier("AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
             ? AltGrValueColor : style.Foreground;
-        Brush border = isEnter ? SoftKeyKeyDesign.EnterBorder : KeyBorder;
+        Brush border = isEnter ? SoftKeyKeyDesign.EnterBorder : isEsc ? SoftKeyKeyDesign.EscBorder : KeyBorder;
         Brush indicator = null;
         if (isLocked) indicator = SoftKeyKeyDesign.HeldIndicator;
         else if (isSelected || isDepressed)
-            indicator = isEnter ? Brushes.White : SoftKeyKeyDesign.KeyActiveIndicator;
+            indicator = isEnter || isEsc ? Brushes.White : SoftKeyKeyDesign.KeyActiveIndicator;
         else if (key.Label == "Cap")
             indicator = SoftKeyKeyDesign.CapsInactiveIndicator;
 
@@ -369,28 +372,33 @@ partial class KeyboardWindow : Window
         }
         else if (isDepressed)
         {
-            background = isEnter ? SoftKeyKeyDesign.DesktopEnterPressed : KeyFlash;
-            foreground = isEnter ? Brushes.White : SoftKeyKeyDesign.KeyPressedText;
-            border = isEnter ? SoftKeyKeyDesign.EnterPressedBorder : SoftKeyKeyDesign.KeyPressedBorder;
+            background = isEnter ? SoftKeyKeyDesign.DesktopEnterPressed : isEsc ? SoftKeyKeyDesign.EscPressed : KeyFlash;
+            foreground = isEnter || isEsc ? Brushes.White : SoftKeyKeyDesign.KeyPressedText;
+            border = isEnter ? SoftKeyKeyDesign.EnterPressedBorder : isEsc ? SoftKeyKeyDesign.EscBorder : SoftKeyKeyDesign.KeyPressedBorder;
         }
         else if (isHovered)
         {
-            background = isEnter ? SoftKeyKeyDesign.DesktopEnterHover : KeyHover;
-            foreground = isEnter ? Brushes.White
+            background = isEnter ? SoftKeyKeyDesign.DesktopEnterHover : isEsc ? SoftKeyKeyDesign.EscHover : KeyHover;
+            foreground = isEnter || isEsc ? Brushes.White
                 : DisplayModifier("AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
                     ? AltGrValueColor : SoftKeyKeyDesign.KeyHoverText;
-            border = isEnter ? SoftKeyKeyDesign.EnterHoverBorder : SoftKeyKeyDesign.HoverBorder;
+            border = isEnter ? SoftKeyKeyDesign.EnterHoverBorder : isEsc ? SoftKeyKeyDesign.EscBorder : SoftKeyKeyDesign.HoverBorder;
         }
-        Brush edge = isDark ? SoftKeyKeyDesign.EnterShadow
+        bool isAlphaOrSpace = !key.Mod && (KeyboardLayout.IsPrintable(key) || key.Label == "Space");
+        Brush restingSkirt = isAlphaOrSpace ? SoftKeyKeyDesign.KeySkirt : SoftKeyKeyDesign.KeyModSkirt;
+        Brush edge = isEnter ? SoftKeyKeyDesign.EnterShadow
+            : isEsc ? SoftKeyKeyDesign.EscSkirt
+            : isLocked ? SoftKeyKeyDesign.EnterShadow
             : isDepressed ? SoftKeyKeyDesign.PressedShadow
-            : isHovered || isSelected ? SoftKeyKeyDesign.HoverShadow : KeyShadow;
+            : isHovered || isSelected ? SoftKeyKeyDesign.HoverShadow : restingSkirt;
         button.Background = background;
         button.Foreground = foreground;
         button.BorderBrush = border;
         button.BorderThickness = new Thickness(1);
         button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, indicator);
         button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, edge);
-        button.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isDepressed && !isLocked && !isSelected);
+        button.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isVisuallyPressed && !isLocked && !isSelected);
+        button.SetValue(SoftKeyKeyDesign.KeyLatchedProperty, isLatched);
         button.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, isHovered && !isDepressed && !isLocked && !isSelected);
         button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, isDark);
     }
@@ -1236,7 +1244,9 @@ partial class KeyboardWindow : Window
         bool printableOrSpace = !k.Mod && (KeyboardLayout.IsPrintable(k) || k.Label == "Space");
         button.Background = k.Mod || k.Label == "Cap" ? SoftKeyKeyDesign.ModifierKey
             : printableOrSpace ? KeyFace : SoftKeyKeyDesign.FunctionKey;
-        if (!printableOrSpace && k.Label != "Enter" && k.Fg == null)
+        button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, printableOrSpace ? SoftKeyKeyDesign.KeySkirt : SoftKeyKeyDesign.KeyModSkirt);
+        if (k.Label is "f" or "j") button.SetValue(SoftKeyKeyDesign.HomingKeyProperty, true);
+        if (!printableOrSpace && k.Label != "Enter" && k.Label != "Esc" && k.Fg == null)
             button.Foreground = SoftKeyKeyDesign.SecondaryText;
         if ((printableOrSpace && button.Content is string { Length: 1 }) || k.Label is "Enter" or "Space")
             button.FontWeight = FontWeights.Bold;
@@ -1246,6 +1256,14 @@ partial class KeyboardWindow : Window
             button.Foreground = Brushes.White;
             button.BorderBrush = SoftKeyKeyDesign.EnterBorder;
             button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, SoftKeyKeyDesign.EnterShadow);
+            button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, true);
+        }
+        else if (k.Label == "Esc")
+        {
+            button.Background = SoftKeyKeyDesign.EscFace;
+            button.Foreground = Brushes.White;
+            button.BorderBrush = SoftKeyKeyDesign.EscBorder;
+            button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, SoftKeyKeyDesign.EscSkirt);
             button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, true);
         }
     }
@@ -1342,7 +1360,7 @@ partial class KeyboardWindow : Window
     }
 
     static ControlTemplate KeyButtonTemplate(HorizontalAlignment contentAlignment = HorizontalAlignment.Center,
-        double cornerRadius = 2, bool raised = false)
+        double cornerRadius = 2, bool raised = false, bool tactile3D = false)
     {
         var template = new ControlTemplate(typeof(Button));
         System.Windows.Data.Binding TemplateBinding(string path) => new(path)
@@ -1371,12 +1389,15 @@ partial class KeyboardWindow : Window
             content.SetValue(TextOptions.TextRenderingModeProperty, TextRenderingMode.Grayscale);
             fittedContent.AppendChild(content);
             border.AppendChild(fittedContent);
-            var surface = new FrameworkElementFactory(typeof(KeyboardKeySurface));
+            var surface = new FrameworkElementFactory(typeof(KeyboardKeySurface), "KeySurface");
             surface.SetValue(KeyboardKeySurface.InsetProperty, new TemplateBindingExtension(KeyboardKeySurface.InsetProperty));
-            var raisedSurface = SoftKeyKeyDesign.Raised(border, surface, edgeBrush: KeyShadow, dynamicEdge: true);
+            if (tactile3D) surface.SetValue(KeyboardKeySurface.Tactile3DProperty, true);
+            var raisedSurface = tactile3D
+                ? SoftKeyKeyDesign.RaisedTactile(border, surface)
+                : SoftKeyKeyDesign.Raised(border, surface, edgeBrush: KeyShadow, dynamicEdge: true);
             var sheen = new FrameworkElementFactory(typeof(Border), "KeySheen");
-            sheen.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
-            sheen.SetValue(FrameworkElement.MarginProperty, new Thickness(1, 1, 1, 2));
+            sheen.SetValue(Border.CornerRadiusProperty, new CornerRadius(tactile3D ? 5 : 6));
+            sheen.SetValue(FrameworkElement.MarginProperty, tactile3D ? new Thickness(3, 1.5, 3, 5.5) : new Thickness(1, 1, 1, 2));
             sheen.SetValue(Border.BorderThicknessProperty, new Thickness(0, 1, 0, 0));
             sheen.SetValue(Border.BackgroundProperty, Brushes.Transparent);
             sheen.SetValue(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenLightTopBorder);
@@ -1384,7 +1405,7 @@ partial class KeyboardWindow : Window
             sheen.SetValue(Border.SnapsToDevicePixelsProperty, true);
             raisedSurface.AppendChild(sheen);
             var legendsOverlay = new FrameworkElementFactory(typeof(Grid), "SecondaryLegendsOverlay");
-            legendsOverlay.SetValue(FrameworkElement.MarginProperty, new Thickness(1, 1, 1, 2));
+            legendsOverlay.SetValue(FrameworkElement.MarginProperty, tactile3D ? new Thickness(3, 1.5, 3, 5.5) : new Thickness(1, 1, 1, 2));
             legendsOverlay.SetValue(UIElement.ClipToBoundsProperty, true);
             legendsOverlay.SetValue(IsHitTestVisibleProperty, false);
             legendsOverlay.SetValue(SnapsToDevicePixelsProperty, true);
@@ -1413,14 +1434,35 @@ partial class KeyboardWindow : Window
             raisedSurface.AppendChild(legendsOverlay);
             var indicator = new FrameworkElementFactory(typeof(Border), "KeyIndicator");
             indicator.SetValue(WidthProperty, 12.0);
-            indicator.SetValue(HeightProperty, 2.0);
-            indicator.SetValue(Border.CornerRadiusProperty, new CornerRadius(1.0));
+            indicator.SetValue(HeightProperty, tactile3D ? 1.5 : 2.0);
+            indicator.SetValue(Border.CornerRadiusProperty, new CornerRadius(0.75));
             indicator.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
             indicator.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
             indicator.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
-            indicator.SetValue(MarginProperty, new Thickness(0, 0, 0, 2.5));
+            indicator.SetValue(MarginProperty, tactile3D ? new Thickness(0, 0, 0, 6.2) : new Thickness(0, 0, 0, 2.5));
             indicator.SetValue(IsHitTestVisibleProperty, false);
             raisedSurface.AppendChild(indicator);
+            if (tactile3D)
+            {
+                var homing = new FrameworkElementFactory(typeof(Border), "HomingBar");
+                homing.SetValue(WidthProperty, 10.0);
+                homing.SetValue(HeightProperty, 1.5);
+                homing.SetValue(Border.CornerRadiusProperty, new CornerRadius(0.75));
+                homing.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.HomingMark);
+                homing.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+                homing.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
+                homing.SetValue(MarginProperty, new Thickness(0, 0, 0, 6.2));
+                homing.SetValue(VisibilityProperty, Visibility.Collapsed);
+                homing.SetValue(IsHitTestVisibleProperty, false);
+                raisedSurface.AppendChild(homing);
+                var showHoming = new Trigger { Property = SoftKeyKeyDesign.HomingKeyProperty, Value = true };
+                showHoming.Setters.Add(new Setter(VisibilityProperty, Visibility.Visible, "HomingBar"));
+                showHoming.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 0, 3.5), "KeyLegendContent"));
+                template.Triggers.Add(showHoming);
+                var liftCaps = new Trigger { Property = ContentProperty, Value = "Caps" };
+                liftCaps.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 0, 3.5), "KeyLegendContent"));
+                template.Triggers.Add(liftCaps);
+            }
             var noTopLeft = new Trigger { Property = SoftKeyKeyDesign.TopLeftLegendProperty, Value = null };
             noTopLeft.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed, "TopLeftLegend"));
             template.Triggers.Add(noTopLeft);
@@ -1500,10 +1542,18 @@ partial class KeyboardWindow : Window
             darkSurfaceTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, SoftKeyKeyDesign.KeySheenDarkTopBorder, "KeySheen"));
             template.Triggers.Add(darkSurfaceTrigger);
             var pressedTrigger = new Trigger { Property = SoftKeyKeyDesign.KeyPressedProperty, Value = true };
-            pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(0, 1, 0, 0), "KeyFace"));
-            pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(1, 2, 1, 1), "KeySheen"));
-            pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(1, 2, 1, 1), "SecondaryLegendsOverlay"));
-            pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 0, 1.5), "KeyIndicator"));
+            if (tactile3D)
+            {
+                pressedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, SoftKeyKeyDesign.KeyPressedCavity, "KeySheen"));
+                pressedTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, Brushes.Transparent, "KeySheen"));
+            }
+            else
+            {
+                pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(0, 1, 0, 0), "KeyFace"));
+                pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(1, 2, 1, 1), "KeySheen"));
+                pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(1, 2, 1, 1), "SecondaryLegendsOverlay"));
+                pressedTrigger.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 0, 1.5), "KeyIndicator"));
+            }
             pressedTrigger.Setters.Add(new Setter(TextBlock.ForegroundProperty, SoftKeyKeyDesign.KeyPressedText, "TopLeftLegend"));
             pressedTrigger.Setters.Add(new Setter(TextBlock.ForegroundProperty, SoftKeyKeyDesign.KeyPressedText, "BottomRightLegend"));
             template.Triggers.Add(pressedTrigger);

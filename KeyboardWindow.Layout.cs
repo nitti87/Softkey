@@ -582,7 +582,7 @@ partial class KeyboardWindow
         deck.ColumnDefinitions.Add(Col(KeyboardLayout.NavigationColumnWeight));
         var tray = new Border
         {
-            Background = KeyboardTray, BorderBrush = SoftKeyKeyDesign.MutedDivider,
+            Background = SoftKeyKeyDesign.KeyWellSurface, BorderBrush = SoftKeyKeyDesign.KeyWellBorder,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
             Margin = new Thickness(-3, -1, -3, 0), IsHitTestVisible = false, SnapsToDevicePixels = true
         };

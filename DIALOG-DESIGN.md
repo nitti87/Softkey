@@ -65,7 +65,8 @@ Följ skissen **Three-tab DragKey settings overview.png** för Panel & knappar o
 - Reglagens vita markör ligger till vänster på grå botten när funktionen är av och till höger på skifferblå botten när den är på. Behåll markörens storlek i båda lägena.
 - I rullgardinsmenyer är minsta radhöjd 39 och minsta teckenstorlek 13 i WPF:s enheter. Håll menyraden ovanför tangentbordet separat så att en öppnad meny aldrig flyttar tangentbordet.
 - Använd samma DragKey-symboler i panelen och förhandsvisningarna. Anpassa symbolernas kontrast till temat. Behåll mörka symboler på ljusa knappar vid inloggningen. Markera klick med bärnstensgult och drag med vinrött även när accentfärgen ändras. Behåll den korta linjen under valda knappar på skrivbordet och den lilla punkten för aktivt Autoklick vid inloggning. Rita avdelaren i befintligt mellanrum.
-- Tangentbordsikonen har fyra fristående tangenter överst, tre på andra raden och ett centrerat mellanslag. Använd den gemensamma ritningen även på ABC och Visa vid inloggning. Beräkna pausstreckens bredd en gång i fysiska pixlar så att de förblir lika breda vid dockning och ändrad skärmskalning.
+- DragKeys Porslin-ikoner har ljusa ytor och gråblå underkanter i båda temana. Behåll musens indelning och de två överlappande mössen för dubbelklick. Autoklick och den främre panelen i Avdocka följer accentfärgen. Pilarna har underkant nedåt oavsett riktning. Avstängning och markeringen för dold titelrad använder rött.
+- DragKeys tangentbordsikon har fyra infällda tangenter överst, tre på andra raden och ett centrerat mellanslag. På de mindre ABC- och Visa-knapparna vid inloggning används den fristående enfärgade varianten. Beräkna pausstreckens bredd en gång i fysiska pixlar så att de förblir lika breda vid dockning och ändrad skärmskalning.
 
 ## Bygg dialogen uppifrån och ned
 

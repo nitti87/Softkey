@@ -5752,15 +5752,19 @@ static partial class StartupChecks
     {
         foreach (bool compact in new[] { false, true })
         foreach (bool paused in new[] { false, true })
+        foreach (bool previewOtherTheme in new[] { false, true })
         {
-            var icon = DragKeySymbols.Image(DragKeySymbol.Keyboard, paused, compact);
-            CheckKeyboardIconPixels(icon, icon.Width);
-            if (compact) CheckKeyboardIconPixels(icon, icon.Width * WindowResizeGeometry.MinPanelScale);
+            var icon = previewOtherTheme
+                ? DragKeySymbols.Draw(DragKeySymbol.Keyboard, paused, compact, preview: new ThemeChoice(!SoftKeyTheme.Dark))
+                : DragKeySymbols.Image(DragKeySymbol.Keyboard, paused, compact);
+            if (previewOtherTheme && !icon.IsFrozen) throw new Exception("The DragKey keyboard preview must be frozen");
+            CheckKeyboardIconPixels(icon, icon.Width, inset: true);
+            if (compact) CheckKeyboardIconPixels(icon, icon.Width * WindowResizeGeometry.MinPanelScale, inset: true);
         }
-        Check(true, "frameless DragKey keyboard keys stay separate at 100–200% in normal, compact and docked sizes");
+        Check(true, "inset DragKey keyboard keys stay separate at 100–200% in normal, compact and docked sizes");
     }
 
-    static void CheckKeyboardIconPixels(DrawingImage icon, double size)
+    static void CheckKeyboardIconPixels(DrawingImage icon, double size, bool inset = false)
     {
         foreach (int dpi in new[] { 96, 120, 144, 168, 192 })
         {
@@ -5776,7 +5780,9 @@ static partial class StartupChecks
                 var pixels = new byte[side * side * 4];
                 bitmap.CopyPixels(pixels, side * 4, 0);
 
-                // Alpha works for the dark keys on DragKey and the white sign-in keys.
+                // The sign-in glyph has a transparent canvas. In DragKey, read the dark keycaps
+                // inside the light shell and undo premultiplied alpha for disabled icons.
+                double origin = offset * dpi / 96d, span = size * dpi / 96d;
                 var bands = new List<int>();
                 for (int y = 0; y < side; y++)
                 {
@@ -5785,11 +5791,20 @@ static partial class StartupChecks
                     for (int x = 0; x < side; x++)
                     {
                         int i = (side * y + x) * 4;
-                        bool ink = pixels[i + 3] > 128;
+                        int alpha = pixels[i + 3];
+                        bool ink = inset
+                            ? Math.Abs(x + 0.5 - origin - span / 2) <= span * 0.38
+                                && Math.Abs(y + 0.5 - origin - span * 0.475) <= span * 0.195
+                                && alpha > 64 && pixels[i + 2] * 255 < 145 * alpha
+                            : alpha > 128;
                         if (ink && !previous) runs++;
                         previous = ink;
                     }
-                    if (bands.Count == 0 || bands[^1] != runs) bands.Add(runs);
+                    // Anti-aliased corners of adjacent inset keys can begin a pixel apart.
+                    // Count each continuous row at its widest, requiring clear gaps between rows.
+                    if (inset && runs > 0 && bands.Count != 0 && bands[^1] > 0)
+                        bands[^1] = Math.Max(bands[^1], runs);
+                    else if (bands.Count == 0 || bands[^1] != runs) bands.Add(runs);
                 }
                 if (!bands.SequenceEqual(new[] { 0, 4, 0, 3, 0, 1, 0 }))
                     throw new Exception($"Keyboard glyph at {dpi} DPI, size={size}, offset={offset}: {string.Join(",", bands)}");

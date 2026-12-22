@@ -445,7 +445,7 @@ partial class KeyboardWindow
 
     static ControlTemplate CreatePinKeyTemplate()
     {
-        var template = KeyButtonTemplate(raised: true);
+        var template = KeyButtonTemplate(raised: true, tactile3D: false);
         if (SoftKeyTheme.Dark) return DarkPinKeys.Configure(template);
         var shadow = new System.Windows.Media.Effects.DropShadowEffect
         {

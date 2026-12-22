@@ -51,8 +51,8 @@ sealed class ThemeSamples : Viewbox
         var stage = new Border
         {
             Width = 480, Height = 208, CornerRadius = new CornerRadius(9),
-            Background = Ink(SoftKeyKeyDesign.TraySurface),
-            BorderBrush = page == 0 ? Brushes.Transparent : Ink(SoftKeyKeyDesign.Outline),
+            Background = Ink(page == 1 ? SoftKeyKeyDesign.ChassisSurface : SoftKeyKeyDesign.KeyWellSurface),
+            BorderBrush = page == 0 ? Brushes.Transparent : Ink(SoftKeyKeyDesign.KeyWellBorder),
             BorderThickness = new Thickness(page == 0 ? 0 : 1)
         };
         Child = stage;
@@ -63,6 +63,11 @@ sealed class ThemeSamples : Viewbox
         }
         if (page == 1)
         {
+            stage.Child = BuildStyleShowcase();
+            return;
+        }
+        if (page == 2)
+        {
             stage.Child = BuildContrastCluster(settings);
             return;
         }
@@ -70,6 +75,102 @@ sealed class ThemeSamples : Viewbox
         Present(0);
         animate = SystemParameters.ClientAreaAnimation;
         if (animate && IsVisible) timer.Start();
+    }
+
+    UIElement BuildStyleShowcase()
+    {
+        Border ShowcaseKey(string label, double width, Brush face, Brush skirt, Brush edge, Brush text,
+            double fontSize = 18, bool homing = false, bool latched = false)
+        {
+            var inner = new Grid
+            {
+                Children =
+                {
+                    new Border
+                    {
+                        Height = 1, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(5, 0, 5, 0),
+                        Background = Ink(SoftKeyKeyDesign.KeySheenLightTopBorder), IsHitTestVisible = false
+                    },
+                    new TextBlock
+                    {
+                        Text = label, FontSize = fontSize, FontWeight = FontWeights.SemiBold, Foreground = text,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                        Margin = homing ? new Thickness(0, -4, 0, 4) : latched ? new Thickness(0, -3, 0, 3) : new Thickness(0)
+                    }
+                }
+            };
+            if (homing)
+            {
+                inner.Children.Add(new Border
+                {
+                    Width = 18, Height = 2.4, CornerRadius = new CornerRadius(1.2),
+                    Background = Ink(SoftKeyKeyDesign.HomingMark),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, 0, 6)
+                });
+            }
+            if (latched)
+            {
+                inner.Children.Add(new Border
+                {
+                    Width = 24, Height = 2.4, CornerRadius = new CornerRadius(1.2),
+                    Background = Ink(SoftKeyKeyDesign.KeyActiveIndicator),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, 0, 5.5)
+                });
+            }
+            var top = new Border
+            {
+                CornerRadius = new CornerRadius(8), Background = face,
+                BorderBrush = edge, BorderThickness = new Thickness(1.4),
+                Margin = latched ? new Thickness(4, 5, 4, 5) : new Thickness(4, 2, 4, 8),
+                Child = inner
+            };
+            return new Border
+            {
+                Width = width, Height = 68, CornerRadius = new CornerRadius(10),
+                Background = skirt, Margin = new Thickness(5, 0, 5, 0),
+                Child = top
+            };
+        }
+
+        var well = new Border
+        {
+            Background = Ink(SoftKeyKeyDesign.KeyWellSurface),
+            BorderBrush = Ink(SoftKeyKeyDesign.KeyWellBorder),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(11),
+            Padding = new Thickness(16, 18, 16, 18),
+            Margin = new Thickness(16),
+            Child = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Children =
+                {
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+                        Children =
+                        {
+                            ShowcaseKey("Esc", 78, Ink(SoftKeyKeyDesign.EscFace), Ink(SoftKeyKeyDesign.EscSkirt), Ink(SoftKeyKeyDesign.EscBorder), Brushes.White, 16),
+                            ShowcaseKey("F", 72, Ink(SoftKeyKeyDesign.LetterKey), Ink(SoftKeyKeyDesign.KeySkirt), Ink(SoftKeyKeyDesign.KeyOutline), Ink(SoftKeyKeyDesign.PrimaryText), 22, homing: true),
+                            ShowcaseKey("Caps", 86, Ink(SoftKeyKeyDesign.KeyHeld), Ink(SoftKeyKeyDesign.KeyModSkirt), Ink(SoftKeyKeyDesign.KeyHeldBorder), Ink(SoftKeyKeyDesign.SlateAccentText), 15, latched: true),
+                            ShowcaseKey("Enter", 128, Ink(SoftKeyKeyDesign.EnterFace), Ink(SoftKeyKeyDesign.EnterShadow), Ink(SoftKeyKeyDesign.EnterBorder), Brushes.White, 18)
+                        }
+                    },
+                    new TextBlock
+                    {
+                        Text = "Esc  ·  F (kännstreck)  ·  Låst Caps  ·  Enter",
+                        FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+                        Foreground = Ink(SoftKeyKeyDesign.SecondaryText),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Margin = new Thickness(0, 14, 0, 0)
+                    }
+                }
+            }
+        };
+        return well;
     }
 
     UIElement BuildContrastCluster(Settings settings)
@@ -150,11 +251,11 @@ sealed class ThemeSamples : Viewbox
 
         return new Border
         {
-            CornerRadius = new CornerRadius(8), Background = Ink(SoftKeyKeyDesign.Shadow),
-            Padding = new Thickness(0, 0, 0, 3),
+            CornerRadius = new CornerRadius(9), Background = Ink(SoftKeyKeyDesign.KeySkirt),
+            Padding = new Thickness(2.5, 1.5, 2.5, 5.5),
             Child = new Border
             {
-                CornerRadius = new CornerRadius(8), Background = face,
+                CornerRadius = new CornerRadius(7), Background = face,
                 BorderBrush = edge, BorderThickness = new Thickness(1.4),
                 Child = inner
             }
@@ -203,7 +304,8 @@ sealed class ThemeSamples : Viewbox
                 Width = 104, Height = 86, CornerRadius = new CornerRadius(10),
                 BorderThickness = new Thickness(1.6), Background = Ink(SoftKeyKeyDesign.LetterKey),
                 BorderBrush = Ink(SoftKeyKeyDesign.KeyOutline),
-                RenderTransform = new TranslateTransform(),
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new TransformGroup { Children = { new ScaleTransform(1, 1), new TranslateTransform(0, 0) } },
                 Child = inner
             };
 
@@ -277,12 +379,31 @@ sealed class ThemeSamples : Viewbox
             stateLabels[i].Foreground = Ink(pressed ? SoftKeyKeyDesign.KeyPressedText :
                 hovered ? SoftKeyKeyDesign.KeyHoverText : SoftKeyKeyDesign.PrimaryText);
             stateBars[i].Visibility = pressed ? Visibility.Visible : Visibility.Hidden;
-            var move = (TranslateTransform)key.RenderTransform;
-            double offset = pressed ? 2.5 : 0;
+            var group = (TransformGroup)key.RenderTransform;
+            var scale = (ScaleTransform)group.Children[0];
+            var move = (TranslateTransform)group.Children[1];
+            double offset = pressed ? 3.6 : 0;
+            double targetScale = pressed ? 0.972 : 1.0;
             double from = move.Y;
+            double fromScale = scale.ScaleX;
             move.Y = offset;
-            move.BeginAnimation(TranslateTransform.YProperty, SystemParameters.ClientAreaAnimation && from != offset
-                ? new DoubleAnimation(from, offset, SoftKeyHoverTransition.Duration) { FillBehavior = FillBehavior.Stop } : null);
+            scale.ScaleX = scale.ScaleY = targetScale;
+            if (SystemParameters.ClientAreaAnimation && from != offset)
+            {
+                var ease = pressed
+                    ? (IEasingFunction)new CubicEase { EasingMode = EasingMode.EaseOut }
+                    : new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut };
+                var dur = TimeSpan.FromMilliseconds(pressed ? 55 : 180);
+                move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(from, offset, dur) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(fromScale, targetScale, dur) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(fromScale, targetScale, dur) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            }
+            else
+            {
+                move.BeginAnimation(TranslateTransform.YProperty, null);
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            }
         }
     }
 }

@@ -13,10 +13,22 @@ static class SoftKeyKeyDesign
     public static readonly DependencyProperty IndicatorBrushProperty = DependencyProperty.RegisterAttached(
         "IndicatorBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
     public static readonly Brush WindowSurface = SoftKeyTheme.Paint(0xF4F3EF, 0x191D23);
-    public static readonly Brush LetterKey = SoftKeyTheme.Paint(0xFFFEFB, 0x272D36, ThemeInk.Letter);
-    public static readonly Brush FunctionKey = SoftKeyTheme.Paint(0xEFEDE9, 0x1E232B, ThemeInk.Function);
-    public static readonly Brush ModifierKey = SoftKeyTheme.Paint(0xEBEAE5, 0x212730, ThemeInk.Modifier);
-    public static readonly Brush KeyOutline = SoftKeyTheme.Paint(0xB0B3B2, 0x404957, ThemeInk.KeyEdge);
+    public static readonly Brush LetterKey = SoftKeyTheme.Paint(0xFDFDFE, 0x252A33, ThemeInk.Letter);
+    public static readonly Brush FunctionKey = SoftKeyTheme.Paint(0xDDE0E6, 0x1C2028, ThemeInk.Function);
+    public static readonly Brush ModifierKey = SoftKeyTheme.Paint(0xDDE0E6, 0x1C2028, ThemeInk.Modifier);
+    public static readonly Brush KeyOutline = SoftKeyTheme.Paint(0xB5BBC4, 0x3F4856, ThemeInk.KeyEdge);
+    public static readonly Brush ChassisSurface = SoftKeyTheme.Paint(0xEAECEF, 0x161920, ThemeInk.Chassis);
+    public static readonly Brush KeyWellSurface = SoftKeyTheme.Paint(0xC4C9D2, 0x090B0E, ThemeInk.KeyWell);
+    public static readonly Brush KeyWellBorder = SoftKeyTheme.Paint(0xAEB5C0, 0x202630, ThemeInk.KeyWellEdge);
+    public static readonly Brush KeySkirt = SoftKeyTheme.Paint(0xB6BCC6, 0x0E1116, ThemeInk.KeySkirt);
+    public static readonly Brush KeyModSkirt = SoftKeyTheme.Paint(0xA4ABB6, 0x0A0C10, ThemeInk.KeyModSkirt);
+    public static readonly Brush EscFace = SoftKeyTheme.Paint(0xC54B3A, 0xB84434, ThemeInk.EscFace);
+    public static readonly Brush EscHover = SoftKeyTheme.Paint(0xB03E2E, 0xCA5241);
+    public static readonly Brush EscPressed = SoftKeyTheme.Paint(0x933224, 0x993527);
+    public static readonly Brush EscSkirt = SoftKeyTheme.Paint(0x822C20, 0x5C1C14, ThemeInk.EscSkirt);
+    public static readonly Brush EscBorder = SoftKeyTheme.Paint(0x9E382A, 0xDF7B6D, ThemeInk.EscEdge);
+    public static readonly Brush HomingMark = SoftKeyTheme.Paint(0x8F97A3, 0x6A7587, ThemeInk.HomingMark);
+    public static readonly Brush KeyPressedCavity = SoftKeyTheme.Paint(Color.FromArgb(0x22, 0x16, 0x1E, 0x26), Color.FromArgb(0x48, 0x00, 0x00, 0x00), ThemeInk.KeyPressedCavity);
     public static readonly Brush TraySurface = SoftKeyTheme.Paint(0xDFDED8, 0x101318);
     public static readonly Brush LetterFace = SoftKeyTheme.Paint(0xFFFEFB, 0x272D36);
     public static readonly Brush FunctionFace = SoftKeyTheme.Paint(0xEFEDE9, 0x1E232B);
@@ -71,7 +83,21 @@ static class SoftKeyKeyDesign
     public static readonly DependencyProperty KeyHoveredProperty = DependencyProperty.RegisterAttached(
         "KeyHovered", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
     public static readonly DependencyProperty KeyPressedProperty = DependencyProperty.RegisterAttached(
-        "KeyPressed", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
+        "KeyPressed", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false, OnKeyTravelStateChanged));
+    public static readonly DependencyProperty KeyLatchedProperty = DependencyProperty.RegisterAttached(
+        "KeyLatched", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false, OnKeyTravelStateChanged));
+    public static readonly DependencyProperty HomingKeyProperty = DependencyProperty.RegisterAttached(
+        "HomingKey", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
+
+    static void OnKeyTravelStateChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is Button { Template: { } template } button
+            && template.FindName("KeySurface", button) is KeyboardKeySurface surface
+            && surface.Tactile3D)
+        {
+            surface.Update3DTravel(button);
+        }
+    }
 
     public static readonly Brush KeySheenLightTopBorder = SoftKeyTheme.Paint(Color.FromArgb(0xD9, 255, 255, 255), Color.FromArgb(0x22, 255, 255, 255));
     public static readonly Brush KeySheenHoverTopBorder = SoftKeyTheme.Paint(Color.FromArgb(0xE0, 255, 255, 255), Color.FromArgb(0x42, 255, 255, 255));
@@ -166,6 +192,25 @@ static class SoftKeyKeyDesign
         surface.AppendChild(cap);
         return surface;
     }
+
+    // Two-piece sculpted PBT keycap: outer tapered skirt fills the hit target while the
+    // inset concave top face plunges 3.6 px into the cavity without shifting the hitbox.
+    public static FrameworkElementFactory RaisedTactile(FrameworkElementFactory cap, FrameworkElementFactory surface)
+    {
+        surface.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
+        var skirt = new FrameworkElementFactory(typeof(Border), "KeyEdge");
+        skirt.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(EdgeBrushProperty));
+        skirt.SetValue(Border.BorderBrushProperty, Shadow);
+        skirt.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
+        skirt.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+        skirt.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 1, 0, 0));
+        skirt.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        surface.AppendChild(skirt);
+        cap.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 0.5, 2, 4.5));
+        cap.SetValue(UIElement.RenderTransformOriginProperty, new Point(0.5, 0.5));
+        surface.AppendChild(cap);
+        return surface;
+    }
 }
 
 sealed class KeyboardKeyLegend : Viewbox
@@ -232,6 +277,79 @@ sealed class KeyboardKeySurface : Panel
     public static readonly DependencyProperty InsetProperty = DependencyProperty.RegisterAttached(
         "Inset", typeof(Size), typeof(KeyboardKeySurface),
         new FrameworkPropertyMetadata(new Size(), FrameworkPropertyMetadataOptions.AffectsArrange));
+
+    public static readonly DependencyProperty Tactile3DProperty = DependencyProperty.Register(
+        nameof(Tactile3D), typeof(bool), typeof(KeyboardKeySurface), new PropertyMetadata(false));
+
+    public bool Tactile3D
+    {
+        get => (bool)GetValue(Tactile3DProperty);
+        set => SetValue(Tactile3DProperty, value);
+    }
+
+    internal void Update3DTravel(Button button)
+    {
+        if (!Tactile3D || button == null) return;
+        bool isPressed = (bool)button.GetValue(SoftKeyKeyDesign.KeyPressedProperty);
+        bool isLatched = !isPressed && (bool)button.GetValue(SoftKeyKeyDesign.KeyLatchedProperty);
+        double targetY = isPressed ? 3.6 : isLatched ? 1.8 : 0.0;
+        double targetScale = isPressed ? 0.972 : isLatched ? 0.986 : 1.0;
+        bool animate = IsLoaded && SystemParameters.ClientAreaAnimation;
+
+        // Move only the top cap layers (index >= 1). Keep KeyEdge (index 0) and the Button hitbox stationary.
+        for (int i = 1; i < InternalChildren.Count; i++)
+        {
+            if (InternalChildren[i] is not FrameworkElement layer) continue;
+            if (layer.RenderTransform is not TransformGroup group
+                || group.IsFrozen
+                || group.Children.Count < 2
+                || group.Children[0] is not ScaleTransform scale
+                || group.Children[1] is not TranslateTransform translate)
+            {
+                scale = new ScaleTransform(1.0, 1.0);
+                translate = new TranslateTransform(0.0, 0.0);
+                group = new TransformGroup { Children = { scale, translate } };
+                layer.RenderTransformOrigin = new Point(0.5, 0.5);
+                layer.RenderTransform = group;
+            }
+
+            double fromY = translate.Y;
+            double fromScale = scale.ScaleX;
+            if (!animate || (Math.Abs(fromY - targetY) < 0.01 && Math.Abs(fromScale - targetScale) < 0.001))
+            {
+                translate.BeginAnimation(TranslateTransform.YProperty, null);
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                translate.Y = targetY;
+                scale.ScaleX = scale.ScaleY = targetScale;
+                continue;
+            }
+
+            bool plunging = targetY > fromY;
+            var duration = TimeSpan.FromMilliseconds(plunging ? 55 : 180);
+            System.Windows.Media.Animation.IEasingFunction easing = plunging
+                ? new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+                : new System.Windows.Media.Animation.BackEase { Amplitude = 0.35, EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+
+            translate.Y = targetY;
+            scale.ScaleX = scale.ScaleY = targetScale;
+            translate.BeginAnimation(TranslateTransform.YProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(fromY, targetY, duration)
+                { EasingFunction = easing, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(fromScale, targetScale, duration)
+                { EasingFunction = easing, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(fromScale, targetScale, duration)
+                { EasingFunction = easing, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+        }
+    }
+
+    protected override void OnVisualChildrenChanged(DependencyObject visualAdded, DependencyObject visualRemoved)
+    {
+        base.OnVisualChildrenChanged(visualAdded, visualRemoved);
+        if (Tactile3D && TemplatedParent is Button button) Update3DTravel(button);
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {

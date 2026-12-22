@@ -6,8 +6,9 @@ using System.Security.Principal;
 using Microsoft.Win32;
 
 // Protected sign-in theme snapshot written under HKLM so SYSTEM/logon can apply the
-// user's resolved light/dark choice, accent, contrast and feedback without reading HKCU.
-readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback, bool FollowWindows = false)
+// user's resolved light/dark choice, accent, contrast, feedback and style without reading HKCU.
+readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback,
+    bool FollowWindows = false, KeyboardStyle Style = KeyboardStyle.Obsidian)
 {
     internal const string RegistryPath = @"SOFTWARE\SoftKey";
     internal const string RegistryValue = "Theme";
@@ -23,7 +24,8 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
     const int FeedbackShift = 6;
     const int FeedbackMask = 0x00C0;
     const int FollowWindowsFlag = 0x0100;
-    const int KnownMask = PresentFlag | DarkFlag | AccentMask | ContrastMask | FeedbackMask | FollowWindowsFlag;
+    const int RetroStyleFlag = 0x0200;
+    const int KnownMask = PresentFlag | DarkFlag | AccentMask | ContrastMask | FeedbackMask | FollowWindowsFlag | RetroStyleFlag;
     static readonly bool ProcessIsSystem = CheckIsSystem();
 
     static bool CheckIsSystem()
@@ -44,17 +46,18 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
     public void ApplyTo(Settings settings)
     {
         settings.DarkTheme = Dark;
-        settings.Appearance = new ThemeOptions(false, Accent, Contrast, Feedback).Validated();
+        settings.Appearance = new ThemeOptions(false, Accent, Contrast, Feedback, Style).Validated();
     }
 
-    internal bool IsValid => Enum.IsDefined(Accent) && Enum.IsDefined(Contrast) && Enum.IsDefined(Feedback);
+    internal bool IsValid => Enum.IsDefined(Accent) && Enum.IsDefined(Contrast) && Enum.IsDefined(Feedback) && Enum.IsDefined(Style);
 
     internal int Encode() => PresentFlag
         | (Dark ? DarkFlag : 0)
         | (((int)Accent << AccentShift) & AccentMask)
         | (((int)Contrast << ContrastShift) & ContrastMask)
         | (((int)Feedback << FeedbackShift) & FeedbackMask)
-        | (FollowWindows ? FollowWindowsFlag : 0);
+        | (FollowWindows ? FollowWindowsFlag : 0)
+        | (Style == KeyboardStyle.Retro ? RetroStyleFlag : 0);
 
     internal static SignInThemeSettings? Decode(object value)
     {
@@ -63,9 +66,10 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         var accent = (ThemeAccent)((bits & AccentMask) >> AccentShift);
         var contrast = (KeyContrast)((bits & ContrastMask) >> ContrastShift);
         var feedback = (KeyFeedback)((bits & FeedbackMask) >> FeedbackShift);
+        var style = (bits & RetroStyleFlag) != 0 ? KeyboardStyle.Retro : KeyboardStyle.Obsidian;
         if (!Enum.IsDefined(accent) || !Enum.IsDefined(contrast) || !Enum.IsDefined(feedback))
             return null;
-        return new SignInThemeSettings((bits & DarkFlag) != 0, accent, contrast, feedback, (bits & FollowWindowsFlag) != 0);
+        return new SignInThemeSettings((bits & DarkFlag) != 0, accent, contrast, feedback, (bits & FollowWindowsFlag) != 0, style);
     }
 
     internal static bool? ReadWindowsAppsDark()
@@ -208,7 +212,7 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         if (installed is not { } current) return false;
         if (!FollowWindows) return current == this;
         return current.FollowWindows && current.Contrast == Contrast && current.Feedback == Feedback
-            && liveDark == Dark && liveAccent == Accent;
+            && current.Style == Style && liveDark == Dark && liveAccent == Accent;
     }
 
     public void WriteInstalled(IStartupStore store)

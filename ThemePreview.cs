@@ -10,19 +10,25 @@ static class ThemePreview
     internal static DrawingImage Draw(ThemeChoice choice, Settings settings)
     {
         Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, choice);
-        var surface = Ink(SoftKeyKeyDesign.WindowSurface);
+        var surface = Ink(SoftKeyKeyDesign.ChassisSurface);
         var title = Ink(SoftKeyKeyDesign.FunctionFace);
         var face = Ink(SoftKeyKeyDesign.LetterFace);
         var letterKey = Ink(SoftKeyKeyDesign.LetterKey);
         var functionKey = Ink(SoftKeyKeyDesign.FunctionKey);
         var modifierKey = Ink(SoftKeyKeyDesign.ModifierKey);
+        var keySkirt = Ink(SoftKeyKeyDesign.KeySkirt);
+        var modSkirt = Ink(SoftKeyKeyDesign.KeyModSkirt);
+        var escFace = Ink(SoftKeyKeyDesign.EscFace);
+        var escSkirt = Ink(SoftKeyKeyDesign.EscSkirt);
+        var homing = Ink(SoftKeyKeyDesign.HomingMark);
         var keyLine = new Pen(Ink(SoftKeyKeyDesign.KeyOutline), 1.25);
-        var tray = Ink(SoftKeyKeyDesign.TraySurface);
+        var tray = Ink(SoftKeyKeyDesign.KeyWellSurface);
         var text = Ink(SoftKeyKeyDesign.PrimaryText);
         var secondary = Ink(SoftKeyKeyDesign.SecondaryText);
         var accent = Ink(SoftKeyKeyDesign.SlateAccentText);
         var selected = Ink(SoftKeyKeyDesign.KeyHeld);
         var enter = Ink(SoftKeyKeyDesign.EnterFace);
+        var enterSkirt = Ink(SoftKeyKeyDesign.EnterShadow);
         var dot = Ink(SoftKeyKeyDesign.StatusReadyDot);
         var line = new Pen(Ink(SoftKeyKeyDesign.Outline), 1.15);
         var active = new Pen(Ink(SoftKeyKeyDesign.SlateOutline), 1.5);
@@ -77,11 +83,13 @@ static class ThemePreview
                 double y = 107 + 43 * i;
                 foreach (var key in row)
                 {
-                    bool shift = key.Label == "Sft", primary = key.Label == "Enter";
+                    bool shift = key.Label == "Sft", primary = key.Label == "Enter", esc = key.Label == "Esc";
                     bool letter = KeyboardLayout.IsPrintable(key) || key.Label == "Space";
                     var r = new Rect(x, y, unit * key.W - 5, 38);
-                    Box(primary ? enter : shift ? selected : letter ? letterKey : key.Mod ? modifierKey : functionKey,
-                        r, 6, shift ? active : keyLine);
+                    Box(primary ? enterSkirt : esc ? escSkirt : letter ? keySkirt : modSkirt, r, 6);
+                    var capRect = new Rect(r.X + 1.5, r.Y + (shift ? 2 : 0.5), r.Width - 3, r.Height - 4.5);
+                    Box(primary ? enter : esc ? escFace : shift ? selected : letter ? letterKey : key.Mod ? modifierKey : functionKey,
+                        capRect, 5, shift ? active : esc ? null : keyLine);
                     string name = key.Label switch
                     {
                         "Sft" => "Shift", "Ctl" => "Ctrl", "Cap" => "Caps", "Win" => "⊞", "Menu" => "☰",
@@ -97,15 +105,18 @@ static class ThemePreview
                         "9" => "]", "0" => "}", "+" => "\\", "¨" => "~", "<" => "|", "m" => "µ", _ => null
                     };
                     if (corner != null && settings.SecondaryKeyLegendsEnabled && settings.SecondaryAltGrLegendsEnabled)
-                        Label(corner, new Rect(r.Right - 16, r.Bottom - 16, 16, 16), 12, accent);
-                    Label(name, r, letter ? 17 : 14, primary ? Brushes.White : shift ? accent : letter ? text : secondary,
-                        letter || primary);
-                    if (shift) Box(accent, new Rect(x + r.Width / 2 - 9, y + 33, 18, 2), 1);
+                        Label(corner, new Rect(capRect.Right - 15, capRect.Bottom - 15, 15, 15), 11, accent);
+                    Label(name, capRect, letter ? 16 : 13, primary || esc ? Brushes.White : shift ? accent : letter ? text : secondary,
+                        letter || primary || esc);
+                    if (key.Label is "f" or "j") Box(homing, new Rect(capRect.X + capRect.Width / 2 - 6, capRect.Bottom - 5, 12, 2), 1);
+                    if (shift) Box(accent, new Rect(capRect.X + capRect.Width / 2 - 9, capRect.Bottom - 4.5, 18, 2), 1);
                     x += unit * key.W;
                 }
                 var nav = new Rect(865, y, 56, 38);
-                Box(functionKey, nav, 6, keyLine);
-                Label(new[] { "Ins", "Del", "Home", "End", "PgUp", "PgDn" }[i], nav, 14, secondary);
+                Box(modSkirt, nav, 6);
+                var navCap = new Rect(nav.X + 1.5, nav.Y + 0.5, nav.Width - 3, nav.Height - 4.5);
+                Box(functionKey, navCap, 5, keyLine);
+                Label(new[] { "Ins", "Del", "Home", "End", "PgUp", "PgDn" }[i], navCap, 13, secondary);
             }
             dc.DrawEllipse(dot, null, new Point(23, 386), 5, 5);
             Label("Redo", new Rect(31, 369, 51, 34), 15, text);

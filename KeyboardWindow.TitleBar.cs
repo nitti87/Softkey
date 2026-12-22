@@ -179,7 +179,7 @@ partial class KeyboardWindow
         desktopBottomLeftCornerHighlight = CreateCornerHighlight(HorizontalAlignment.Left, VerticalAlignment.Bottom, new Thickness(2, 0, 0, 2), new CornerRadius(0, 0, 0, 7));
         desktopBottomRightCornerHighlight = CreateCornerHighlight(HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(0, 0, 2, 2), new CornerRadius(0, 0, 7, 0));
 
-        var chrome = new Grid { SnapsToDevicePixels = true, UseLayoutRounding = true };
+        var chrome = new Grid { Background = SoftKeyKeyDesign.ChassisSurface, SnapsToDevicePixels = true, UseLayoutRounding = true };
         chrome.Children.Add(shell);
         chrome.Children.Add(desktopOuterRim);
         chrome.Children.Add(desktopTopSheen);

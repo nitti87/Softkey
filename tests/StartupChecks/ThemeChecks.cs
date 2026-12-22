@@ -466,8 +466,8 @@ static partial class StartupChecks
             var size = keyboard.RenderSize;
             var surface = (SolidColorBrush)SoftKeyKeyDesign.WindowSurface;
             var letter = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Single(pair => pair.Key.Label == "a").Value;
-            var sample = (SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.LetterFace, true);
-            Check(sample.Color == SoftKeyTheme.Rgb(0x272D36) && ((SolidColorBrush)letter.Background).Color == SoftKeyTheme.Rgb(0xFFFEFB),
+            var sample = (SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.LetterKey, true);
+            Check(sample.Color == SoftKeyTheme.Rgb(0x252A33) && ((SolidColorBrush)letter.Background).Color == SoftKeyTheme.Rgb(0xFDFDFE),
                 "the sample can draw a dark letter while the real key remains light");
             Check(!cfg.DarkTheme && !SoftKeyTheme.Dark && surface.Color == SoftKeyTheme.Rgb(0xF4F3EF),
                 "profiles predating themes keep their light colors");
@@ -899,6 +899,19 @@ static partial class StartupChecks
                 "appearance tab displays all five named Swedish accent chips and updates the preview pill");
             Capture(dialog, "utseende");
             themeTabs.SelectedIndex = 1;
+            Pick(KeyboardStyle.Retro);
+            Pump(220);
+            Check(dialog.RenderSize == initialSize && !pulse.IsEnabled
+                && badge.Text.Contains("Retro")
+                && Descendants<RadioButton>(dialog).Where(r => r.GroupName == nameof(KeyboardStyle))
+                    .All(r => !string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetHelpText(r))),
+                "style tab has the same frame, a static 3D preview, Obsidian/Retro choices with help text and updated pill");
+            Capture(dialog, "stil-retro");
+            Pick(KeyboardStyle.Obsidian);
+            Pump(220);
+            Check(badge.Text.Contains("Obsidian"), "switching back to Obsidian updates the style preview pill");
+            Capture(dialog, "stil-obsidian");
+            themeTabs.SelectedIndex = 2;
             Pick(KeyContrast.Strong);
             Pump(220);
             Check(dialog.RenderSize == initialSize && !pulse.IsEnabled
@@ -906,7 +919,7 @@ static partial class StartupChecks
                 && Descendants<RadioButton>(dialog).Where(r => r.GroupName == nameof(KeyContrast))
                     .All(r => !string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetHelpText(r))),
                 "contrast has the same frame, a static preview, descriptive help text and updated pill");
-            themeTabs.SelectedIndex = 2;
+            themeTabs.SelectedIndex = 3;
             Pick(KeyFeedback.Clear);
             Pump(230);
             Check(dialog.RenderSize == initialSize && pulse.IsEnabled == SystemParameters.ClientAreaAnimation
@@ -923,16 +936,16 @@ static partial class StartupChecks
             themeTabs.SelectedIndex = 0;
             Check(!pulse.IsEnabled, "leaving the feedback tab stops its timer");
             Commit("apply");
-            var expected = new ThemeOptions(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear);
+            var expected = new ThemeOptions(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, KeyboardStyle.Obsidian);
             var custom = storage.Load("settings.json", new Settings());
             Check(dialog.IsVisible && custom.Appearance == expected && cfg.Appearance == expected &&
                 SoftKeyTheme.Current == new ThemeChoice(true, expected), "all appearance fields are applied and persisted together");
             Pump(220);
             Capture(dialog, "tema-petrol");
-            themeTabs.SelectedIndex = 1;
+            themeTabs.SelectedIndex = 2;
             Pump(220);
             Capture(dialog, "kontrast");
-            themeTabs.SelectedIndex = 2;
+            themeTabs.SelectedIndex = 3;
             Pump(220);
             Capture(dialog, "aterkoppling");
             Pick(KeyFeedback.Subtle);
@@ -942,15 +955,46 @@ static partial class StartupChecks
                 "canceling an edit preserves applied settings and releases animation");
             var customKeys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn");
             var customLetter = customKeys.Single(k => k.Key.Label == "a");
+            var customF = customKeys.Single(k => k.Key.Label == "f");
+            var customCaps = customKeys.Single(k => k.Key.Label == "Cap");
             var customEnter = customKeys.Single(k => k.Key.Label == "Enter");
             Check(((SolidColorBrush)customEnter.Value.Background).Color != SoftKeyTheme.Rgb(0x23659A)
                 && ((SolidColorBrush)customLetter.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0xA1B2C7),
                 "accent and contrast reach existing keys");
+            var letterHitBefore = new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize);
             Call(keyboard, "UpdateKeyVisual", customLetter.Key, true, true);
+            var letterFace = (Border)customLetter.Value.Template.FindName("KeyFace", customLetter.Value);
+            var letterGroup = letterFace.RenderTransform as TransformGroup;
+            var letterScale = letterGroup?.Children[0] as ScaleTransform;
+            var letterShift = letterGroup?.Children[1] as TranslateTransform;
             Check(((SolidColorBrush)customLetter.Value.Background).Color ==
-                ((SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.KeyFlash, new ThemeChoice(true, expected))).Color,
-                "the real key uses the pending preview's click color");
+                ((SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.KeyFlash, new ThemeChoice(true, expected))).Color
+                && letterScale != null && Math.Abs(letterScale.ScaleX - 0.972) < 0.005
+                && letterShift != null && Math.Abs(letterShift.Y - 3.6) < 0.05
+                && new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize) == letterHitBefore,
+                "the real 3D key plunges 3.6 px and scales down on press while keeping its hitbox stationary");
+            Check((bool)customF.Value.GetValue(SoftKeyKeyDesign.HomingKeyProperty)
+                && ((Border)customF.Value.Template.FindName("HomingBar", customF.Value)).Visibility == Visibility.Visible
+                && !(bool)customLetter.Value.GetValue(SoftKeyKeyDesign.HomingKeyProperty)
+                && customCaps.Value.Template.FindName("LedDot", customCaps.Value) == null,
+                "homing bars appear on F/J and no LED dot exists on lock keys");
             Capture(keyboard, "tangentbord-petrol");
+            Call(keyboard, "UpdateKeyVisual", customLetter.Key, false, false);
+            var prevTheme = SoftKeyTheme.Current;
+            foreach (var (style, darkMode, capName) in new[]
+            {
+                (KeyboardStyle.Obsidian, true, "tangentbord-obsidian-mork"),
+                (KeyboardStyle.Obsidian, false, "tangentbord-obsidian-ljust"),
+                (KeyboardStyle.Retro, true, "tangentbord-retro-mork"),
+                (KeyboardStyle.Retro, false, "tangentbord-retro-ljust")
+            })
+            {
+                SoftKeyTheme.Apply(new ThemeChoice(darkMode, new ThemeOptions(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard, style)));
+                Pump(200);
+                Capture(keyboard, capName);
+            }
+            SoftKeyTheme.Apply(prevTheme);
+            Pump(150);
             CheckMenuAndDialogIcons();
             Call(keyboard, "OpenDragKeySettings");
             Pump();
@@ -980,8 +1024,8 @@ static partial class StartupChecks
                 Capture(petrolEmoji, "emoji-titel-hover-petrol");
             }
             finally { petrolEmoji.Close(); }
-            var encodedTheme = new SignInThemeSettings(true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear);
-            var encodedFollow = new SignInThemeSettings(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true);
+            var encodedTheme = new SignInThemeSettings(true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, Style: KeyboardStyle.Retro);
+            var encodedFollow = new SignInThemeSettings(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true, Style: KeyboardStyle.Retro);
             string[] followMain = ["9", new string('a', 40), "8", "17", "123", "50", "60", "488"];
             string followArg = SoftKeyUpdateInstaller.ThemeArgument(encodedFollow);
             Check(SignInThemeSettings.Decode(encodedTheme.Encode()) == encodedTheme
@@ -989,10 +1033,10 @@ static partial class StartupChecks
                 && SoftKeyUpdateInstaller.TryParseRequest([SoftKeyUpdateInstaller.ApplyArgument, .. followMain, followArg], false, out var parsedFollow)
                 && parsedFollow.Theme == encodedFollow
                 && SignInThemeSettings.Decode(0) == null
-                && SignInThemeSettings.Decode(0x1000 | 0x0200) == null
+                && SignInThemeSettings.Decode(0x1000 | 0x0400) == null
                 && SignInThemeSettings.Decode(0x1000 | 0x2000) == null
                 && SignInThemeSettings.Decode(0x1000 | (7 << 1)) == null,
-                "SignInThemeSettings round-trips valid themes including FollowWindows and rejects invalid bits");
+                "SignInThemeSettings round-trips valid themes including FollowWindows and Retro style, and rejects invalid bits");
             Check(encodedTheme.ResolveLive(userWindowsDark: false, liveDark: false, userWindowsAccent: ThemeAccent.Copper, liveAccent: ThemeAccent.Lavender) == encodedTheme
                 && encodedFollow.ResolveLive(userWindowsDark: true, liveDark: false, userWindowsAccent: ThemeAccent.Lavender, liveAccent: ThemeAccent.Copper)
                     == (encodedFollow with { Dark = true, Accent = ThemeAccent.Lavender })
@@ -1031,8 +1075,8 @@ static partial class StartupChecks
                 Field<Button>(signInKeyboard, "signInPinButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
                 var pinOne = Field<Button[]>(signInKeyboard, "signInPinDigitButtons").Single(b => Equals(b.Content, "1"));
-                Check(((SolidColorBrush)pinOne.Background).Color == SoftKeyTheme.Rgb(0x303A48),
-                    "sign-in PIN keypad uses the configured dark Strong contrast surface");
+                Check(((SolidColorBrush)pinOne.Background).Color == SoftKeyTheme.Rgb(0x453E37),
+                    "sign-in PIN keypad uses the configured Retro dark Strong contrast surface");
                 Capture(signInKeyboard, "signin-pin-dark-petrol");
                 CheckPinDepth(signInKeyboard, pinOne, Capture);
             }
@@ -1067,12 +1111,13 @@ static partial class StartupChecks
             Check(invalid.Appearance == default, "invalid saved options fall back to the original palette");
             CheckSymbolAccents(output);
             int combinations = 0;
+            foreach (var style in Enum.GetValues<KeyboardStyle>())
             foreach (bool night in new[] { false, true })
             foreach (var color in Enum.GetValues<ThemeAccent>())
             foreach (var contrast in Enum.GetValues<KeyContrast>())
             foreach (var feedback in Enum.GetValues<KeyFeedback>())
             {
-                var choice = new ThemeChoice(night, new ThemeOptions(false, color, contrast, feedback));
+                var choice = new ThemeChoice(night, new ThemeOptions(false, color, contrast, feedback, style));
                 Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, choice);
                 if (Ratio(Ink(SoftKeyKeyDesign.KeyHoverText), Ink(SoftKeyKeyDesign.KeyHover)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.KeyPressedText), Ink(SoftKeyKeyDesign.KeyFlash)) < 4.5
@@ -1084,6 +1129,7 @@ static partial class StartupChecks
                     || Ratio(Ink(SoftKeyPopupDesign.ActionText), Ink(SoftKeyPopupDesign.ActionSurface)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterHover)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterPressed)) < 4.5
+                    || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.EscFace)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.PrimaryText), Ink(SoftKeyKeyDesign.LetterKey)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.SecondaryText), Ink(SoftKeyKeyDesign.FunctionKey)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.SecondaryText), Ink(SoftKeyKeyDesign.ModifierKey)) < 4.5
@@ -1095,7 +1141,7 @@ static partial class StartupChecks
                     throw new Exception($"Low text contrast in {choice}");
                 combinations++;
             }
-            Check(combinations == 90, "both palettes, five accents and all contrast/feedback combinations maintain readable key text");
+            Check(combinations == 180, "both styles, both palettes, five accents and all contrast/feedback combinations maintain readable key text");
             SoftKeyTheme.Apply(false);
             var lightEmoji = EmojiRenderer.Render("😊", 24, 1.0, color: false);
             if (lightEmoji != null)

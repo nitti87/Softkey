@@ -4,14 +4,17 @@ using System.IO;
 enum ThemeAccent { Slate, Lavender, Petrol, Copper, Burgundy }
 enum KeyContrast { Standard, Soft, Strong }
 enum KeyFeedback { Standard, Subtle, Clear }
+enum KeyboardStyle { Obsidian = 0, Retro = 1 }
 
 // Zero values preserve the appearance of profiles saved before these options existed.
-readonly record struct ThemeOptions(bool FollowWindows, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback)
+readonly record struct ThemeOptions(bool FollowWindows, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback,
+    KeyboardStyle Style = KeyboardStyle.Obsidian)
 {
     internal ThemeOptions Validated() => new(FollowWindows,
         Enum.IsDefined(Accent) ? Accent : ThemeAccent.Slate,
         Enum.IsDefined(Contrast) ? Contrast : KeyContrast.Standard,
-        Enum.IsDefined(Feedback) ? Feedback : KeyFeedback.Standard);
+        Enum.IsDefined(Feedback) ? Feedback : KeyFeedback.Standard,
+        Enum.IsDefined(Style) ? Style : KeyboardStyle.Obsidian);
 }
 
 enum DwellMotionFilter { Standard = 0, Gentle = 1, Off = 2, Custom = 3 }

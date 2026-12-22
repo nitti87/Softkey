@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
@@ -12,17 +13,34 @@ static class DragKeySymbols
     // Click and hold are action cues. Only AutoClick follows the user's accent.
     internal static readonly Brush ClickInk = SoftKeyTheme.Paint(0xE49700, 0xFFD04F);
     internal static readonly Brush DragInk = SoftKeyTheme.Paint(0xAD1E47, 0xDE4969);
-    static readonly Brush WarningInk = SoftKeyTheme.Paint(0x74333F, 0xDF6D62);
-    static readonly DrawingImage[] Active = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, false)).ToArray();
-    static readonly DrawingImage[] Paused = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, true)).ToArray();
-    static readonly DrawingImage[] Compact = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, false, compact: true)).ToArray();
-    static readonly DrawingImage[] CompactPaused = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, true, compact: true)).ToArray();
+    static readonly Brush AccentShadow = SoftKeyTheme.Paint(0x1C3C55, 0x34678A, ThemeInk.Accent);
 
-    static readonly DrawingImage PauseRing = Draw(DragKeySymbol.AutoClickPaused, false, ringOnly: true);
-    static readonly DrawingImage CompactPauseRing = Draw(DragKeySymbol.AutoClickPaused, false, compact: true, ringOnly: true);
+    // The WPF bindings retain these image instances. Only the drawing changes
+    // when the contour needs a different thickness in the other theme.
+    static readonly Dictionary<(DragKeySymbol Symbol, bool Paused, bool Compact, bool Ring), DrawingImage> Images = new();
+    static bool darkArtwork = SoftKeyTheme.Dark;
+
+    static DragKeySymbols()
+    {
+        SoftKeyTheme.Changed += () =>
+        {
+            if (darkArtwork == SoftKeyTheme.Dark) return;
+            darkArtwork = SoftKeyTheme.Dark;
+            foreach (var (key, image) in Images.ToArray())
+                image.Drawing = Draw(key.Symbol, key.Paused, key.Compact, key.Ring).Drawing;
+        };
+    }
 
     public static DrawingImage Image(DragKeySymbol symbol, bool paused = false, bool compact = false)
-        => (compact ? paused ? CompactPaused : Compact : paused ? Paused : Active)[(int)symbol];
+        => Cached(symbol, paused, compact, false);
+
+    static DrawingImage Cached(DragKeySymbol symbol, bool paused, bool compact, bool ring)
+    {
+        var key = (symbol, paused, compact, ring);
+        if (!Images.TryGetValue(key, out var image))
+            Images[key] = image = new DrawingImage(Draw(symbol, paused, compact, ring).Drawing);
+        return image;
+    }
 
     static Geometry PointerGeometry(double x, double y, double s, double angle)
     {
@@ -103,8 +121,8 @@ static class DragKeySymbols
 
     internal static void DrawPause(DrawingContext drawing, Rect local, Rect pixels, bool compact)
     {
-        drawing.DrawImage(compact ? CompactPauseRing : PauseRing, local);
-        DrawPauseBars(drawing, local, pixels, SoftKeyKeyDesign.PrimaryText);
+        drawing.DrawImage(Cached(DragKeySymbol.AutoClickPaused, false, compact, true), local);
+        DrawPauseBars(drawing, local, pixels, PorcelainInk);
     }
 
     static void DrawPauseBars(DrawingContext drawing, Rect local, Rect pixels, Brush ink)
@@ -124,265 +142,238 @@ static class DragKeySymbols
         SnapRect(drawing, ink, null, bar, bar.Width * 0.35);
     }
 
-    internal static DrawingImage Draw(DragKeySymbol symbol, bool paused, bool compact = false, bool ringOnly = false, ThemeChoice? preview = null)
+    static readonly SolidColorBrush PorcelainInk = Solid(0x354359);
+
+    static SolidColorBrush Solid(int rgb)
     {
-        double canvasSize = compact ? CompactCanvasSize : NormalCanvasSize;
-        double c = canvasSize / 2;
+        var brush = new SolidColorBrush(SoftKeyTheme.Rgb(rgb));
+        brush.Freeze();
+        return brush;
+    }
 
-        Brush Paint(Brush source)
-        {
-            if (paused)
-            {
-                // Disabled symbols stay neutral, even when the accent changes.
-                var color = ((SolidColorBrush)SoftKeyTheme.Sample(source, false)).Color;
-                double luma = 0.21 * color.R + 0.72 * color.G + 0.07 * color.B;
-                var muted = Color.FromArgb(color.A, (byte)(0.52 * luma + 0.48 * 212),
-                    (byte)(0.52 * luma + 0.48 * 208), (byte)(0.52 * luma + 0.48 * 200));
-                source = SoftKeyTheme.Paint(muted, SoftKeyTheme.Rgb(luma < 160 ? 0x7A8798 : 0x1F252E));
-            }
-            return preview is ThemeChoice choice ? SoftKeyTheme.Sample(source, choice) : source;
-        }
+    static Pen Line(Brush ink, double width) => new(ink, width)
+    {
+        StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
+    };
 
-        var ink = Paint(SoftKeyTheme.Paint(0x27323B, 0xDCE4EE));
-        if (symbol == DragKeySymbol.Keyboard) return KeyboardImage(canvasSize, ink);
-
-        var accent = Paint(AutoClickInk);
-        var cardSurface = Paint(SoftKeyTheme.Paint(0xFDFCFA, 0x1D232B));
-        var palmTint = Paint(SoftKeyTheme.Paint(0xFFFEFB, 0x222933));
-        var hiddenHeaderTint = Paint(SoftKeyTheme.Paint(0xE2DED5, 0x455060));
-        var clickBrush = Paint(ClickInk);
-        var dragBrush = Paint(DragInk);
-        Pen Line(Brush color, double width) => new(color, width)
-        {
-            StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
-        };
-        var outline = Line(ink, compact ? 1.5 : 1.65);
-        var innerStroke = Line(ink, compact ? 1.25 : 1.4);
-
+    internal static DrawingImage Draw(DragKeySymbol symbol, bool paused, bool compact = false,
+        bool ringOnly = false, ThemeChoice? preview = null)
+    {
+        bool dark = preview?.Dark ?? SoftKeyTheme.Dark;
+        double size = compact ? CompactCanvasSize : NormalCanvasSize;
+        var edge = Solid(dark ? 0xD6DFEA : 0x516071);
+        var baseColor = Solid(0x95A7BE);
+        var white = Solid(0xFBFCFE);
+        var porcelain = new LinearGradientBrush(white.Color, SoftKeyTheme.Rgb(0xDDE5ED), 90);
+        var inactive = Solid(dark ? 0x667283 : 0x98A0AA);
+        Brush ActionInk(Brush source) => paused ? inactive
+            : preview is ThemeChoice choice ? SoftKeyTheme.Sample(source, choice) : source;
         var artwork = new DrawingGroup();
-        using (var drawing = artwork.Open())
+        double sourceSize = size;
+        using (var dc = artwork.Open())
         {
-            void Path(string data, Brush fill = null, Pen stroke = null)
-                => drawing.DrawGeometry(fill, stroke, Geometry.Parse(data));
-
-            switch (symbol)
+            if (symbol is DragKeySymbol.RightClick or DragKeySymbol.DoubleClick or DragKeySymbol.LeftDrag
+                or DragKeySymbol.MiddleDrag or DragKeySymbol.RightDrag)
+                DrawMouse(dc, symbol, compact, size, white, porcelain, baseColor,
+                    Line(edge, dark ? 0.6 : 1.04), ActionInk(ClickInk), ActionInk(DragInk));
+            else
             {
-                case DragKeySymbol.AutoClick:
+                sourceSize = CompactCanvasSize;
+                DrawControl(dc, symbol, dark, paused, ringOnly, white, porcelain, baseColor, edge, ActionInk(AutoClickInk), ActionInk(AccentShadow), inactive);
+            }
+        }
+        // Keep the visual weight consistent in the 20 and 22 DIP button grids.
+        var bounds = artwork.Bounds;
+        double span = Math.Max(bounds.Width, bounds.Height);
+        double target = Math.Clamp(span / sourceSize, 0.81, 0.85) * size;
+        double scale = target / span;
+        var center = size / 2;
+        artwork.Transform = new MatrixTransform(scale, 0, 0, scale,
+            center - (bounds.Left + bounds.Width / 2) * scale, center - (bounds.Top + bounds.Height / 2) * scale);
+        if (paused) artwork.Opacity = dark ? 0.46 : 0.52;
+        return FreezeImage(artwork, size);
+    }
+
+    static void DrawControl(DrawingContext dc, DragKeySymbol symbol, bool dark, bool paused, bool ringOnly,
+        Brush white, Brush porcelain, Brush side, Brush edge, Brush accent, Brush accentSide, Brush inactive)
+    {
+        double stroke = dark ? 0.56 : 0.95;
+        Brush ink = PorcelainInk;
+        Brush red = paused ? inactive : Solid(dark ? 0xFF877D : 0xB43840);
+        Brush redSide = paused ? side : Solid(dark ? 0xAC4148 : 0x79222C);
+
+        void Tile(Rect rect, double radius, double depth, Brush fill = null, Brush lip = null)
+        {
+            dc.DrawRoundedRectangle(lip ?? side, null, rect, radius, radius);
+            var face = new Rect(rect.X, rect.Y, rect.Width, rect.Height - depth);
+            dc.DrawRoundedRectangle(fill ?? porcelain, null, face, radius, radius);
+            if (fill == null) dc.DrawRoundedRectangle(null, Line(edge, stroke), rect, radius, radius);
+        }
+
+        void RaisedLine(string path, Brush face, Brush lip, double width, double depth)
+        {
+            var geometry = Geometry.Parse(path);
+            dc.PushTransform(new TranslateTransform(0, depth));
+            dc.DrawGeometry(null, Line(lip, width), geometry);
+            dc.Pop();
+            dc.DrawGeometry(null, Line(face, width), geometry);
+        }
+
+        switch (symbol)
+        {
+            case DragKeySymbol.AutoClick:
+            {
+                var cursor = PointerGeometry(10.3, 8.65, 0.85, -8);
+                dc.PushClip(CutoutAround(cursor, 1.12, 20));
+                RaisedLine("M7.94,14.03 A5.6,5.6 0 1 1 14.78,9.76", accent, accentSide, 2.02, 0.68);
+                dc.Pop();
+                dc.PushTransform(new TranslateTransform(0, 0.65));
+                dc.DrawGeometry(side, Line(Solid(dark ? 0x58687C : 0x35445A), 0.9), cursor);
+                dc.Pop();
+                dc.DrawGeometry(porcelain, Line(edge, dark ? 0.49 : 0.9), cursor);
+                break;
+            }
+            case DragKeySymbol.AutoClickPaused:
+                dc.DrawEllipse(side, Line(edge, stroke), new Point(10, 10.5), 7.4, 7.45);
+                dc.DrawEllipse(white, Line(accent, 1.65), new Point(10, 9.62), 7.29, 7.17);
+                if (!ringOnly)
+                    DrawPauseBars(dc, new Rect(0, 0, 20, 20), new Rect(0, 0, 20, 20), ink);
+                break;
+            case DragKeySymbol.Keyboard:
+            {
+                Tile(new Rect(1.05, 3.04, 17.9, 13.92), 2.77, 1.67);
+                void Key(double x, double y, double w, double h)
                 {
-                    double cx = compact ? 9.3 : 10.2, cy = compact ? 8.6 : 9.4;
-                    double r = compact ? 5.6 : 6.2;
-                    var cursor = PointerGeometry(compact ? 10.3 : 11.3, compact ? 9.1 : 10.0, compact ? 0.94 : 1.04, -8);
-
-                    drawing.PushClip(CutoutAround(cursor, compact ? 1.05 : 1.15, canvasSize));
-                    double startRad = 104 * Math.PI / 180.0;
-                    double endRad = 12 * Math.PI / 180.0;
-                    Path(string.Create(CultureInfo.InvariantCulture,
-                        $"M {cx + r * Math.Cos(startRad):0.##},{cy + r * Math.Sin(startRad):0.##} A {r:0.##},{r:0.##} 0 1 1 {cx + r * Math.Cos(endRad):0.##},{cy + r * Math.Sin(endRad):0.##}"),
-                        stroke: Line(accent, compact ? 1.95 : 2.15));
-                    drawing.Pop();
-
-                    drawing.DrawGeometry(ink, null, cursor);
-                    break;
+                    dc.DrawRoundedRectangle(Brushes.White, null, new Rect(x, y + 0.32, w, h), 0.37, 0.37);
+                    SnapRect(dc, ink, null, new Rect(x, y, w, h), 0.37);
                 }
-
-                case DragKeySymbol.AutoClickPaused:
+                for (int row = 0; row < 2; row++)
+                    for (int i = 0; i < 4 - row; i++)
+                        Key(3.21 + row * 1.88 + 3.76 * i, 5.23 + row * 3.13, 2.30, 1.83);
+                Key(5.36, 11.52, 9.28, 1.60);
+                break;
+            }
+            case DragKeySymbol.WindowHeader:
+            case DragKeySymbol.WindowHeaderHidden:
+            {
+                bool hidden = symbol == DragKeySymbol.WindowHeaderHidden;
+                var slash = Geometry.Parse("M6.7,9.85 L13.35,3.08");
+                if (hidden) dc.PushClip(CutoutAround(slash, 1.05, 20));
+                Tile(new Rect(2.07, 3.23, 15.86, 13.75), 2.37, 1.87);
+                if (hidden)
                 {
-                    double r = compact ? 7.3 : 8.1;
-                    var disc = new EllipseGeometry(new Point(c, c), r, r);
-                    drawing.DrawGeometry(cardSurface, null, disc);
-                    drawing.PushClip(disc);
-                    drawing.DrawRectangle(palmTint, null, new Rect(c - r, c + 1.8, r * 2, r));
-                    drawing.Pop();
-                    drawing.DrawGeometry(null, Line(accent, compact ? 1.65 : 1.75), disc);
-                    if (!ringOnly)
-                    {
-                        var canvas = new Rect(0, 0, canvasSize, canvasSize);
-                        DrawPauseBars(drawing, canvas, canvas, ink);
-                    }
-                    break;
+                    dc.DrawGeometry(null, Line(ink, 1), Geometry.Parse("M3.3,8.05 H5.2 M8.7,8.05 H10.6 M13.7,8.05 H15.6"));
+                    dc.Pop();
+                    dc.DrawGeometry(null, Line(red, 1.88), slash);
                 }
-
-                case DragKeySymbol.RightClick:
-                case DragKeySymbol.LeftDrag:
-                case DragKeySymbol.RightDrag:
+                else
                 {
-                    double w = compact ? 11.4 : 12.6, h = compact ? 15.2 : 16.8;
-                    double left = c - w / 2, top = c - h / 2;
-                    double dome = compact ? 4.4 : 4.9, botR = compact ? 5.4 : 6.0;
-                    double splitY = compact ? 9.5 : 10.5;
-                    var mouse = MouseBody(left, top, w, h, dome, botR);
-                    bool isLeft = symbol == DragKeySymbol.LeftDrag;
-                    bool isClick = symbol == DragKeySymbol.RightClick;
-                    double btnX = isLeft ? left : c;
-                    var fillBrush = isClick ? clickBrush : dragBrush;
-
-                    drawing.DrawGeometry(cardSurface, null, mouse);
-                    drawing.PushClip(mouse);
-                    drawing.DrawRectangle(palmTint, null, new Rect(left, splitY, w, top + h - splitY));
-                    drawing.DrawRectangle(fillBrush, null, new Rect(btnX, top, w / 2, splitY - top));
-                    drawing.Pop();
-
-                    Path(string.Create(CultureInfo.InvariantCulture,
-                        $"M {left + 0.4:0.##},{splitY:0.##} H {left + w - 0.4:0.##} M {c:0.##},{top + 0.4:0.##} V {splitY:0.##}"),
-                        stroke: innerStroke);
-                    drawing.DrawGeometry(null, outline, mouse);
-                    break;
+                    dc.DrawLine(Line(ink, 1.05), new Point(2.55, 8.05), new Point(17.45, 8.05));
+                    dc.DrawEllipse(ink, null, new Point(15.15, 5.82), 0.95, 0.95);
                 }
-
-                case DragKeySymbol.DoubleClick:
+                break;
+            }
+            case DragKeySymbol.KeyboardToTop:
+            case DragKeySymbol.KeyboardToBottom:
+            {
+                bool top = symbol == DragKeySymbol.KeyboardToTop;
+                Tile(new Rect(2.12, top ? 1.49 : 14.48, 15.76, 4.03), 1.5, 1.08);
+                // Rotate only the face. Both arrows are lit from above.
+                var arrow = Geometry.Parse("M9.08,7.47 Q10,6.53 10.92,7.47 L15.33,11.77 " +
+                    "C16.54,13.06 14.76,14.95 13.42,13.83 L11.54,12.02 V16.17 Q11.54,17.33 10.4,17.33 " +
+                    "H9.6 Q8.46,17.33 8.46,16.17 V12.02 L6.58,13.83 C5.24,14.95 3.46,13.06 4.67,11.77 Z").Clone();
+                if (!top) arrow.Transform = new RotateTransform(180, 10, 9.5);
+                var shell = arrow;
+                for (int i = 1; i <= 5; i++)
                 {
-                    double bw = compact ? 8.8 : 9.8, bh = compact ? 12.4 : 13.8;
-                    double bx = compact ? 2.4 : 2.6, by = compact ? 2.4 : 2.6;
-                    double bDome = compact ? 3.4 : 3.8, bBotR = compact ? 4.2 : 4.6;
-                    double fx = compact ? 8.8 : 9.6, fy = compact ? 5.2 : 5.6;
-                    double fSplitY = fy + bh * 0.46;
-                    var backMouse = MouseBody(bx, by, bw, bh, bDome, bBotR);
-                    var frontMouse = MouseBody(fx, fy, bw, bh, bDome, bBotR);
-                    var sw2Out = Line(ink, compact ? 1.4 : 1.55);
-                    var sw2In = Line(ink, compact ? 0.95 : 1.05);
-
-                    drawing.PushClip(CutoutAround(frontMouse, compact ? 1.25 : 1.35, canvasSize));
-                    double bSplitY = by + bh * 0.46;
-                    drawing.DrawGeometry(cardSurface, null, backMouse);
-                    drawing.PushClip(backMouse);
-                    drawing.DrawRectangle(clickBrush, null, new Rect(bx, by, bw / 2, bSplitY - by));
-                    drawing.DrawLine(sw2In, new Point(bx, bSplitY), new Point(bx + bw, bSplitY));
-                    drawing.DrawLine(sw2In, new Point(bx + bw / 2, by), new Point(bx + bw / 2, bSplitY));
-                    drawing.Pop();
-                    drawing.DrawGeometry(null, sw2Out, backMouse);
-                    drawing.Pop();
-
-                    drawing.DrawGeometry(cardSurface, null, frontMouse);
-                    drawing.PushClip(frontMouse);
-                    drawing.DrawRectangle(palmTint, null, new Rect(fx, fSplitY, bw, fy + bh - fSplitY));
-                    drawing.DrawRectangle(clickBrush, null, new Rect(fx, fy, bw / 2, fSplitY - fy));
-                    drawing.Pop();
-                    Path(string.Create(CultureInfo.InvariantCulture,
-                        $"M {fx + 0.3:0.##},{fSplitY:0.##} H {fx + bw - 0.3:0.##} M {fx + bw / 2:0.##},{fy + 0.3:0.##} V {fSplitY:0.##}"),
-                        stroke: sw2In);
-                    drawing.DrawGeometry(null, sw2Out, frontMouse);
-                    break;
+                    var offset = arrow.Clone();
+                    offset.Transform = new TransformGroup { Children = { arrow.Transform, new TranslateTransform(0, 1.07 * i / 5) } };
+                    shell = Geometry.Combine(shell, offset, GeometryCombineMode.Union, null, 0.012, ToleranceType.Absolute);
                 }
+                dc.DrawGeometry(side, Line(edge, dark ? 0.43 : 0.98), shell);
+                dc.DrawGeometry(porcelain, null, arrow);
+                break;
+            }
+            case DragKeySymbol.Undock:
+            {
+                var front = new Rect(6.51, 9.09, 12.12, 8.05);
+                double gap = dark ? 1.1 : 1.35;
+                var cutout = new RectangleGeometry(Rect.Inflate(front, gap, gap), 2.02 + gap, 2.02 + gap);
+                dc.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude,
+                    new RectangleGeometry(new Rect(0, 0, 20, 20)), cutout));
+                Tile(new Rect(1.37, 2.78, 13.75, 10.8), 2.4, 1.63);
+                dc.Pop();
+                Tile(front, 2.02, 1.4, accent, accentSide);
+                for (int i = 0; i < 3; i++)
+                    dc.DrawEllipse(dark ? ink : white, null, new Point(9.43 + i * 3.14, 12.46), 0.92, 0.92);
+                break;
+            }
+            case DragKeySymbol.Power:
+                RaisedLine("M6.12,5.07 A6.32,6.32 0 1 0 13.88,5.07", red, redSide, 2.14, 0.91);
+                RaisedLine("M10,2.1 V9.1", red, redSide, 2.36, 0.88);
+                break;
+        }
+    }
 
-                case DragKeySymbol.MiddleDrag:
-                {
-                    double w = compact ? 11.8 : 13.0, h = compact ? 15.2 : 16.8;
-                    double left = c - w / 2, top = c - h / 2;
-                    double dome = compact ? 4.4 : 4.9, botR = compact ? 5.5 : 6.1;
-                    double splitY = compact ? 9.5 : 10.5;
-                    double capW = compact ? 3.2 : 3.6, capH = compact ? 5.2 : 6.1;
-                    double capX = c - capW / 2, capY = compact ? 3.8 : 4.1;
-                    var mouse = MouseBody(left, top, w, h, dome, botR);
+    static void DrawMouse(DrawingContext dc, DragKeySymbol symbol, bool compact, double size,
+        Brush white, Brush porcelain, Brush side, Pen outline, Brush click, Brush drag)
+    {
+        void Shell(Geometry body, double split, Brush mark, bool leftButton, Pen rim, Pen divider,
+            bool wheel = false, bool behind = false)
+        {
+            var r = body.Bounds;
+            double mid = r.Left + r.Width / 2;
+            dc.DrawGeometry(white, null, body);
+            dc.PushClip(body);
+            if (!behind)
+                dc.DrawRectangle(porcelain, null, new Rect(r.Left, split, r.Width, r.Bottom - split));
+            if (!wheel)
+                dc.DrawRectangle(mark, null, new Rect(leftButton ? r.Left : mid, r.Top, r.Width / 2, split - r.Top));
 
-                    drawing.DrawGeometry(cardSurface, null, mouse);
-                    drawing.PushClip(mouse);
-                    drawing.DrawRectangle(palmTint, null, new Rect(left, splitY, w, top + h - splitY));
-                    drawing.Pop();
-
-                    Path(string.Create(CultureInfo.InvariantCulture,
-                        $"M {left + 0.4:0.##},{splitY:0.##} H {left + w - 0.4:0.##} M {c:0.##},{top + 0.4:0.##} V {capY:0.##}"),
-                        stroke: innerStroke);
-                    drawing.DrawGeometry(null, outline, mouse);
-
-                    drawing.DrawRoundedRectangle(dragBrush, null,
-                        new Rect(capX, capY, capW, capH), capW / 2, capW / 2);
-                    break;
-                }
-
-                case DragKeySymbol.WindowHeader:
-                case DragKeySymbol.WindowHeaderHidden:
-                {
-                    // The outside of the shared frame lands on whole DIPs at both icon sizes.
-                    var frameRect = new Rect(2.75, c - 6.25, canvasSize - 5.5, 12.5);
-                    var framePen = Line(ink, 1.5);
-                    const double radius = 2;
-                    if (symbol == DragKeySymbol.WindowHeader)
-                    {
-                        SnapRect(drawing, cardSurface, framePen, frameRect, radius);
-                        drawing.DrawEllipse(ink, null, new Point(canvasSize - 6, c - 3.75), 0.9, 0.9);
-                        SnapRect(drawing, ink, null, new Rect(3, c - 2, canvasSize - 6, 1));
-                    }
-                    else
-                    {
-                        var frameGeo = new RectangleGeometry(frameRect, radius, radius);
-                        double headerH = c - 1.5 - frameRect.Top;
-                        string slashData = compact ? "M 6.5,9.8 L 13.5,3.4" : "M 7.2,10.8 L 14.8,3.6";
-                        var slashGeo = Geometry.Parse(slashData);
-                        drawing.PushClip(CutoutAround(slashGeo, compact ? 1.15 : 1.25, canvasSize));
-                        drawing.DrawGeometry(cardSurface, null, frameGeo);
-                        drawing.PushClip(frameGeo);
-                        drawing.DrawRectangle(hiddenHeaderTint, null, new Rect(frameRect.Left, frameRect.Top, frameRect.Width, headerH));
-                        drawing.Pop();
-                        var dashed = new Pen(ink, compact ? 1.0 : 1.1)
-                        {
-                            DashStyle = new DashStyle(new[] { 2.0, 1.8 }, 0),
-                            StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
-                        };
-                        Path(string.Create(CultureInfo.InvariantCulture,
-                            $"M {frameRect.Left + 1.5:0.##},{frameRect.Top + headerH:0.##} H {frameRect.Right - 1.5:0.##}"),
-                            stroke: dashed);
-                        SnapRect(drawing, null, framePen, frameRect, radius);
-                        drawing.Pop();
-                        drawing.DrawGeometry(null, Line(Paint(WarningInk), compact ? 1.65 : 1.85), slashGeo);
-                    }
-                    break;
-                }
-
-                case DragKeySymbol.KeyboardToTop:
-                case DragKeySymbol.KeyboardToBottom:
-                {
-                    bool toTop = symbol == DragKeySymbol.KeyboardToTop;
-                    string arrow = compact
-                        ? (toTop ? "M10,17.6 V8.8 M5.9,13 L10,8.8 L14.1,13" : "M10,2.4 V11.2 M5.9,7 L10,11.2 L14.1,7")
-                        : (toTop ? "M11,19.5 V9.8 M6.5,14.4 L11,9.8 L15.5,14.4" : "M11,2.5 V12.2 M6.5,7.6 L11,12.2 L15.5,7.6");
-                    Path(arrow, stroke: outline);
-                    double barY = toTop ? 2.5 : canvasSize - 5.5;
-                    SnapRect(drawing, cardSurface, outline, new Rect(2.5, barY, canvasSize - 5, 3), 0.8);
-                    break;
-                }
-
-                case DragKeySymbol.Undock:
-                {
-                    var kbRect = compact ? new Rect(2.4, 2.8, 12.0, 9.6) : new Rect(2.5, 2.9, 13.6, 11.0);
-                    var barRect = compact ? new Rect(6.4, 11.2, 11.2, 5.8) : new Rect(7.3, 12.4, 12.2, 6.4);
-                    var toolbar = new RectangleGeometry(barRect, compact ? 1.6 : 1.8, compact ? 1.6 : 1.8);
-
-                    drawing.PushClip(CutoutAround(toolbar, compact ? 1.2 : 1.3, canvasSize));
-                    SnapRect(drawing, cardSurface, outline, kbRect, compact ? 1.7 : 1.9);
-                    Path(compact
-                        ? "M 4.6,5.8 H 12.0 M 4.6,8.4 H 10.0"
-                        : "M 5.0,6.2 H 13.4 M 5.0,9.1 H 11.2",
-                        stroke: Line(ink, compact ? 1.2 : 1.35));
-                    drawing.Pop();
-
-                    SnapRect(drawing, accent, Line(ink, compact ? 1.15 : 1.2), barRect, compact ? 1.6 : 1.8);
-                    double sqW = compact ? 1.8 : 2.0, sqH = compact ? 1.6 : 1.8;
-                    double sqX = compact ? 8.4 : 9.4, sqPitch = compact ? 2.7 : 3.0;
-                    double sqY = barRect.Top + (barRect.Height - sqH) / 2;
-                    for (int i = 0; i < 3; i++)
-                        SnapRect(drawing, cardSurface, null, new Rect(sqX + i * sqPitch, sqY, sqW, sqH), 0.45);
-                    break;
-                }
-
-                case DragKeySymbol.Power:
-                {
-                    var warning = Paint(WarningInk);
-                    double r = compact ? 6.4 : 7.1, py = c + 0.7;
-                    double startAngle = -128 * Math.PI / 180.0;
-                    double endAngle = -52 * Math.PI / 180.0;
-                    Path(string.Create(CultureInfo.InvariantCulture,
-                        $"M {c + r * Math.Cos(startAngle):0.##},{py + r * Math.Sin(startAngle):0.##} " +
-                        $"A {r:0.##},{r:0.##} 0 1 0 {c + r * Math.Cos(endAngle):0.##},{py + r * Math.Sin(endAngle):0.##}"),
-                        stroke: Line(warning, compact ? 1.7 : 1.85));
-                    Path(string.Create(CultureInfo.InvariantCulture,
-                        $"M {c:0.##},{(compact ? 2.6 : 2.7):0.##} V {(compact ? 9.6 : 10.6):0.##}"),
-                        stroke: Line(warning, compact ? 1.95 : 2.1));
-                    break;
-                }
+            double depth = r.Height * 0.13;
+            var top = body.Clone();
+            top.Transform = new TranslateTransform(0, -depth);
+            dc.DrawGeometry(side, null, Geometry.Combine(body, top, GeometryCombineMode.Exclude, null));
+            dc.DrawGeometry(null, Line(new SolidColorBrush(Color.FromArgb(95, 255, 255, 255)), 0.42), top);
+            var highlight = new LinearGradientBrush(Color.FromArgb(58, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90);
+            dc.DrawGeometry(null, Line(highlight, 1.9), body);
+            var shade = new LinearGradientBrush(Color.FromArgb(32, 10, 19, 30), Color.FromArgb(0, 9, 13, 16), 90);
+            dc.DrawRectangle(shade, null, new Rect(r.Left, split, r.Width, 1.42));
+            dc.DrawLine(divider, new Point(r.Left + 0.3, split), new Point(r.Right - 0.3, split));
+            double wheelTop = compact ? 3.8 : 4.1;
+            dc.DrawLine(divider, new Point(mid, r.Top + 0.3), new Point(mid, wheel ? wheelTop : split));
+            dc.Pop();
+            dc.DrawGeometry(null, rim, body);
+            if (wheel)
+            {
+                double width = compact ? 3.2 : 3.6;
+                dc.DrawRoundedRectangle(mark, Line(PorcelainInk, 0.55),
+                    new Rect(mid - width / 2, wheelTop, width, compact ? 5.2 : 6.1), width / 2, width / 2);
             }
         }
 
-        return FreezeImage(artwork, canvasSize);
+        if (symbol == DragKeySymbol.DoubleClick)
+        {
+            double w = compact ? 8.8 : 9.8, h = compact ? 12.4 : 13.8;
+            double dome = compact ? 3.4 : 3.8, radius = compact ? 4.2 : 4.6;
+            var back = MouseBody(compact ? 2.4 : 2.6, compact ? 2.4 : 2.6, w, h, dome, radius);
+            var front = MouseBody(compact ? 8.8 : 9.6, compact ? 5.2 : 5.6, w, h, dome, radius);
+            var rim = Line(outline.Brush, outline.Thickness * 0.93);
+            var divider = Line(PorcelainInk, 0.78);
+            dc.PushClip(CutoutAround(front, compact ? 1.25 : 1.35, size));
+            Shell(back, back.Bounds.Top + h * 0.46, click, true, rim, divider, behind: true);
+            dc.Pop();
+            Shell(front, front.Bounds.Top + h * 0.46, click, true, rim, divider);
+        }
+        else
+        {
+            bool wheel = symbol == DragKeySymbol.MiddleDrag;
+            double w = (compact ? 11.4 : 12.6) + (wheel ? 0.4 : 0), h = compact ? 15.2 : 16.8;
+            double radius = (compact ? 5.4 : 6) + (wheel ? 0.1 : 0);
+            var mouse = MouseBody((size - w) / 2, (size - h) / 2, w, h, compact ? 4.4 : 4.9, radius);
+            Shell(mouse, compact ? 9.5 : 10.5, symbol == DragKeySymbol.RightClick ? click : drag,
+                symbol == DragKeySymbol.LeftDrag, outline, Line(PorcelainInk, 0.91), wheel);
+        }
     }
 
     static DrawingImage FreezeImage(DrawingGroup artwork, double canvasSize)

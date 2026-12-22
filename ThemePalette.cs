@@ -7,13 +7,13 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     internal static ThemeChoice From(Settings settings) => new(settings.DarkTheme, settings.Appearance.Validated());
 
     internal static ThemeChoice From(SignInThemeSettings theme) =>
-        new(theme.Dark, new ThemeOptions(false, theme.Accent, theme.Contrast, theme.Feedback).Validated());
+        new(theme.Dark, new ThemeOptions(false, theme.Accent, theme.Contrast, theme.Feedback, theme.Style).Validated());
 
     internal SignInThemeSettings ToSignIn()
     {
         var resolved = Resolve();
         var options = resolved.Options.Validated();
-        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback, options.FollowWindows);
+        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback, options.FollowWindows, options.Style);
     }
 
     internal void CopyTo(Settings settings)
@@ -32,7 +32,14 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     }
 }
 
-enum ThemeInk { Neutral, Accent, Secondary, SecondarySurface, IconAccent, Letter, Function, Modifier, KeyEdge, Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress }
+enum ThemeInk
+{
+    Neutral, Accent, Secondary, SecondarySurface, IconAccent,
+    Letter, Function, Modifier, KeyEdge,
+    Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress,
+    Chassis, KeyWell, KeyWellEdge, KeySkirt, KeyModSkirt,
+    EscFace, EscSkirt, EscEdge, HomingMark, KeyPressedCavity
+}
 
 // Only explicitly marked brushes change. Warnings, status dots and drag indicators
 // retain their meanings even when a different accent is selected.
@@ -43,6 +50,8 @@ static class ThemePalette
         ThemeAccent.Lavender => "Lavendel", ThemeAccent.Petrol => "Petrol",
         ThemeAccent.Copper => "Koppar", ThemeAccent.Burgundy => "Vinröd", _ => "Skifferblå"
     };
+
+    internal static string StyleName(KeyboardStyle style) => style == KeyboardStyle.Retro ? "Retro" : "Obsidian";
 
     // Each selection stores one stable id. Both desktop and sign-in derive the pair
     // from it, including profiles and backups written before paired accents.
@@ -73,7 +82,34 @@ static class ThemePalette
                 ThemeAccent.Burgundy => Pair(0x812846, pair.Secondary),
                 _ => original
             };
+        bool retro = options.Style == KeyboardStyle.Retro;
+        if (ink == ThemeInk.Chassis) return retro ? Pair(0xE4DFD4, 0x24201C) : Pair(0xEAECEF, 0x161920);
+        if (ink == ThemeInk.KeyWell) return retro ? Pair(0xADA596, 0x110F0D) : Pair(0xC4C9D2, 0x090B0E);
+        if (ink == ThemeInk.KeyWellEdge) return retro ? Pair(0x968E7F, 0x302A24) : Pair(0xAEB5C0, 0x202630);
+        if (ink == ThemeInk.KeySkirt) return retro ? Pair(0xB5AC9D, 0x1A1613) : Pair(0xB6BCC6, 0x0E1116);
+        if (ink == ThemeInk.KeyModSkirt) return retro ? Pair(0x9E9586, 0x13100E) : Pair(0xA4ABB6, 0x0A0C10);
+        if (ink == ThemeInk.EscFace) return retro ? Pair(0xC54B3A, 0xBD4938) : Pair(0xC54B3A, 0xB84434);
+        if (ink == ThemeInk.EscSkirt) return Pair(0x822C20, 0x5C1C14);
+        if (ink == ThemeInk.EscEdge) return Pair(0x9E382A, 0xDF7B6D);
+        if (ink == ThemeInk.HomingMark) return retro ? Pair(0x968C7C, 0x807569) : Pair(0x8F97A3, 0x6A7587);
+        if (ink == ThemeInk.KeyPressedCavity) return dark ? Color.FromArgb(0x48, 0x00, 0x00, 0x00) : Color.FromArgb(0x22, 0x16, 0x1E, 0x26);
         if (ink is ThemeInk.Letter or ThemeInk.Function or ThemeInk.Modifier or ThemeInk.KeyEdge)
+        {
+            if (retro)
+            {
+                return (options.Contrast, ink) switch
+                {
+                    (KeyContrast.Soft, ThemeInk.KeyEdge) => Pair(0xC6BEB0, 0x443D35),
+                    (KeyContrast.Soft, ThemeInk.Letter) => Pair(0xF4EFE5, 0x332E29),
+                    (KeyContrast.Soft, _) => Pair(0xE2DCD0, 0x26211D),
+                    (KeyContrast.Strong, ThemeInk.KeyEdge) => Pair(0x6D6558, 0x9E9384),
+                    (KeyContrast.Strong, ThemeInk.Letter) => Pair(0xFFFFFF, 0x453E37),
+                    (KeyContrast.Strong, _) => Pair(0xD4CCBC, 0x2F2924),
+                    (KeyContrast.Standard, ThemeInk.KeyEdge) => Pair(0xB8B0A0, 0x524940),
+                    (KeyContrast.Standard, ThemeInk.Letter) => Pair(0xFAF7F0, 0x3A342E),
+                    _ => Pair(0xDDD6C8, 0x2B2621)
+                };
+            }
             return (options.Contrast, ink) switch
             {
                 (KeyContrast.Soft, ThemeInk.KeyEdge) => Pair(0xC4C5C1, 0x343C48),
@@ -82,8 +118,11 @@ static class ThemePalette
                 (KeyContrast.Strong, ThemeInk.KeyEdge) => Pair(0x636D77, 0xA1B2C7),
                 (KeyContrast.Strong, ThemeInk.Letter) => Pair(0xFFFFFF, 0x303A48),
                 (KeyContrast.Strong, _) => Pair(0xE4E6E9, 0x202935),
-                _ => original
+                (KeyContrast.Standard, ThemeInk.KeyEdge) => Pair(0xB5BBC4, 0x3F4856),
+                (KeyContrast.Standard, ThemeInk.Letter) => Pair(0xFDFDFE, 0x252A33),
+                _ => Pair(0xDDE0E6, 0x1C2028)
             };
+        }
         bool strong = options.Contrast == KeyContrast.Strong;
         var color = (ink, options.Feedback) switch
         {
