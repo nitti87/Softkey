@@ -220,14 +220,17 @@ sealed class EmojiPickerWindow : Window
             IsHitTestVisible = false
         };
 
-        closeButton = CreateCloseButton();
+        closeButton = SoftKeyButtonDesign.Close(Close);
+        closeButton.ToolTip = "Stäng (Esc)";
+        closeButton.MouseEnter += (_, _) => RefreshDragGripVisual();
+        closeButton.MouseLeave += (_, _) => RefreshDragGripVisual();
         closeButton.HorizontalAlignment = HorizontalAlignment.Right;
         closeButton.VerticalAlignment = VerticalAlignment.Center;
 
         var headerGrid = new Grid
         {
             Background = Brushes.Transparent,
-            Margin = new Thickness(SideInset, 0, 9, 0),
+            Margin = new Thickness(SideInset, 0, 6, 0),
             Children = { headerLeft, dragGripPill, closeButton }
         };
         dragHeaderHoverOverlay = new Border
@@ -797,34 +800,7 @@ sealed class EmojiPickerWindow : Window
 
     Button CreateClearSearchButton()
     {
-        var button = new Button
-        {
-            Width = 34,
-            Height = 34,
-            Margin = new Thickness(2, 0, 4, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Focusable = false,
-            ToolTip = "Rensa sökning",
-            Visibility = Visibility.Collapsed,
-            Template = SoftKeyButtonDesign.ButtonTemplate(6),
-            Content = new System.Windows.Shapes.Path
-            {
-                Data = Geometry.Parse("M 3,3 L 11,11 M 11,3 L 3,11"),
-                Width = 10,
-                Height = 10,
-                Stretch = Stretch.Uniform,
-                Stroke = SoftKeyPopupDesign.SecondaryText,
-                StrokeThickness = 1.5,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                IsHitTestVisible = false
-            }
-        };
-        AutomationProperties.SetName(button, "Rensa sökning");
-        button.MouseEnter += (_, _) => SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.ActionSurface);
-        button.MouseLeave += (_, _) => SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, Brushes.Transparent);
+        var button = SoftKeyButtonDesign.ClearSearch(34, new Thickness(2, 0, 4, 0));
         button.Click += (_, _) =>
         {
             Editor.Clear();
@@ -832,56 +808,6 @@ sealed class EmojiPickerWindow : Window
             SyncSearchFieldUi();
             RefreshList(resetPosition: true);
         };
-        return button;
-    }
-
-    Button CreateCloseButton()
-    {
-        var icon = new System.Windows.Shapes.Path
-        {
-            Data = Geometry.Parse("M 3,3 L 13,13 M 13,3 L 3,13"),
-            Width = 10,
-            Height = 10,
-            Stretch = Stretch.Uniform,
-            StrokeThickness = 1.75,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            IsHitTestVisible = false
-        };
-        icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Foreground))
-        {
-            RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1)
-        });
-
-        var button = new Button
-        {
-            Width = 36,
-            Height = 36,
-            Margin = new Thickness(0),
-            Cursor = Cursors.Arrow,
-            Background = Brushes.Transparent,
-            Foreground = SoftKeyPopupDesign.SecondaryText,
-            BorderBrush = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Content = icon,
-            Focusable = false,
-            ToolTip = "Stäng (Esc)",
-            Template = SoftKeyButtonDesign.ButtonTemplate(8)
-        };
-        AutomationProperties.SetName(button, "Stäng");
-        button.MouseEnter += (_, _) =>
-        {
-            RefreshDragGripVisual();
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyButtonDesign.DestructiveFace);
-            SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.OnAccentText);
-        };
-        button.MouseLeave += (_, _) =>
-        {
-            RefreshDragGripVisual();
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, Brushes.Transparent);
-            SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.SecondaryText);
-        };
-        button.Click += (_, _) => Close();
         return button;
     }
 

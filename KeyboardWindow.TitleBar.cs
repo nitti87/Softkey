@@ -20,12 +20,10 @@ partial class KeyboardWindow
     static readonly Brush DesktopWin11InnerRimBrush = SoftKeyTheme.Paint(Color.FromArgb(0x38, 0x85, 0x80, 0x75), Color.FromArgb(0x52, 0x8A, 0x9F, 0xBA));
     static readonly Brush DesktopWin10OuterRimBrush = SoftKeyTheme.Paint(0xB5B0A4, 0x627288);
     const double DesktopGripWidth = 44;
-    static readonly Brush TitleBarClosePressedBrush = SoftKeyButtonDesign.DestructivePressed;
     static readonly Geometry KeyboardOutlineGlyph = FrozenGeometry(
         "M 1.8,4.2 Q 1.8,3 3,3 H 13 Q 14.2,3 14.2,4.2 V 11.8 Q 14.2,13 13,13 H 3 Q 1.8,13 1.8,11.8 Z " +
         "M 4.2,6.2 H 5.4 M 7.4,6.2 H 8.6 M 10.6,6.2 H 11.8 M 5.2,10.2 H 10.8");
     static readonly Geometry MinimizeCaptionGlyph = FrozenGeometry("M 1,5.5 H 11");
-    static readonly Geometry CloseCaptionGlyph = FrozenGeometry("M 1.5,1.5 L 10.5,10.5 M 10.5,1.5 L 1.5,10.5");
     static readonly ControlTemplate TitleBarButtonTemplate = KeyButtonTemplate(cornerRadius: 7);
 
     StackPanel desktopTitleBar;
@@ -124,18 +122,18 @@ partial class KeyboardWindow
         };
         desktopTitleBarSurface.Children.Add(desktopTitleBarDragPill);
 
-        desktopMinimizeButton = CreateTitleBarCaptionButton("Minimera", MinimizeCaptionGlyph, destructive: false, OnDesktopMinimizeClick);
-        desktopCloseButton = CreateTitleBarCaptionButton("Stäng", CloseCaptionGlyph, destructive: true, OnDesktopCloseClick);
+        desktopMinimizeButton = CreateMinimizeButton();
+        desktopCloseButton = SoftKeyButtonDesign.Close(OnDesktopCloseClick);
         var captionButtons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 9, 0),
+            Margin = new Thickness(0, 0, 6, 0),
             Children =
             {
                 desktopMinimizeButton,
-                new FrameworkElement { Width = 4 },
+                new FrameworkElement { Width = 1 },
                 desktopCloseButton
             }
         };
@@ -281,8 +279,9 @@ partial class KeyboardWindow
         });
     }
 
-    Button CreateTitleBarCaptionButton(string label, Geometry glyph, bool destructive, Action onClick)
+    Button CreateMinimizeButton()
     {
+        const string label = "Minimera";
         var button = new Button
         {
             Width = 40,
@@ -303,7 +302,7 @@ partial class KeyboardWindow
             Width = 12,
             Height = 12,
             Stretch = Stretch.None,
-            Data = glyph,
+            Data = MinimizeCaptionGlyph,
             StrokeThickness = 1.5,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
@@ -319,19 +318,10 @@ partial class KeyboardWindow
 
         void ApplyState(bool hovered, bool pressed, bool animate = true)
         {
-            Brush nextBg = pressed
-                ? (destructive ? TitleBarClosePressedBrush : SoftKeyPopupDesign.ActionPressed)
-                : hovered
-                    ? (destructive ? SoftKeyButtonDesign.DestructiveFace : SoftKeyKeyDesign.AccentFace)
-                    : Brushes.Transparent;
-            Brush nextBorder = pressed
-                ? (destructive ? TitleBarClosePressedBrush : SoftKeyKeyDesign.SlateOutline)
-                : hovered
-                    ? (destructive ? SoftKeyButtonDesign.DestructiveFace : SoftKeyKeyDesign.SlateOutline)
-                    : Brushes.Transparent;
-            Brush nextFg = (hovered || pressed)
-                ? (destructive ? SoftKeyPopupDesign.OnAccentText : SoftKeyKeyDesign.SlateAccentText)
-                : SoftKeyPopupDesign.PrimaryText;
+            Brush nextBg = pressed ? SoftKeyPopupDesign.ActionPressed
+                : hovered ? SoftKeyKeyDesign.AccentFace : Brushes.Transparent;
+            Brush nextBorder = hovered || pressed ? SoftKeyKeyDesign.SlateOutline : Brushes.Transparent;
+            Brush nextFg = hovered || pressed ? SoftKeyKeyDesign.SlateAccentText : SoftKeyPopupDesign.PrimaryText;
             SoftKeyHoverTransition.Apply(button, BackgroundProperty, nextBg, animate);
             SoftKeyHoverTransition.Apply(button, BorderBrushProperty, nextBorder, animate);
             button.Foreground = nextFg;
@@ -341,7 +331,7 @@ partial class KeyboardWindow
         button.PreviewMouseLeftButtonDown += (_, _) => { if (button.IsEnabled) ApplyState(true, true, animate: false); };
         button.PreviewMouseLeftButtonUp += (_, _) => { if (button.IsEnabled) ApplyState(button.IsMouseOver, false); };
         button.MouseLeave += (_, _) => ApplyState(false, false);
-        button.Click += (_, _) => onClick();
+        button.Click += (_, _) => OnDesktopMinimizeClick();
         return button;
     }
 

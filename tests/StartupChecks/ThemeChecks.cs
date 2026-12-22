@@ -20,6 +20,31 @@ static partial class StartupChecks
             Check(Native.ApplyRoundedWindowFrame(handle, expected), "Windows accepts the keyboard border color");
     }
 
+    static void CheckWindowClose(Window window, string output, string name)
+    {
+        var button = Descendants<Button>(window).Single(b =>
+            System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CloseWindow");
+        var face = (Border)button.Template.FindName("CrossFace", button);
+        var glyph = (System.Windows.Shapes.Path)button.Template.FindName("CrossGlyph", button);
+        string label = $"{name}, dark={SoftKeyTheme.Dark}";
+        bool SizeIs(FrameworkElement el, double w, double h) =>
+            Math.Abs(el.ActualWidth - w) <= 0.5 && Math.Abs(el.ActualHeight - h) <= 0.5;
+        Check(button.IsVisible && SizeIs(button, 46, 36) && SizeIs(face, 40, 26) && SizeIs(glyph, 12, 12)
+            && glyph.StrokeThickness == 1.5 && !glyph.IsHitTestVisible && button.InputHitTest(new Point(1, 1)) != null
+            && System.Windows.Automation.AutomationProperties.GetName(button) == "Stäng",
+            $"shared close glyph, visible face and transparent target in {label}");
+        static Color Ink(Brush brush) => ((SolidColorBrush)brush).Color;
+        button.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
+        Pump(200);
+        Check(Ink(face.Background) == Ink(SoftKeyButtonDesign.DestructiveFace)
+            && Ink(glyph.Stroke) == Colors.White && SizeIs(face, 40, 26), $"red close hover in {label}");
+        if (output != null) Render(window, Path.Combine(output, $"{name}-kryss-{(SoftKeyTheme.Dark ? "morkt" : "ljust")}.png"));
+        button.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseLeaveEvent });
+        Pump(200);
+        Check(Ink(face.Background).A == 0 && Ink(glyph.Stroke) == Ink(SoftKeyPopupDesign.PrimaryText),
+            $"close returns to rest in {label}");
+    }
+
     static IEnumerable<Color> SymbolColors(Drawing drawing)
     {
         if (drawing is DrawingGroup group)
@@ -68,7 +93,8 @@ static partial class StartupChecks
                 var column = new StackPanel();
                 sheet.Children.Add(column);
                 var rings = new HashSet<Color>();
-                var details = new HashSet<Color>();
+                var amber = SoftKeyTheme.Rgb(dark ? 0xFFD04F : 0xE49700);
+                var wine = SoftKeyTheme.Rgb(dark ? 0xDE4969 : 0xAD1E47);
                 foreach (var accent in Enum.GetValues<ThemeAccent>())
                 {
                     var choice = new ThemeChoice(dark, new ThemeOptions(false, accent, default, default));
@@ -77,17 +103,19 @@ static partial class StartupChecks
                     SoftKeyTheme.Apply(choice);
                     if (output != null) CaptureSymbolRow(column, accent);
                     Color ring = ((SolidColorBrush)DragKeySymbols.AutoClickInk).Color;
-                    Color detail = ((SolidColorBrush)DragKeySymbols.ClickInk).Color;
-                    Check(sample.IsFrozen && before.Contains(ring) && before.Contains(detail)
-                        && before.SequenceEqual(SymbolColors(sample.Drawing)) && rings.Add(ring) && details.Add(detail),
+                    Check(((SolidColorBrush)DragKeySymbols.ClickInk).Color == amber
+                        && ((SolidColorBrush)DragKeySymbols.DragInk).Color == wine
+                        && sample.IsFrozen && before.Contains(ring) && before.Contains(amber) && before.Contains(wine)
+                        && before.SequenceEqual(SymbolColors(sample.Drawing)) && rings.Add(ring),
                         $"pending artwork and applied legend match for {accent}, dark={dark}");
                     foreach (bool compact in new[] { false, true })
                     {
                         bool Shows(DragKeySymbol symbol, Color expected) =>
                             SymbolColors(DragKeySymbols.Image(symbol, compact: compact).Drawing).Contains(expected);
                         Check(Shows(DragKeySymbol.AutoClick, ring) && Shows(DragKeySymbol.AutoClickPaused, ring)
-                            && Shows(DragKeySymbol.Undock, ring) && Shows(DragKeySymbol.RightClick, detail)
-                            && Shows(DragKeySymbol.DoubleClick, detail),
+                            && Shows(DragKeySymbol.Undock, ring) && Shows(DragKeySymbol.RightClick, amber)
+                            && Shows(DragKeySymbol.DoubleClick, amber) && Shows(DragKeySymbol.LeftDrag, wine)
+                            && Shows(DragKeySymbol.RightDrag, wine) && Shows(DragKeySymbol.MiddleDrag, wine),
                             $"cached symbols follow {accent}, dark={dark}, compact={compact}");
                     }
                     Check(drag.SequenceEqual(SymbolColors(DragKeySymbols.Image(DragKeySymbol.LeftDrag).Drawing))
@@ -335,6 +363,7 @@ static partial class StartupChecks
             Check(!cfg.DarkTheme && !SoftKeyTheme.Dark && surface.Color == SoftKeyTheme.Rgb(0xF4F3EF),
                 "profiles predating themes keep their light colors");
             var dialog = Open();
+            CheckWindowClose(dialog, output, "tema");
             Field<RadioButton>(dialog, "dark").IsChecked = true;
             Pump();
             Check(!SoftKeyTheme.Dark && !cfg.DarkTheme && Field<Button>(dialog, "apply").IsEnabled,
@@ -350,6 +379,7 @@ static partial class StartupChecks
             Check(cfg.DarkTheme && persisted.DarkTheme && persisted.DwellMs == 800 && surface.Color == SoftKeyTheme.Rgb(0x191D23),
                 "the live window and saved profile use the new palette and retain dwell time");
             Capture(dialog, "morkt-tema");
+            CheckWindowClose(dialog, output, "tema");
             var restored = new Settings();
             KeyboardBackupSection.From(persisted).ApplyTo(restored);
             Check(restored.DarkTheme, "keyboard backups retain the theme");
@@ -362,6 +392,7 @@ static partial class StartupChecks
             CheckThemeFrame(keyboard, 0x00887262);
             void CheckFrameHover(bool night)
             {
+                CheckWindowClose(keyboard, output, "tangentbord");
                 var grip = Field<Border>(keyboard, "desktopTitleBarDragPill");
                 var overlay = Field<Border>(keyboard, "desktopTitleBarHoverOverlay");
                 var titleSurface = Field<Grid>(keyboard, "desktopTitleBarSurface");
@@ -618,6 +649,29 @@ static partial class StartupChecks
                 previewToolbar.Refresh(true, MouseAction.Right, dragging: false, actionsAvailable: true);
                 Pump();
                 Capture(previewToolbar, "dragkey-klick-mork");
+                previewToolbar.SetSmallSize(true);
+                foreach (bool night in new[] { false, true })
+                {
+                    SoftKeyTheme.Apply(new ThemeChoice(night, new ThemeOptions(false, ThemeAccent.Copper, default, default)));
+                    var doubleButton = Field<DragKeyButton>(previewToolbar, "doubleClick");
+                    var dragButton = Field<DragKeyButton>(previewToolbar, "drag");
+                    var dot = Field<System.Windows.Shapes.Ellipse>(previewToolbar, "stateDot");
+                    previewToolbar.Refresh(true, MouseAction.Double, false, true);
+                    Pump();
+                    var clickEdge = doubleButton.BorderBrush;
+                    Check(dot.Fill == clickEdge && clickEdge == doubleButton.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty)
+                        && ((SolidColorBrush)clickEdge).Color == SoftKeyTheme.Rgb(night ? 0xFFD04F : 0x995F00),
+                        $"small DragKey uses amber for double-click selection and status, dark={night}");
+                    Capture(previewToolbar, night ? "dubbelklick-morkt" : "dubbelklick-ljust");
+                    previewToolbar.Refresh(true, MouseAction.Drag, false, true);
+                    Pump();
+                    Check(dot.Fill == dragButton.BorderBrush && dot.Fill != clickEdge
+                        && ((SolidColorBrush)dot.Fill).Color == SoftKeyTheme.Rgb(night ? 0xF37993 : 0xAD1E47),
+                        $"small DragKey uses wine for drag selection and status, dark={night}");
+                    Capture(previewToolbar, night ? "drag-morkt" : "drag-ljust");
+                }
+                SoftKeyTheme.Apply(true);
+                previewToolbar.SetSmallSize(false);
                 previewToolbar.Refresh(false, MouseAction.Left, dragging: false, actionsAvailable: true);
                 Pump();
                 Capture(previewToolbar, "dragkey-pausad-mork");
@@ -656,6 +710,7 @@ static partial class StartupChecks
             {
                 ShowOffscreen(emojiPicker);
                 Pump();
+                CheckWindowClose(emojiPicker, output, "emoji");
                 var emojiPill = Field<Border>(emojiPicker, "dragGripPill");
                 var emojiHoverOverlay = Field<Border>(emojiPicker, "dragHeaderHoverOverlay");
                 var emojiTopEdge = Field<Border>(emojiPicker, "dragHeaderTopEdgeHighlight");
@@ -674,6 +729,7 @@ static partial class StartupChecks
                     "leaving emoji picker title bar restores its resting dark appearance");
                 SoftKeyTheme.Apply(false);
                 Pump();
+                CheckWindowClose(emojiPicker, output, "emoji");
                 emojiPicker.SetTitleBarHoverForPreview(true);
                 Pump(200);
                 Check(emojiPill.Width == 48 && emojiHoverOverlay.Opacity == 1 && emojiTopEdge.Opacity >= 0.8

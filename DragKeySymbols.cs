@@ -9,8 +9,9 @@ static class DragKeySymbols
     public const double NormalCanvasSize = 22, CompactCanvasSize = 20;
     public const double Width = NormalCanvasSize, Height = NormalCanvasSize;
     internal static readonly Brush AutoClickInk = SoftKeyTheme.Paint(0x285879, 0x72B8EE, ThemeInk.IconAccent);
-    internal static readonly Brush ClickInk = SoftKeyTheme.Paint(0x506D89, 0x6B9FD0, ThemeInk.IconDetail);
-    internal static readonly Brush DragInk = SoftKeyTheme.Paint(0xA45E3C, 0xC78C6B);
+    // Click and hold are action cues. Only AutoClick follows the user's accent.
+    internal static readonly Brush ClickInk = SoftKeyTheme.Paint(0xE49700, 0xFFD04F);
+    internal static readonly Brush DragInk = SoftKeyTheme.Paint(0xAD1E47, 0xDE4969);
     static readonly Brush WarningInk = SoftKeyTheme.Paint(0x74333F, 0xDF6D62);
     static readonly DrawingImage[] Active = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, false)).ToArray();
     static readonly DrawingImage[] Paused = Enum.GetValues<DragKeySymbol>().Select(symbol => Draw(symbol, true)).ToArray();

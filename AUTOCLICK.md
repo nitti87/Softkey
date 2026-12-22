@@ -2,7 +2,7 @@
 
 ## Fokus och DragKey, 15 december 2026
 
-När skrivfönstret eller det aktiva fältet ändras under ett viloklick på en tangent startar väntetiden om. Högerklick och dubbelklick markeras med skifferblått. Dragknapparna markeras med kopparfärg som blir mörkare när musknappen hålls ned. Den korta linjen under symbolen visar vilken knapp som är vald.
+När skrivfönstret eller det aktiva fältet ändras under ett viloklick på en tangent startar väntetiden om. Högerklick och dubbelklick markeras med bärnstensgult. Dragknapparna markeras med vinrött och får en starkare bakgrund när musknappen hålls ned. Statuspunkten följer den valda funktionen. Den korta linjen under symbolen visar vilken knapp som är vald.
 
 Aktivt Autoklick visas med en pil i en öppen cirkel. När Autoklick pausas visas två lika breda streck i en cirkel och övriga knappar blir grå. Fristående DragKey visar valt läge i titelraden. Vid dockning visas en streckad ram och statusraden namnger kanten. När DragKey släpps sparas positionen i bakgrunden.
 

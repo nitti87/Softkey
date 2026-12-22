@@ -143,7 +143,6 @@ static class SavedSuggestionPickerDesign
     public const double CardMinHeight = 54.0;
     const double ListMaxHeight = 252.0;
     static readonly Style CardStyle = CreateCardStyle();
-    static readonly Style ClearButtonStyle = CreateClearButtonStyle();
 
     public static SavedSuggestionPickerChrome Configure(Window window, UIElement body, UIElement titleIcon = null)
     {
@@ -218,23 +217,8 @@ static class SavedSuggestionPickerDesign
             Text = placeholderText, Foreground = SoftKeyPopupDesign.ActionText, Opacity = 0.72, FontSize = 13,
             IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 8, 0)
         };
-        var clear = new Button
-        {
-            Style = ClearButtonStyle,
-            Width = 30, Height = 30, Margin = new Thickness(2, 0, 4, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Focusable = false, ToolTip = "Rensa sökning",
-            Visibility = Visibility.Collapsed,
-            Content = new Path
-            {
-                Data = Geometry.Parse("M 3,3 L 11,11 M 11,3 L 3,11"),
-                Width = 10, Height = 10, Stretch = Stretch.Uniform,
-                Stroke = SoftKeyPopupDesign.SecondaryText, StrokeThickness = 1.5,
-                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                IsHitTestVisible = false
-            }
-        };
-        AutomationProperties.SetName(clear, "Rensa sökning");
+        var clear = SoftKeyButtonDesign.ClearSearch(30, new Thickness(2, 0, 4, 0));
+        clear.Cursor = Cursors.Hand;
         clear.Click += (_, _) =>
         {
             search.Text = "";
@@ -467,35 +451,6 @@ static class SavedSuggestionPickerDesign
         };
         AutomationProperties.SetName(button, accessibleName);
         return button;
-    }
-
-    static Style CreateClearButtonStyle()
-    {
-        var style = new Style(typeof(Button));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
-        style.Setters.Add(new Setter(Control.CursorProperty, Cursors.Hand));
-        var template = new ControlTemplate(typeof(Button));
-        var border = new FrameworkElementFactory(typeof(Border), "Surface");
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
-        border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-        presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        border.AppendChild(presenter);
-        template.VisualTree = border;
-        template.Triggers.Add(new Trigger
-        {
-            Property = UIElement.IsMouseOverProperty, Value = true,
-            Setters = { new Setter(Border.BackgroundProperty, SoftKeyPopupDesign.MenuHover, "Surface") }
-        });
-        template.Triggers.Add(new Trigger
-        {
-            Property = Button.IsPressedProperty, Value = true,
-            Setters = { new Setter(Border.BackgroundProperty, SoftKeyPopupDesign.MenuPressed, "Surface") }
-        });
-        style.Setters.Add(new Setter(Control.TemplateProperty, template));
-        return style;
     }
 
     static Style CreateCardStyle()

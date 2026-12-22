@@ -292,9 +292,9 @@ sealed class DragKeyWindow : Window
     static readonly Brush FloatingTopSheenBrush = SoftKeyTheme.Paint(Color.FromArgb(0xA0, 255, 255, 255), Color.FromArgb(0x18, 255, 255, 255));
     static readonly Brush GripDotBrush = SoftKeyTheme.Paint(0x9A958C, 0xBFCDE0);
     static readonly Brush AccentFace = SoftKeyTheme.Paint(0xC5DDF0, 0x1F3B56, ThemeInk.Accent), AccentEdge = SoftKeyTheme.Paint(0x245982, 0x5C9ED4, ThemeInk.Accent);
-    static readonly Brush ClickFace = SoftKeyTheme.Paint(0xD6E3EF, 0x223E58, ThemeInk.Accent), ClickEdge = SoftKeyTheme.Paint(0x385472, 0x72B8EE, ThemeInk.Accent);
-    static readonly Brush DragFace = SoftKeyTheme.Paint(0xF3DFD2, 0x392C28), DragEdge = SoftKeyTheme.Paint(0x965030, 0xCE9370);
-    static readonly Brush HeldDragFace = SoftKeyTheme.Paint(0xEBCCB3, 0x4E3830), PausedDot = SoftKeyTheme.Paint(0x948F86, 0x7A8798);
+    static readonly Brush ClickFace = SoftKeyTheme.Paint(0xFFF0CA, 0x46381E), ClickEdge = SoftKeyTheme.Paint(0x995F00, 0xFFD04F);
+    static readonly Brush DragFace = SoftKeyTheme.Paint(0xFAE0E7, 0x442532), DragEdge = SoftKeyTheme.Paint(0xAD1E47, 0xF37993);
+    static readonly Brush HeldDragFace = SoftKeyTheme.Paint(0xF6C8D5, 0x592C3F), PausedDot = SoftKeyTheme.Paint(0x948F86, 0x7A8798);
     static readonly Brush PausedFace = SoftKeyTheme.Paint(0xE4E1DA, 0x1B2028), PausedEdge = SoftKeyTheme.Paint(0xCCC8BE, 0x2E3540),
         PausedText = SoftKeyTheme.Paint(0x8C8880, 0x8D99A9);
 

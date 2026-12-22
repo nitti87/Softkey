@@ -37,7 +37,7 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     }
 }
 
-enum ThemeInk { Neutral, Accent, Secondary, SecondarySurface, IconAccent, IconDetail, Letter, Function, Modifier, KeyEdge, Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress }
+enum ThemeInk { Neutral, Accent, Secondary, SecondarySurface, IconAccent, Letter, Function, Modifier, KeyEdge, Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress }
 
 // Only explicitly marked brushes change. Warnings, status dots and drag indicators
 // retain their meanings even when a different accent is selected.
@@ -69,19 +69,15 @@ static class ThemePalette
         var pair = PairFor(options.Accent, dark);
         if (ink == ThemeInk.Secondary) return SoftKeyTheme.Rgb(pair.Secondary);
         // Thin strokes need more saturation than the text ramp gives on dark surfaces.
-        // Keep the smaller mouse-button details distinct from the main ring.
-        if (ink is ThemeInk.IconAccent or ThemeInk.IconDetail)
-        {
-            bool detail = ink == ThemeInk.IconDetail;
+        if (ink == ThemeInk.IconAccent)
             return options.Accent switch
             {
-                ThemeAccent.Lavender => detail ? Pair(0x79609A, 0xB696E1) : Pair(0x65458B, pair.Secondary),
-                ThemeAccent.Petrol => detail ? Pair(0x256F71, 0x4AB3B1) : Pair(0x0C585A, pair.Secondary),
-                ThemeAccent.Copper => detail ? Pair(0x76511F, 0xECAF65) : Pair(0x853E1B, pair.Secondary),
-                ThemeAccent.Burgundy => detail ? Pair(0x9B4A6A, 0xE28AAE) : Pair(0x812846, pair.Secondary),
+                ThemeAccent.Lavender => Pair(0x65458B, pair.Secondary),
+                ThemeAccent.Petrol => Pair(0x0C585A, pair.Secondary),
+                ThemeAccent.Copper => Pair(0x853E1B, pair.Secondary),
+                ThemeAccent.Burgundy => Pair(0x812846, pair.Secondary),
                 _ => original
             };
-        }
         if (ink is ThemeInk.Letter or ThemeInk.Function or ThemeInk.Modifier or ThemeInk.KeyEdge)
             return (options.Contrast, ink) switch
             {

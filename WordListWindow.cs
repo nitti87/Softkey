@@ -17,7 +17,6 @@ class WordListWindow : Window
     const double PreferredBodyHeight = 448;
     const double WordRowHeight = 41;
     const string SearchIconOutline = "M 11.2,11.2 L 15,15 M 12.2,7.1 A 5.1,5.1 0 1 1 2,7.1 A 5.1,5.1 0 1 1 12.2,7.1";
-    const string ClearIconOutline = "M 4.5,4.5 L 13.5,13.5 M 13.5,4.5 L 4.5,13.5";
     const string PencilIconOutline = "M 11.8,3.2 L 14.8,6.2 L 6.2,14.8 H 3.2 V 11.8 Z M 10.2,4.8 L 13.2,7.8";
     const string TrashIconOutline = "M 3.5,5.5 H 14.5 M 6.8,5.5 V 3.8 Q 6.8,2.8 7.8,2.8 H 10.2 Q 11.2,2.8 11.2,3.8 V 5.5 M 4.8,5.5 L 5.5,14.5 Q 5.6,15.5 6.6,15.5 H 11.4 Q 12.4,15.5 12.5,14.5 L 13.2,5.5 M 7.7,8 V 13 M 10.3,8 V 13";
     const string CheckIconOutline = "M 3.5,9.2 L 7.5,13.2 L 14.5,5.2";
@@ -342,19 +341,7 @@ class WordListWindow : Window
     Border SearchField()
     {
         var content = new DockPanel();
-        var clear = new Button
-        {
-            Content = new Path
-            {
-                Data = Geometry.Parse(ClearIconOutline), Stroke = MutedText, StrokeThickness = 1.5,
-                Width = 11, Height = 11, Stretch = Stretch.Uniform,
-                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
-            },
-            Width = 26, Height = 26,
-            Margin = new Thickness(2), Focusable = false, ToolTip = "Rensa sökning",
-            Style = RowActionStyle(false), Visibility = Visibility.Collapsed
-        };
-        AutomationProperties.SetName(clear, "Rensa sökning");
+        var clear = SoftKeyButtonDesign.ClearSearch(SoftKeyButtonDesign.CrossHeight, new Thickness(2));
         clear.Click += (_, _) => { searchInput.Clear(); UpdateSearch(); searchInput.Focus(); };
         DockPanel.SetDock(clear, Dock.Right);
         content.Children.Add(clear);
@@ -647,9 +634,10 @@ class WordListWindow : Window
         save.SetValue(HeightProperty, 30.0);
         save.SetValue(MarginProperty, new Thickness(6, 0, 2, 0));
         editButtons.AppendChild(save);
-        var cancelEdit = RowIconAction(ClearIconOutline, MutedText,
-            "Avbryt redigeringen (Escape).", "Avbryt redigering av {0}", () => CancelEditing());
-        cancelEdit.SetValue(WidthProperty, 28.0);
+        var cancelEdit = RowAction("Avbryt redigeringen (Escape).", "Avbryt redigering av {0}", () => CancelEditing());
+        cancelEdit.SetValue(TemplateProperty, SoftKeyButtonDesign.CrossTemplate);
+        cancelEdit.SetBinding(ForegroundProperty, new Binding { Source = MutedText });
+        cancelEdit.SetValue(WidthProperty, SoftKeyButtonDesign.CrossWidth);
         cancelEdit.SetValue(HeightProperty, 28.0);
         cancelEdit.SetValue(MarginProperty, new Thickness(2, 0, 0, 0));
         editButtons.AppendChild(cancelEdit);
@@ -716,16 +704,7 @@ class WordListWindow : Window
     FrameworkElementFactory RowIconAction(string outline, Brush stroke, string tooltip, string accessibleName,
         Action action, bool primary = false)
     {
-        var button = new FrameworkElementFactory(typeof(Button));
-        button.SetValue(WidthProperty, 36.0);
-        button.SetValue(HeightProperty, 32.0);
-        button.SetValue(MarginProperty, new Thickness(3, 0, 3, 0));
-        button.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-        button.SetValue(FocusableProperty, false);
-        button.SetValue(ToolTipProperty, tooltip);
-        button.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(WordListItem.Word)) { StringFormat = accessibleName });
-        button.SetValue(StyleProperty, RowActionStyle(primary, outline == TrashIconOutline));
-
+        var button = RowAction(tooltip, accessibleName, action, primary, outline == TrashIconOutline);
         var glyph = new FrameworkElementFactory(typeof(Path));
         glyph.SetValue(Path.DataProperty, Geometry.Parse(outline));
         glyph.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding { Source = stroke });
@@ -737,6 +716,22 @@ class WordListWindow : Window
         glyph.SetValue(WidthProperty, 13.5);
         glyph.SetValue(HeightProperty, 13.5);
         button.AppendChild(glyph);
+
+        return button;
+    }
+
+    FrameworkElementFactory RowAction(string tooltip, string accessibleName, Action action,
+        bool primary = false, bool removal = false)
+    {
+        var button = new FrameworkElementFactory(typeof(Button));
+        button.SetValue(WidthProperty, 36.0);
+        button.SetValue(HeightProperty, 32.0);
+        button.SetValue(MarginProperty, new Thickness(3, 0, 3, 0));
+        button.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        button.SetValue(FocusableProperty, false);
+        button.SetValue(ToolTipProperty, tooltip);
+        button.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(WordListItem.Word)) { StringFormat = accessibleName });
+        button.SetValue(StyleProperty, RowActionStyle(primary, removal));
 
         button.AddHandler(Button.ClickEvent, new RoutedEventHandler((sender, e) =>
         {

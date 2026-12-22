@@ -2802,8 +2802,10 @@ static partial class StartupChecks
                 "the HeadMouse down button scrolls the telephone list and enables scrolling back up");
 
             search.Text = "MOBIL";
+            dialog.UpdateLayout();
             var clearButton = VisualDescendants<Button>(dialog).Single(b => AutomationProperties.GetName(b) == "Rensa sökning");
             Check(rows.Children.OfType<Button>().Count() == 1 && clearButton.IsVisible
+                && clearButton.Template == SoftKeyButtonDesign.CrossTemplate && clearButton.ActualWidth == 40
                 && !Field<StackPanel>(chrome, "pager").IsVisible,
                 "telephone suggestions are searchable by name regardless of case, reveal the clear button and hide pagination when all matches fit");
             clearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -4810,7 +4812,7 @@ static partial class StartupChecks
             && titleSurface.Background == SoftKeyPopupDesign.TitleBarSurface
             && Descendants<Button>(titleBar).Count() == 2
             && Math.Abs(minimizeButton.ActualWidth - 40) <= 0.5 && Math.Abs(minimizeButton.ActualHeight - 26) <= 0.5
-            && Math.Abs(closeButton.ActualWidth - 40) <= 0.5 && Math.Abs(closeButton.ActualHeight - 26) <= 0.5
+            && Math.Abs(closeButton.ActualWidth - 46) <= 0.5 && Math.Abs(closeButton.ActualHeight - 36) <= 0.5
             && AutomationProperties.GetName(minimizeButton) == "Minimera"
             && AutomationProperties.GetName(closeButton) == "Stäng",
             placement + ": custom Varm Sten title bar renders with Minimize and Close buttons and no Maximize button");
@@ -4900,9 +4902,15 @@ static partial class StartupChecks
                     Call(keyboard, "ApplyDragKeyButtons");
                     keyboard.Width = keyboard.MinWidth;
                     Pump();
-                    Check(dock.Parent == band && dock.TranslatePoint(default, band).X
-                        - menu.TranslatePoint(new Point(menu.ActualWidth, 0), band).X >= 12,
-                        $"the {(small ? "small" : "normal")} top dock keeps space beside the menu at minimum width");
+                    // At minimum width the normal toolbar may require a separate row below the menu.
+                    double menuEnd = menu.TranslatePoint(new Point(menu.ActualWidth, 0), band).X;
+                    var origin = dock.TranslatePoint(default, band);
+                    bool fits = menuEnd + 12 + dock.ActualWidth + DragKeyDocking.TopInset <= band.ActualWidth;
+                    Check(dock.IsVisible && origin.X >= 0 && origin.X + dock.ActualWidth <= band.ActualWidth + 0.5
+                        && (fits ? dock.Parent == band && origin.X - menuEnd >= 12
+                            : dock.Parent == Field<Grid>(keyboard, "dragKeyLayout") && origin.Y >= band.ActualHeight
+                                && origin.Y + dock.ActualHeight <= keys.TranslatePoint(default, band).Y + 0.5),
+                        $"the {(small ? "small" : "normal")} top dock fits {(fits ? "beside" : "below")} the menu at minimum width");
                 }
             }
             finally
@@ -5478,21 +5486,23 @@ static partial class StartupChecks
             Brush Mark(DragKeyButton button) => ((Border)button.Template.FindName("ActiveMark", button)).Background;
             toolbar.Refresh(true, MouseAction.Right, false, true);
             Check(Mark(clickButton) == clickButton.BorderBrush && Mark(leftIcon) == null
-                && ((SolidColorBrush)clickButton.Background).Color == Color.FromRgb(0xD6, 0xE3, 0xEF),
-                "an armed right click has a light slate face and a separate visible mark");
+                && ((SolidColorBrush)clickButton.Background).Color == Color.FromRgb(0xFF, 0xF0, 0xCA)
+                && ((SolidColorBrush)Mark(clickButton)).Color == Color.FromRgb(0x99, 0x5F, 0x00),
+                "an armed right click has a light amber face and a separate visible mark");
             var doubleButton = Field<DragKeyButton>(toolbar, "doubleClick");
             var clickFace = clickButton.Background;
             toolbar.Refresh(true, MouseAction.Double, false, true);
             Check(doubleButton.Background == clickFace && Mark(doubleButton) == doubleButton.BorderBrush
-                && Mark(clickButton) == null, "double click shares the slate palette and moves the active mark");
+                && Mark(clickButton) == null, "double click shares the amber palette and moves the active mark");
             toolbar.Refresh(true, MouseAction.Drag, false, true);
             Check(Mark(leftIcon) == leftIcon.BorderBrush && Mark(doubleButton) == null
-                && ((SolidColorBrush)leftIcon.Background).Color == Color.FromRgb(0xF3, 0xDF, 0xD2),
-                "the drag mark replaces the click mark and uses the copper color family");
+                && ((SolidColorBrush)leftIcon.Background).Color == Color.FromRgb(0xFA, 0xE0, 0xE7)
+                && ((SolidColorBrush)Mark(leftIcon)).Color == Color.FromRgb(0xAD, 0x1E, 0x47),
+                "the drag mark replaces the click mark and uses the wine color family");
             toolbar.Refresh(true, MouseAction.Drag, true, true);
             Check(Mark(leftIcon) == leftIcon.BorderBrush && leftIcon.IsEnabled && !clickButton.IsEnabled
-                && ((SolidColorBrush)leftIcon.Background).Color == Color.FromRgb(0xEB, 0xCC, 0xB3),
-                "a held drag keeps its mark and has a stronger copper face");
+                && ((SolidColorBrush)leftIcon.Background).Color == Color.FromRgb(0xF6, 0xC8, 0xD5),
+                "a held drag keeps its mark and has a stronger wine-colored face");
             toolbar.Refresh(false, MouseAction.Drag, false, true);
             Check(Mark(auto) == null && Mark(leftIcon) == null, "pause clears armed marks");
             Call(keyboard, "RefreshDragKey");

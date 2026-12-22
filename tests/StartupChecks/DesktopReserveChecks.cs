@@ -340,9 +340,9 @@ static partial class StartupChecks
             { RoutedEvent = UIElement.PreviewKeyDownEvent });
         Check(dialog.IsVisible && rebootChoice.IsVisible && reboots == 1, "Escape cancels confirmation without rebooting");
         Click(rebootChoice);
-        Click(Find(dialog, "×"));
+        Click(Descendants<Button>(dialog).Single(b => AutomationProperties.GetAutomationId(b) == "CloseWindow"));
         Check(dialog.IsVisible && rebootChoice.IsVisible && reboots == 1, "title close cancels the confirmation");
-        Click(Find(dialog, "Stäng"));
+        Click(Descendants<Button>(dialog).Single(b => Equals(b.Content, "Stäng")));
         Check(!dialog.IsVisible && reboots == 1, "close exits the choices without a restart");
         pending = new TaskCompletionSource<bool>();
         dialog = Open();

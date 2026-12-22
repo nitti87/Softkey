@@ -1,6 +1,9 @@
 using System;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Shapes;
 using System.Windows.Media;
 
 // Shared button appearance and placement for SoftKey popup windows.
@@ -86,27 +89,83 @@ static class SoftKeyButtonDesign
         return button;
     }
 
+    // Keep the visible face identical even where the surrounding hit area is taller.
+    internal const double CrossWidth = 40, CrossHeight = 26;
+    internal static readonly ControlTemplate CrossTemplate = CreateCrossTemplate();
+
+    static ControlTemplate CreateCrossTemplate()
+    {
+        var target = new FrameworkElementFactory(typeof(Border));
+        target.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        var face = new FrameworkElementFactory(typeof(Border), "CrossFace");
+        face.SetValue(FrameworkElement.WidthProperty, CrossWidth);
+        face.SetValue(FrameworkElement.HeightProperty, CrossHeight);
+        face.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        face.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        face.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+        face.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        face.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+        face.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
+
+        var cross = new FrameworkElementFactory(typeof(Path), "CrossGlyph");
+        cross.SetValue(Path.DataProperty, Geometry.Parse("M 1.5,1.5 L 10.5,10.5 M 10.5,1.5 L 1.5,10.5"));
+        cross.SetValue(FrameworkElement.WidthProperty, 12d);
+        cross.SetValue(FrameworkElement.HeightProperty, 12d);
+        cross.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        cross.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        cross.SetValue(Shape.StretchProperty, Stretch.None);
+        cross.SetValue(Shape.StrokeProperty, new TemplateBindingExtension(Control.ForegroundProperty));
+        cross.SetValue(Shape.StrokeThicknessProperty, 1.5);
+        cross.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
+        cross.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
+        cross.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        face.AppendChild(cross);
+        target.AppendChild(face);
+        return new ControlTemplate(typeof(Button)) { VisualTree = target };
+    }
+
     public static Button Close(Action close)
     {
         var button = new Button
         {
-            Content = "×", Width = 46, Height = 36, FontSize = 18,
-            Foreground = SoftKeyPopupDesign.PrimaryText,
-            Background = SoftKeyPopupDesign.TitleBarSurface, BorderBrush = Brushes.Transparent,
-            BorderThickness = new Thickness(0), Padding = new Thickness(0),
-            Focusable = false, ToolTip = "Stäng", Template = ButtonTemplate(7)
+            Width = 46, Height = 36, VerticalAlignment = VerticalAlignment.Center,
+            Cursor = Cursors.Arrow, Focusable = false, ToolTip = "Stäng",
+            Foreground = SoftKeyPopupDesign.PrimaryText, Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(0), Template = CrossTemplate
         };
+        AutomationProperties.SetName(button, "Stäng");
+        AutomationProperties.SetAutomationId(button, "CloseWindow");
+        void Paint(bool hovered, bool pressed = false)
+        {
+            Brush background = pressed ? DestructivePressed : hovered ? DestructiveFace : Brushes.Transparent;
+            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, background, animate: !pressed);
+            button.Foreground = hovered || pressed ? SoftKeyPopupDesign.OnAccentText : SoftKeyPopupDesign.PrimaryText;
+        }
+        button.MouseEnter += (_, _) => { if (button.IsEnabled) Paint(true, button.IsPressed); };
+        button.MouseLeave += (_, _) => Paint(false);
+        button.PreviewMouseLeftButtonDown += (_, _) => { if (button.IsEnabled) Paint(true, true); };
+        button.PreviewMouseLeftButtonUp += (_, _) => { if (button.IsEnabled) Paint(button.IsMouseOver); };
         button.Click += (_, _) => close();
-        button.MouseEnter += (_, _) =>
+        return button;
+    }
+
+    public static Button ClearSearch(double height, Thickness margin)
+    {
+        var button = new Button
         {
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, DestructiveFace);
-            SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.OnAccentText);
+            Width = CrossWidth, Height = height, Margin = margin,
+            VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed,
+            Focusable = false, ToolTip = "Rensa sökning", Template = CrossTemplate,
+            Background = Brushes.Transparent, Foreground = SoftKeyPopupDesign.SecondaryText,
+            BorderThickness = new Thickness(0)
         };
-        button.MouseLeave += (_, _) =>
-        {
-            SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty, SoftKeyPopupDesign.TitleBarSurface);
-            SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, SoftKeyPopupDesign.PrimaryText);
-        };
+        AutomationProperties.SetName(button, "Rensa sökning");
+        void Paint(bool hover, bool pressed = false) => SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty,
+            pressed ? SoftKeyPopupDesign.ActionPressed : hover ? SoftKeyPopupDesign.ActionSurface : Brushes.Transparent, !pressed);
+        button.MouseEnter += (_, _) => Paint(true, button.IsPressed);
+        button.MouseLeave += (_, _) => Paint(false);
+        button.PreviewMouseLeftButtonDown += (_, _) => Paint(true, true);
+        button.PreviewMouseLeftButtonUp += (_, _) => Paint(button.IsMouseOver);
         return button;
     }
 
