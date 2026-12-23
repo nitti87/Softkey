@@ -10260,7 +10260,7 @@ static partial class StartupChecks
                 for (int i = 0; i < 80 && (settingsWin.IsSaving || !tabs.IsEnabled); i++) Pump(25);
                 var savedSubtle = storage.Load("settings.json", new Settings());
                 Check(!savedSubtle.SecondaryAltGrSlateColor && !savedSubtle.SecondaryKeyLegendsHighContrast
-                    && digitTwo.GetValue(SoftKeyKeyDesign.BottomRightLegendBrushProperty) == SoftKeyKeyDesign.CornerLegendMonoStandard,
+                    && digitTwo.GetValue(SoftKeyKeyDesign.BottomRightLegendBrushProperty) == SoftKeyKeyDesign.LetterCornerLegendMonoStandard,
                     "selecting Diskret applies monochrome stone color for AltGr corners");
 
                 contrastCard.IsChecked = true;
