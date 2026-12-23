@@ -546,14 +546,19 @@ static partial class StartupChecks
                 Check(Resting(), $"clearing frame hover restores the resting frame, dark={night}");
 
                 var enter = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Single(p => p.Key.Label == "Enter");
-                Color EnterEdge(bool hover, bool pressed)
+                (Brush Fill, Brush Edge) EnterStyle(bool hover, bool pressed)
                 {
                     Call(keyboard, "UpdateKeyVisual", enter.Key, hover, pressed);
-                    return ((SolidColorBrush)enter.Value.BorderBrush).Color;
+                    return (enter.Value.Background, enter.Value.BorderBrush);
                 }
-                var normalEdge = EnterEdge(false, false);
-                Check(new[] { normalEdge, EnterEdge(true, false), EnterEdge(true, true) }.Distinct().Count() == 3
-                    && EnterEdge(false, false) == normalEdge, $"Enter has distinct resting, hover and click borders, dark={night}");
+                var normal = EnterStyle(false, false);
+                var hoveredEnter = EnterStyle(true, false);
+                var pressedEnter = EnterStyle(true, true);
+                Check(((SolidColorBrush)hoveredEnter.Fill).Color != ((SolidColorBrush)normal.Fill).Color
+                    && ((SolidColorBrush)hoveredEnter.Edge).Color == ((SolidColorBrush)normal.Edge).Color
+                    && ((SolidColorBrush)pressedEnter.Edge).Color != ((SolidColorBrush)normal.Edge).Color
+                    && ((SolidColorBrush)EnterStyle(false, false).Edge).Color == ((SolidColorBrush)normal.Edge).Color,
+                    $"Enter hover changes only the face while click updates the border, dark={night}");
                 var destructive = SoftKeyButtonDesign.Destructive("Test");
                 var original = ((SolidColorBrush)destructive.BorderBrush).Color;
                 destructive.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
@@ -580,7 +585,7 @@ static partial class StartupChecks
                     var button = key.Value;
                     double text = Ratio(button.Foreground, button.Background);
                     double border = Ratio(button.BorderBrush, button.Background);
-                    Check(text >= 4.5 && (!state.Item1 || border >= 3),
+                    Check(text >= 4.5 && (!state.Item2 || border >= 3),
                         $"dark {key.Key.Label}, hover={state.Item1}, pressed={state.Item2}: text {text:F2}, outline {border:F2}");
                     if (key.Key == symbol.Key)
                     {
@@ -596,9 +601,9 @@ static partial class StartupChecks
             Call(keyboard, "UpdateKeyVisual", keyTab.Key, true, false);
             Check(((SolidColorBrush)keyTab.Value.Background).Color == SoftKeyTheme.Rgb(0x38414F)
                 && ((SolidColorBrush)keyTab.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
-                && ((SolidColorBrush)keyTab.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x8394AB)
+                && ((SolidColorBrush)keyTab.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x525D6E)
                 && (bool)keyTab.Value.GetValue(SoftKeyKeyDesign.KeyHoveredProperty),
-                "dark mode modifier hover uses graphite with white text and crisp border");
+                "dark mode modifier hover changes only the face to graphite with white text and keeps the resting border");
             Call(keyboard, "UpdateKeyVisual", keyTab.Key, true, true);
             Check(((SolidColorBrush)keyTab.Value.Background).Color == SoftKeyTheme.Rgb(0x225D8E)
                 && ((SolidColorBrush)keyTab.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
@@ -610,9 +615,9 @@ static partial class StartupChecks
             Call(keyboard, "UpdateKeyVisual", keyA.Key, true, false);
             Check(((SolidColorBrush)keyA.Value.Background).Color == SoftKeyTheme.Rgb(0xE5EFF6)
                 && ((SolidColorBrush)keyA.Value.Foreground).Color == SoftKeyTheme.Rgb(0x194965)
-                && ((SolidColorBrush)keyA.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x5D85A8)
+                && ((SolidColorBrush)keyA.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0xD3D2CD)
                 && (bool)keyA.Value.GetValue(SoftKeyKeyDesign.KeyHoveredProperty),
-                "Obsidian dark PBT letter hover uses light-surface feedback with dark text and crisp border");
+                "Obsidian dark PBT letter hover changes only the face and keeps the resting border");
             Call(keyboard, "UpdateKeyVisual", keyS.Key, true, true);
             Check(((SolidColorBrush)keyS.Value.Background).Color == SoftKeyTheme.Rgb(0xC3D6E6)
                 && ((SolidColorBrush)keyS.Value.Foreground).Color == SoftKeyTheme.Rgb(0x194965)
@@ -987,7 +992,7 @@ static partial class StartupChecks
                 && letterScale != null && Math.Abs(letterScale.ScaleX - SoftKeyKeyDesign.PressScale) < 0.005
                 && letterShift != null && Math.Abs(letterShift.Y - SoftKeyKeyDesign.PressTravelY) < 0.05
                 && new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize) == letterHitBefore,
-                "the real 3D key plunges slightly and scales down on press while keeping its hitbox stationary");
+                "the real 3D key plunges smoothly on press while keeping its hitbox stationary");
             Check((bool)customF.Value.GetValue(SoftKeyKeyDesign.HomingKeyProperty)
                 && ((Border)customF.Value.Template.FindName("HomingBar", customF.Value)).Visibility == Visibility.Visible
                 && !(bool)customLetter.Value.GetValue(SoftKeyKeyDesign.HomingKeyProperty)
@@ -1011,6 +1016,42 @@ static partial class StartupChecks
             SoftKeyTheme.Apply(prevTheme);
             Pump(150);
             CheckMenuAndDialogIcons();
+            var darkWordDir = Directory.CreateTempSubdirectory("SoftKey-dark-words-");
+            var darkSavedTexts = new SavedTextStore(new JsonFileStorage(darkWordDir.FullName));
+            var darkWordList = new TabbedWordListWindow(() => new[] { "arbete", "hemma" }, _ => null, _ => null, (_, _) => null,
+                darkSavedTexts, false, false, _ => Task.FromResult<string>(null), true, _ => true);
+            try
+            {
+                ShowOffscreen(darkWordList);
+                Pump();
+                var list = (ListBox)typeof(WordListWindow).GetField("wordList", Fields).GetValue(darkWordList);
+                var titleText = (TextBlock)typeof(WordListWindow).GetField("listTitle", Fields).GetValue(darkWordList);
+                var inputBox = (TextBox)typeof(WordListWindow).GetField("wordInput", Fields).GetValue(darkWordList);
+                var item = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+                item.ApplyTemplate();
+                var rowPresenter = (ContentPresenter)item.Template.FindName("RowContent", item);
+                rowPresenter.ApplyTemplate();
+                var wordLabel = (TextBlock)list.ItemTemplate.FindName("WordLabel", rowPresenter);
+                Check(Ratio(wordLabel.Foreground, SoftKeyPopupDesign.CardSurface) >= 4.5
+                    && titleText.Foreground == SoftKeyPopupDesign.PrimaryText
+                    && inputBox.Foreground == SoftKeyPopupDesign.PrimaryText,
+                    "Ordlista renders readable text for words, headings and inputs in dark theme");
+                Capture(darkWordList, "ordlista-mork");
+                var wordTabs = Descendants<TabControl>(darkWordList).Single();
+                wordTabs.SelectedIndex = 1;
+                Pump();
+                var specPage = Field<SavedSuggestionsPage>(darkWordList, "specific");
+                Call(specPage, "OpenEditor", new object[] { null });
+                Pump();
+                var unselectedPill = Field<Dictionary<SavedTextKind, RadioButton>>(specPage, "kinds")[SavedTextKind.Password];
+                Check(Ratio(unselectedPill.Foreground, SoftKeyKeyDesign.TraySurface) >= 4.5,
+                    "Specifika förslag editor keeps unselected type pills readable in dark theme");
+            }
+            finally
+            {
+                darkWordList.Close();
+                darkWordDir.Delete(true);
+            }
             Call(keyboard, "OpenDragKeySettings");
             Pump();
             dragSettings = Field<DragKeySettingsWindow>(keyboard, "dragKeySettingsWin");

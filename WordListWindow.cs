@@ -23,8 +23,8 @@ class WordListWindow : Window
 
     static readonly Brush MutedText = SoftKeyPopupDesign.SecondaryText;
     static readonly Brush Accent = SoftKeyPopupDesign.Accent;
-    static readonly Brush SubtleInputSurface = SoftKeyKeyDesign.WindowSurface;
-    static readonly Brush RowDividerBrush = SoftKeyKeyDesign.ModifierFace;
+    static readonly Brush SubtleInputSurface = SoftKeyTheme.Paint(0xF7F5F0, 0x1B2028);
+    static readonly Brush RowDividerBrush = SoftKeyTheme.Paint(0xECE9E1, 0x363D47);
     static readonly Brush RowHoverBrush = SoftKeyPopupDesign.CardHoverSurface;
     static readonly Brush RowSelectedBrush = SoftKeyPopupDesign.ActionSurface;
 
@@ -35,9 +35,11 @@ class WordListWindow : Window
     readonly TextBox wordInput = new();
     readonly TextBox searchInput = new();
     readonly Border searchPanel = new() { Height = 0, Opacity = 0, Visibility = Visibility.Collapsed, ClipToBounds = true };
-    readonly Button searchButton = SoftKeyButtonDesign.Action("", primary: false, contentAlignment: HorizontalAlignment.Left);
+    readonly Button searchButton = SoftKeyButtonDesign.Action("", primary: false, contentAlignment: HorizontalAlignment.Left,
+        colors: new SoftKeyButtonDesign.ActionColors(SubtleInputSurface, MutedText, SoftKeyPopupDesign.CardBorder,
+            SoftKeyPopupDesign.CardHoverSurface, SoftKeyPopupDesign.ActionPressed));
     readonly TextBlock searchButtonLabel = new() { Text = "Sök bland ord…", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock listTitle = new() { Text = "Alla ord", FontSize = 13.5, FontWeight = FontWeights.SemiBold };
+    readonly TextBlock listTitle = new() { Text = "Alla ord", FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText };
     readonly TextBlock wordCount = new(), feedback = new(), emptyMessage = new();
     readonly Border feedbackToast;
     readonly SoftKeyListPager listPager = new();
@@ -78,6 +80,8 @@ class WordListWindow : Window
         inputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         inputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         wordInput.FontSize = 13;
+        wordInput.Foreground = SoftKeyPopupDesign.PrimaryText;
+        wordInput.CaretBrush = SoftKeyPopupDesign.PrimaryText;
         wordInput.BorderThickness = new Thickness(0);
         wordInput.Background = Brushes.Transparent;
         wordInput.Padding = new Thickness(9, 5, 9, 5);
@@ -182,8 +186,6 @@ class WordListWindow : Window
         searchButton.Height = 40;
         searchButton.Margin = new Thickness(0);
         searchButton.Padding = new Thickness(11, 0, 12, 0);
-        searchButton.Background = SubtleInputSurface;
-        searchButton.BorderBrush = SoftKeyPopupDesign.CardBorder;
         searchButton.Focusable = false;
         searchButton.ToolTip = "Sök i ordlistan";
         AutomationProperties.SetName(searchButton, "Sök i ordlistan");
@@ -210,6 +212,7 @@ class WordListWindow : Window
         });
 
         wordList.Background = Brushes.Transparent;
+        wordList.Foreground = SoftKeyPopupDesign.PrimaryText;
         wordList.BorderThickness = new Thickness(0);
         wordList.Padding = new Thickness(4, 2, 4, 4);
         wordList.FontSize = 13;
@@ -346,6 +349,8 @@ class WordListWindow : Window
         DockPanel.SetDock(clear, Dock.Right);
         content.Children.Add(clear);
         searchInput.FontSize = 13;
+        searchInput.Foreground = SoftKeyPopupDesign.PrimaryText;
+        searchInput.CaretBrush = SoftKeyPopupDesign.PrimaryText;
         searchInput.BorderThickness = new Thickness(0);
         searchInput.Background = Brushes.Transparent;
         searchInput.Padding = new Thickness(9, 5, 5, 5);
@@ -615,6 +620,7 @@ class WordListWindow : Window
         var content = new FrameworkElementFactory(typeof(Grid));
         var text = new FrameworkElementFactory(typeof(TextBlock), "WordLabel");
         text.SetBinding(TextBlock.TextProperty, new Binding(nameof(WordListItem.Word)));
+        text.SetValue(TextBlock.ForegroundProperty, SoftKeyPopupDesign.PrimaryText);
         text.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
         text.SetValue(MarginProperty, new Thickness(11, 6, 8, 6));
         text.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
@@ -650,6 +656,10 @@ class WordListWindow : Window
         editField.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
         editField.SetValue(HeightProperty, 32.0);
         var input = new FrameworkElementFactory(typeof(TextBox), "EditInput");
+        input.SetValue(Control.ForegroundProperty, SoftKeyPopupDesign.PrimaryText);
+        input.SetValue(TextBox.CaretBrushProperty, SoftKeyPopupDesign.PrimaryText);
+        input.SetValue(TextBox.SelectionBrushProperty, Accent);
+        input.SetValue(TextBox.SelectionTextBrushProperty, SoftKeyPopupDesign.OnAccentText);
         input.SetValue(BorderThicknessProperty, new Thickness(0));
         input.SetValue(BackgroundProperty, Brushes.Transparent);
         input.SetValue(PaddingProperty, new Thickness(8, 4, 6, 4));

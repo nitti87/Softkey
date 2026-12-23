@@ -21,6 +21,7 @@ static class ThemePreview
         var modKeyLine = new Pen(Ink(SoftKeyKeyDesign.ModKeyOutline), 1.15);
         var keySkirt = Ink(SoftKeyKeyDesign.KeySkirt);
         var modSkirt = Ink(SoftKeyKeyDesign.KeyModSkirt);
+        var baseRim = new Pen(Ink(SoftKeyKeyDesign.KeyBaseRim), 1.0);
         var escFace = Ink(SoftKeyKeyDesign.EscFace);
         var escSkirt = Ink(SoftKeyKeyDesign.EscSkirt);
         var homing = Ink(SoftKeyKeyDesign.HomingMark);
@@ -95,11 +96,12 @@ static class ThemePreview
                     bool shift = key.Label == "Sft", primary = key.Label == "Enter", esc = key.Label == "Esc";
                     bool letter = KeyboardLayout.IsPrintable(key) || key.Label == "Space";
                     var r = new Rect(x, y, unit * key.W - 5, 38);
-                    Box(primary ? enterSkirt : esc ? escSkirt : letter ? keySkirt : modSkirt, r, 6);
-                    var capRect = new Rect(r.X + 1.5, r.Y + (shift ? 2 : 0.75), r.Width - 3, r.Height - 4);
+                    Box(primary ? enterSkirt : esc ? escSkirt : letter ? keySkirt : modSkirt,
+                        new Rect(r.X, r.Y + 2, r.Width, r.Height - 2), 6, baseRim);
+                    var capRect = new Rect(r.X, r.Y + (shift ? 1.5 : 0), r.Width, r.Height - 4);
                     Box(primary ? enter : esc ? escFace : shift ? selected : letter ? letterKey : key.Mod ? modifierKey : functionKey,
-                        capRect, 5, shift ? active : esc ? null : letter ? keyLine : modKeyLine);
-                    Box(primary || esc || (!letter && choice.Dark) || (letter && !lightLetters) ? dishDark : dishLight, capRect, 4.5);
+                        capRect, 5.5, shift ? active : esc ? null : letter ? keyLine : modKeyLine);
+                    Box(primary || esc || (!letter && choice.Dark) || (letter && !lightLetters) ? dishDark : dishLight, capRect, 5);
                     string name = key.Label switch
                     {
                         "Sft" => "Shift", "Ctl" => "Ctrl", "Cap" => "Caps", "Win" => "⊞", "Menu" => "☰",
@@ -123,10 +125,10 @@ static class ThemePreview
                     x += unit * key.W;
                 }
                 var nav = new Rect(865, y, 56, 38);
-                Box(modSkirt, nav, 6);
-                var navCap = new Rect(nav.X + 1.5, nav.Y + 0.75, nav.Width - 3, nav.Height - 4);
-                Box(functionKey, navCap, 5, modKeyLine);
-                Box(choice.Dark ? dishDark : dishLight, navCap, 4.5);
+                Box(modSkirt, new Rect(nav.X, nav.Y + 2, nav.Width, nav.Height - 2), 6, baseRim);
+                var navCap = new Rect(nav.X, nav.Y, nav.Width, nav.Height - 4);
+                Box(functionKey, navCap, 5.5, modKeyLine);
+                Box(choice.Dark ? dishDark : dishLight, navCap, 5);
                 Label(new[] { "Ins", "Del", "Home", "End", "PgUp", "PgDn" }[i], navCap, 13, modText);
             }
             dc.DrawEllipse(dot, null, new Point(23, 386), 5, 5);

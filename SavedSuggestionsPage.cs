@@ -345,6 +345,7 @@ sealed class SavedSuggestionsPage : UserControl
                 Focusable = false,
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
+                Foreground = SoftKeyPopupDesign.SecondaryText,
                 Padding = new Thickness(6, 2, 6, 2),
                 Margin = new Thickness(kind == SavedTextKind.Email ? 0 : 2, 0, kind == SavedTextKind.Phone ? 0 : 2, 0),
                 Template = SegmentPillTemplate()
@@ -470,7 +471,7 @@ sealed class SavedSuggestionsPage : UserControl
         icon.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
         icon.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
         icon.SetValue(Shape.StretchProperty, Stretch.Uniform);
-        icon.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.Accent);
+        icon.SetValue(Shape.StrokeProperty, SoftKeyPopupDesign.IconAccent);
         icon.SetValue(Shape.StrokeThicknessProperty, 1.5);
         icon.SetValue(Shape.StrokeLineJoinProperty, PenLineJoin.Round);
         icon.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
@@ -801,6 +802,9 @@ sealed class SavedSuggestionsPage : UserControl
     {
         input.Height = 34;
         input.FontSize = 13;
+        input.Foreground = SoftKeyPopupDesign.PrimaryText;
+        if (input is TextBox tb) tb.CaretBrush = SoftKeyPopupDesign.PrimaryText;
+        else if (input is PasswordBox pb) pb.CaretBrush = SoftKeyPopupDesign.PrimaryText;
         input.Padding = new Thickness(9, 4, 9, 4);
         input.VerticalContentAlignment = VerticalAlignment.Center;
         input.BorderThickness = new Thickness(0);

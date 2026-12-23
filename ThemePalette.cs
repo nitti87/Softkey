@@ -42,7 +42,7 @@ enum ThemeInk
     LetterHoverText, LetterPressText, LetterHoverSkirt, LetterPressSkirt, LetterAltGr,
     LetterCornerStandard, LetterCornerHighContrast, LetterCornerAltGrStandard,
     LetterCornerAltGrHighContrast, LetterCornerMonoStandard,
-    Chassis, KeyWell, KeyWellEdge, KeySkirt, KeyModSkirt,
+    Chassis, KeyWell, KeyWellEdge, KeySkirt, KeyModSkirt, KeyBaseRim,
     SuggestionFace, SuggestionBorder,
     EscFace, EscSkirt, EscEdge, HomingMark, KeyPressedCavity
 }
@@ -96,8 +96,9 @@ static class ThemePalette
         if (ink == ThemeInk.Chassis) return retro ? Pair(0xEAE5DC, 0x25211D) : Pair(0xECEFF3, 0x232830);
         if (ink == ThemeInk.KeyWell) return retro ? Pair(0xC2BAB0, 0x12100E) : Pair(0xCFD5DF, 0x0D1015);
         if (ink == ThemeInk.KeyWellEdge) return retro ? Pair(0xAFA79B, 0x38322B) : Pair(0xBCC3CF, 0x333A46);
-        if (ink == ThemeInk.KeySkirt) return retro ? Pair(0xD4CEC2, 0x1C1815) : Pair(0xD3D8E1, 0xB3B2AC);
-        if (ink == ThemeInk.KeyModSkirt) return retro ? Pair(0xC3BCB0, 0x14110F) : Pair(0xC2C9D6, 0x141820);
+        if (ink == ThemeInk.KeySkirt) return retro ? Pair(0xC7BFB2, 0x1C1815) : Pair(0xC7CDD8, 0xB3B2AC);
+        if (ink == ThemeInk.KeyModSkirt) return retro ? Pair(0xB5ACA0, 0x14110F) : Pair(0xB5BDCC, 0x181F2A);
+        if (ink == ThemeInk.KeyBaseRim) return retro ? Pair(0x9B9182, 0x443D36) : Pair(0x9AA4B4, 0x344052);
         if (ink == ThemeInk.SuggestionFace) return retro ? Pair(0xE3DDD3, 0x1D1A17) : Pair(0xE4E9F1, 0x161A22);
         if (ink == ThemeInk.SuggestionBorder) return retro ? Pair(0xCFC8BC, 0x352F29) : Pair(0xCFD6E2, 0x2C3340);
         if (ink == ThemeInk.LetterText) return lightLetters ? SoftKeyTheme.Rgb(0x1D232A) : SoftKeyTheme.Rgb(0xF4F7FA);
@@ -146,15 +147,15 @@ static class ThemePalette
             return (options.Contrast, ink) switch
             {
                 (KeyContrast.Soft, ThemeInk.KeyEdge) => Pair(0xDFE3EA, 0xC9C8C3),
-                (KeyContrast.Soft, ThemeInk.ModKeyEdge) => Pair(0xD2D8E2, 0x3A4250),
+                (KeyContrast.Soft, ThemeInk.ModKeyEdge) => Pair(0xD2D8E2, 0x424C5B),
                 (KeyContrast.Soft, ThemeInk.Letter) => Pair(0xF7F8FA, 0xEAE9E4),
                 (KeyContrast.Soft, _) => Pair(0xE7EBF2, 0x262B35),
                 (KeyContrast.Strong, ThemeInk.KeyEdge) => Pair(0x7D8794, 0x858D98),
-                (KeyContrast.Strong, ThemeInk.ModKeyEdge) => Pair(0x6D7785, 0x7D8DA3),
+                (KeyContrast.Strong, ThemeInk.ModKeyEdge) => Pair(0x6D7785, 0x8493A8),
                 (KeyContrast.Strong, ThemeInk.Letter) => Pair(0xFFFFFF, 0xFFFFFF),
                 (KeyContrast.Strong, _) => Pair(0xD7DDE8, 0x353D4B),
                 (KeyContrast.Standard, ThemeInk.KeyEdge) => Pair(0xD9DEE6, 0xD3D2CD),
-                (KeyContrast.Standard, ThemeInk.ModKeyEdge) => Pair(0xC9D0DC, 0x464F5E),
+                (KeyContrast.Standard, ThemeInk.ModKeyEdge) => Pair(0xC9D0DC, 0x525D6E),
                 (KeyContrast.Standard, ThemeInk.Letter) => Pair(0xFFFFFF, 0xF4F3EF),
                 _ => Pair(0xE0E5EE, 0x2D333E)
             };

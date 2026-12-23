@@ -80,7 +80,7 @@ sealed class ThemeSamples : Viewbox
     UIElement BuildStyleShowcase()
     {
         bool lightLetters = ThemePalette.HasLightLetterKeys(choice);
-        Border ShowcaseKey(string label, double width, Brush face, Brush skirt, Brush edge, Brush text,
+        UIElement ShowcaseKey(string label, double width, Brush face, Brush skirt, Brush edge, Brush text,
             double fontSize = 18, bool homing = false, bool latched = false, bool darkCap = false)
         {
             var inner = new Grid
@@ -89,7 +89,7 @@ sealed class ThemeSamples : Viewbox
                 {
                     new Border
                     {
-                        CornerRadius = new CornerRadius(5),
+                        CornerRadius = new CornerRadius(6),
                         Background = darkCap ? SoftKeyKeyDesign.KeyFaceDishDark : SoftKeyKeyDesign.KeyFaceDishLight,
                         IsHitTestVisible = false
                     },
@@ -127,18 +127,23 @@ sealed class ThemeSamples : Viewbox
                     Margin = new Thickness(0, 0, 0, 5.5)
                 });
             }
+            var baseWall = new Border
+            {
+                CornerRadius = new CornerRadius(7), Background = skirt,
+                BorderBrush = Ink(SoftKeyKeyDesign.KeyBaseRim), BorderThickness = new Thickness(1, 0, 1, 1),
+                Margin = new Thickness(0, 2, 0, 0), IsHitTestVisible = false
+            };
             var top = new Border
             {
                 CornerRadius = new CornerRadius(7), Background = face,
-                BorderBrush = edge, BorderThickness = new Thickness(1.2),
-                Margin = latched ? new Thickness(3, 4, 3, 4) : new Thickness(3, 1.5, 3, 5.5),
+                BorderBrush = edge, BorderThickness = new Thickness(1),
+                Margin = latched ? new Thickness(0, 2, 0, 2) : new Thickness(0, 0, 0, 4),
                 Child = inner
             };
-            return new Border
+            return new Grid
             {
-                Width = width, Height = 68, CornerRadius = new CornerRadius(9),
-                Background = skirt, Margin = new Thickness(5, 0, 5, 0),
-                Child = top
+                Width = width, Height = 68, Margin = new Thickness(5, 0, 5, 0),
+                Children = { baseWall, top }
             };
         }
 
@@ -229,7 +234,7 @@ sealed class ThemeSamples : Viewbox
         return cluster;
     }
 
-    Border ClusterKey(string label, string altGr, Brush face, Brush skirt, Brush edge, Brush text, double fontSize, bool darkCap)
+    Grid ClusterKey(string label, string altGr, Brush face, Brush skirt, Brush edge, Brush text, double fontSize, bool darkCap)
     {
         var inner = new Grid
         {
@@ -237,7 +242,7 @@ sealed class ThemeSamples : Viewbox
             {
                 new Border
                 {
-                    CornerRadius = new CornerRadius(5),
+                    CornerRadius = new CornerRadius(6),
                     Background = darkCap ? SoftKeyKeyDesign.KeyFaceDishDark : SoftKeyKeyDesign.KeyFaceDishLight,
                     IsHitTestVisible = false
                 },
@@ -265,15 +270,23 @@ sealed class ThemeSamples : Viewbox
             });
         }
 
-        return new Border
+        return new Grid
         {
-            CornerRadius = new CornerRadius(9), Background = skirt,
-            Padding = new Thickness(2.5, 1.5, 2.5, 4.5),
-            Child = new Border
+            Children =
             {
-                CornerRadius = new CornerRadius(7), Background = face,
-                BorderBrush = edge, BorderThickness = new Thickness(1.3),
-                Child = inner
+                new Border
+                {
+                    CornerRadius = new CornerRadius(7), Background = skirt,
+                    BorderBrush = Ink(SoftKeyKeyDesign.KeyBaseRim), BorderThickness = new Thickness(1, 0, 1, 1),
+                    Margin = new Thickness(0, 2, 0, 0), IsHitTestVisible = false
+                },
+                new Border
+                {
+                    CornerRadius = new CornerRadius(7), Background = face,
+                    BorderBrush = edge, BorderThickness = new Thickness(1),
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Child = inner
+                }
             }
         };
     }
@@ -324,17 +337,27 @@ sealed class ThemeSamples : Viewbox
                 }
             };
 
+            var baseWall = new Border
+            {
+                Width = 104, Height = 82, CornerRadius = new CornerRadius(9),
+                Background = Ink(SoftKeyKeyDesign.KeySkirt),
+                BorderBrush = Ink(SoftKeyKeyDesign.KeyBaseRim),
+                BorderThickness = new Thickness(1, 0, 1, 1),
+                Margin = new Thickness(0, 4, 0, 0),
+                IsHitTestVisible = false
+            };
             var cap = states[i] = new Border
             {
-                Width = 104, Height = 86, CornerRadius = new CornerRadius(10),
-                BorderThickness = new Thickness(1.6), Background = Ink(SoftKeyKeyDesign.LetterKey),
+                Width = 104, Height = 80, CornerRadius = new CornerRadius(9),
+                BorderThickness = new Thickness(1), Background = Ink(SoftKeyKeyDesign.LetterKey),
                 BorderBrush = Ink(SoftKeyKeyDesign.KeyOutline),
+                Margin = new Thickness(0, 0, 0, 6),
                 RenderTransformOrigin = new Point(0.5, 0.5),
                 RenderTransform = new TransformGroup { Children = { new ScaleTransform(1, 1), new TranslateTransform(0, 0) } },
                 Child = inner
             };
 
-            var capHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Children = { cap } };
+            var capHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Children = { baseWall, cap } };
             if (i == 1)
             {
                 capHost.Children.Add(new Path
@@ -398,7 +421,7 @@ sealed class ThemeSamples : Viewbox
             bool hovered = (i == 1 && phase != 1) || (i == 2 && phase == 3);
             var key = states[i];
             var fill = pressed ? SoftKeyKeyDesign.LetterKeyFlash : hovered ? SoftKeyKeyDesign.LetterKeyHover : SoftKeyKeyDesign.LetterKey;
-            var edge = pressed ? SoftKeyKeyDesign.LetterKeyPressedBorder : hovered ? SoftKeyKeyDesign.LetterKeyHoverBorder : SoftKeyKeyDesign.KeyOutline;
+            var edge = pressed ? SoftKeyKeyDesign.LetterKeyPressedBorder : SoftKeyKeyDesign.KeyOutline;
             SoftKeyHoverTransition.Apply(key, Border.BackgroundProperty, Ink(fill));
             SoftKeyHoverTransition.Apply(key, Border.BorderBrushProperty, Ink(edge));
             stateLabels[i].Foreground = Ink(pressed ? SoftKeyKeyDesign.LetterKeyPressedText :
@@ -415,7 +438,7 @@ sealed class ThemeSamples : Viewbox
             scale.ScaleX = scale.ScaleY = targetScale;
             if (SystemParameters.ClientAreaAnimation && from != offset)
             {
-                var ease = pressed
+                var ease = pressed || SoftKeyKeyDesign.ReleaseBounceAmplitude <= 0
                     ? (IEasingFunction)new CubicEase { EasingMode = EasingMode.EaseOut }
                     : new BackEase { Amplitude = SoftKeyKeyDesign.ReleaseBounceAmplitude, EasingMode = EasingMode.EaseOut };
                 var dur = TimeSpan.FromMilliseconds(pressed ? 55 : SoftKeyKeyDesign.ReleaseDurationMs);

@@ -4176,7 +4176,7 @@ static partial class StartupChecks
             var tightBody = Body(tight);
             Vector VisibleGaps() => new(
                 tightBody.TranslatePoint(new Point(), roomyBody).X - roomyBody.ActualWidth,
-                roomyBody.TranslatePoint(new Point(), Body(upper)).Y - Body(upper).ActualHeight - Body(upper).Margin.Bottom);
+                roomyFace.TranslatePoint(new Point(), Body(upper)).Y - Body(upper).ActualHeight - Body(upper).Margin.Bottom);
             h.Value = v.Value = 12;
             f.Value = 75;
             Pump();
@@ -4339,7 +4339,7 @@ static partial class StartupChecks
             Pump();
             sample = Field<List<Button>>(dialog, "sampleKeys");
             Check(sample.All(key => key.Margin == new Thickness(2) && key.Template == normalTemplate
-                && key.Template.FindName("KeyFace", key) is Border face && face.CornerRadius.Equals(new CornerRadius(5))
+                && key.Template.FindName("KeyFace", key) is Border face && face.CornerRadius.Equals(new CornerRadius(7))
                 && key.Template.FindName("KeyEdge", key) is Border edge && edge.CornerRadius.Equals(new CornerRadius(7))),
                 "the simulator scales the selected minimum gaps at 120 percent and shows the shared rounded faces");
             var installedLayout = KeyboardLayoutSettings.ReadInstalled();

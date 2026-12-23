@@ -9,12 +9,12 @@ using System.Windows.Media;
 static class SoftKeyKeyDesign
 {
     public const double LegendTextScale = 1.14;
-    public const double PressTravelY = 2.6;
-    public const double PressScale = 0.982;
-    public const double LatchTravelY = 1.3;
-    public const double LatchScale = 0.991;
-    public const double ReleaseBounceAmplitude = 0.20;
-    public const int ReleaseDurationMs = 165;
+    public const double PressTravelY = 3.0;
+    public const double PressScale = 1.0;
+    public const double LatchTravelY = 1.5;
+    public const double LatchScale = 1.0;
+    public const double ReleaseBounceAmplitude = 0.0;
+    public const int ReleaseDurationMs = 110;
     public static readonly CornerRadius Radius = new(6);
     public static readonly DependencyProperty IndicatorBrushProperty = DependencyProperty.RegisterAttached(
         "IndicatorBrush", typeof(Brush), typeof(SoftKeyKeyDesign), new PropertyMetadata(null));
@@ -30,8 +30,9 @@ static class SoftKeyKeyDesign
     public static readonly Brush ChassisSurface = SoftKeyTheme.Paint(0xECEFF3, 0x232830, ThemeInk.Chassis);
     public static readonly Brush KeyWellSurface = SoftKeyTheme.Paint(0xCFD5DF, 0x0D1015, ThemeInk.KeyWell);
     public static readonly Brush KeyWellBorder = SoftKeyTheme.Paint(0xBCC3CF, 0x333A46, ThemeInk.KeyWellEdge);
-    public static readonly Brush KeySkirt = SoftKeyTheme.Paint(0xD3D8E1, 0xB3B2AC, ThemeInk.KeySkirt);
-    public static readonly Brush KeyModSkirt = SoftKeyTheme.Paint(0xC2C9D6, 0x141820, ThemeInk.KeyModSkirt);
+    public static readonly Brush KeySkirt = SoftKeyTheme.Paint(0xC7CDD8, 0xB3B2AC, ThemeInk.KeySkirt);
+    public static readonly Brush KeyModSkirt = SoftKeyTheme.Paint(0xB5BDCC, 0x181F2A, ThemeInk.KeyModSkirt);
+    public static readonly Brush KeyBaseRim = SoftKeyTheme.Paint(0x9AA4B4, 0x344052, ThemeInk.KeyBaseRim);
     public static readonly Brush KeySkirtBottomShadow = SoftKeyTheme.Paint(Color.FromArgb(0x38, 0x18, 0x16, 0x14), Color.FromArgb(0x78, 0x00, 0x00, 0x00));
     public static readonly Brush KeySkirtBevelLight = FrozenVerticalGradient(
         (0.0, Color.FromArgb(0x28, 255, 255, 255)),
@@ -44,15 +45,11 @@ static class SoftKeyKeyDesign
         (0.75, Color.FromArgb(0x14, 0, 0, 0)),
         (1.0, Color.FromArgb(0x3A, 0, 0, 0)));
     public static readonly Brush KeyFaceDishLight = FrozenVerticalGradient(
-        (0.0, Color.FromArgb(0x32, 255, 255, 255)),
-        (0.24, Color.FromArgb(0x00, 255, 255, 255)),
-        (0.78, Color.FromArgb(0x00, 0, 0, 0)),
-        (1.0, Color.FromArgb(0x12, 0x1C, 0x18, 0x14)));
+        (0.0, Color.FromArgb(14, 255, 255, 255)),
+        (1.0, Color.FromArgb(0, 255, 255, 255)));
     public static readonly Brush KeyFaceDishDark = FrozenVerticalGradient(
-        (0.0, Color.FromArgb(0x24, 255, 255, 255)),
-        (0.24, Color.FromArgb(0x00, 255, 255, 255)),
-        (0.76, Color.FromArgb(0x00, 0, 0, 0)),
-        (1.0, Color.FromArgb(0x26, 0, 0, 0)));
+        (0.0, Color.FromArgb(20, 255, 255, 255)),
+        (1.0, Color.FromArgb(0, 255, 255, 255)));
     public static readonly Brush EscFace = SoftKeyTheme.Paint(0xC24837, 0xC44A39, ThemeInk.EscFace);
     public static readonly Brush EscHover = SoftKeyTheme.Paint(0xAD3D2E, 0xD15645);
     public static readonly Brush EscPressed = SoftKeyTheme.Paint(0x903123, 0x9E3729);
@@ -141,7 +138,7 @@ static class SoftKeyKeyDesign
 
     public static readonly Brush KeySheenLightTopBorder = FrozenBrush(0xE8, 0xFF, 0xFF, 0xFF);
     public static readonly Brush KeySheenHoverTopBorder = FrozenBrush(0xF0, 0xFF, 0xFF, 0xFF);
-    public static readonly Brush KeySheenDarkTopBorder = FrozenBrush(0x38, 0xFF, 0xFF, 0xFF);
+    public static readonly Brush KeySheenDarkTopBorder = FrozenBrush(0x18, 0xFF, 0xFF, 0xFF);
 
     public static readonly Brush CornerLegendStandard = SoftKeyTheme.Paint(0x475768, 0xC8D4E1);
     public static readonly Brush CornerLegendHighContrast = SoftKeyTheme.Paint(0x2F2C27, 0xFFFFFF);
@@ -246,26 +243,20 @@ static class SoftKeyKeyDesign
         return surface;
     }
 
-    // Two-piece sculpted PBT keycap: outer tapered skirt fills the hit target while the
-    // inset concave top face plunges slightly into the cavity without shifting the hitbox.
+    // Solid full-width 3D keycap: base sits underneath with a crisp side/bottom rim while
+    // the full-width top face plunges cleanly downward without shifting the hitbox.
     public static FrameworkElementFactory RaisedTactile(FrameworkElementFactory cap, FrameworkElementFactory surface)
     {
         surface.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
         var skirt = new FrameworkElementFactory(typeof(Border), "KeyEdge");
         skirt.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(EdgeBrushProperty));
-        skirt.SetValue(Border.BorderBrushProperty, KeySkirtBottomShadow);
-        skirt.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
+        skirt.SetValue(Border.BorderBrushProperty, KeyBaseRim);
+        skirt.SetValue(Border.BorderThicknessProperty, new Thickness(1, 0, 1, 1));
         skirt.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
-        skirt.SetValue(FrameworkElement.MarginProperty, new Thickness(0));
+        skirt.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 2, 0, 0));
         skirt.SetValue(UIElement.IsHitTestVisibleProperty, false);
-        var skirtShade = new FrameworkElementFactory(typeof(Border), "KeySkirtShade");
-        skirtShade.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
-        skirtShade.SetValue(Border.BackgroundProperty, KeySkirtBevelLight);
-        skirtShade.SetValue(UIElement.IsHitTestVisibleProperty, false);
-        skirtShade.SetValue(Border.SnapsToDevicePixelsProperty, true);
-        skirt.AppendChild(skirtShade);
         surface.AppendChild(skirt);
-        cap.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 2, 3));
+        cap.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 0, 4));
         cap.SetValue(UIElement.RenderTransformOriginProperty, new Point(0.5, 0.5));
         surface.AppendChild(cap);
         return surface;
@@ -386,7 +377,7 @@ sealed class KeyboardKeySurface : Panel
 
             bool plunging = targetY > fromY;
             var duration = TimeSpan.FromMilliseconds(plunging ? 55 : SoftKeyKeyDesign.ReleaseDurationMs);
-            System.Windows.Media.Animation.IEasingFunction easing = plunging
+            System.Windows.Media.Animation.IEasingFunction easing = plunging || SoftKeyKeyDesign.ReleaseBounceAmplitude <= 0
                 ? new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
                 : new System.Windows.Media.Animation.BackEase { Amplitude = SoftKeyKeyDesign.ReleaseBounceAmplitude, EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
 
