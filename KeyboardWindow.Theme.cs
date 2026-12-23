@@ -63,6 +63,7 @@ partial class KeyboardWindow
         RefreshDesktopFrameTheme();
         if (!IsLoaded) return;
         foreach (var key in btn.Keys) UpdateKeyVisual(key);
+        if (phoneNumberKey != null) RefreshButtonVisual(phoneNumberKey, phoneNumberKey.IsMouseOver, phoneNumberKey.IsPressed);
         RefreshEmojiKeyVisual();
     }
 

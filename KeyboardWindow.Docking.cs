@@ -35,7 +35,7 @@ partial class KeyboardWindow
     {
         menuLayer.HorizontalAlignment = HorizontalAlignment.Left;
         menuLayer.VerticalAlignment = VerticalAlignment.Center;
-        desktopHeaderBand = new Grid { Background = SoftKeyKeyDesign.WindowSurface, Children = { menu } };
+        desktopHeaderBand = new Grid { Background = SoftKeyKeyDesign.ChassisSurface, Children = { menu } };
         ApplyDesktopMenuLayout(titleVisible: true);
         menuLayer.SizeChanged += (_, e) => { if (e.WidthChanged) UpdateDragKeyHostLocations(); };
         desktopHeaderBand.SizeChanged += (_, e) => { if (e.WidthChanged) UpdateDragKeyHostLocations(); };

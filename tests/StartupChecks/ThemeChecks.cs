@@ -467,8 +467,8 @@ static partial class StartupChecks
             var surface = (SolidColorBrush)SoftKeyKeyDesign.WindowSurface;
             var letter = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Single(pair => pair.Key.Label == "a").Value;
             var sample = (SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.LetterKey, true);
-            Check(sample.Color == SoftKeyTheme.Rgb(0x252A33) && ((SolidColorBrush)letter.Background).Color == SoftKeyTheme.Rgb(0xFDFDFE),
-                "the sample can draw a dark letter while the real key remains light");
+            Check(sample.Color == SoftKeyTheme.Rgb(0xF4F3EF) && ((SolidColorBrush)letter.Background).Color == SoftKeyTheme.Rgb(0xFFFFFF),
+                "the sample draws the Obsidian dark PBT letter while the real key remains light");
             Check(!cfg.DarkTheme && !SoftKeyTheme.Dark && surface.Color == SoftKeyTheme.Rgb(0xF4F3EF),
                 "profiles predating themes keep their light colors");
             var dialog = Open();
@@ -496,7 +496,7 @@ static partial class StartupChecks
             Pump();
             Check(keyboard.RenderSize == size && cfg.DarkTheme, "closing after Apply preserves both the theme and keyboard size");
             Check(((SolidColorBrush)letter.Background).Color == sample.Color &&
-                ((SolidColorBrush)letter.Foreground).Color == SoftKeyTheme.Rgb(0xF4F7FA),
+                ((SolidColorBrush)letter.Foreground).Color == SoftKeyTheme.Rgb(0x1D232A),
                 "the existing letter key matches the preview after Apply");
             CheckThemeFrame(keyboard, 0x00887262);
             void CheckFrameHover(bool night)
@@ -592,19 +592,34 @@ static partial class StartupChecks
             }
             var heldSet = Field<HashSet<KeyDef>>(keyboard, "held");
             var lockedSet = Field<HashSet<KeyDef>>(keyboard, "lockedModifiers");
+            var keyTab = keys.Single(p => p.Key.Label == "Tab");
+            Call(keyboard, "UpdateKeyVisual", keyTab.Key, true, false);
+            Check(((SolidColorBrush)keyTab.Value.Background).Color == SoftKeyTheme.Rgb(0x38414F)
+                && ((SolidColorBrush)keyTab.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
+                && ((SolidColorBrush)keyTab.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x8394AB)
+                && (bool)keyTab.Value.GetValue(SoftKeyKeyDesign.KeyHoveredProperty),
+                "dark mode modifier hover uses graphite with white text and crisp border");
+            Call(keyboard, "UpdateKeyVisual", keyTab.Key, true, true);
+            Check(((SolidColorBrush)keyTab.Value.Background).Color == SoftKeyTheme.Rgb(0x225D8E)
+                && ((SolidColorBrush)keyTab.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
+                && ((SolidColorBrush)keyTab.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x6CB6F0)
+                && ((SolidColorBrush)keyTab.Value.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty)).Color == SoftKeyTheme.Rgb(0x96D3FF)
+                && (bool)keyTab.Value.GetValue(SoftKeyKeyDesign.KeyPressedProperty),
+                "dark mode modifier click uses Alt C blue confirmation with light indicator and press shift");
+            Call(keyboard, "UpdateKeyVisual", keyTab.Key, false, false);
             Call(keyboard, "UpdateKeyVisual", keyA.Key, true, false);
-            Check(((SolidColorBrush)keyA.Value.Background).Color == SoftKeyTheme.Rgb(0x38414F)
-                && ((SolidColorBrush)keyA.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
-                && ((SolidColorBrush)keyA.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x8394AB)
+            Check(((SolidColorBrush)keyA.Value.Background).Color == SoftKeyTheme.Rgb(0xE5EFF6)
+                && ((SolidColorBrush)keyA.Value.Foreground).Color == SoftKeyTheme.Rgb(0x194965)
+                && ((SolidColorBrush)keyA.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x5D85A8)
                 && (bool)keyA.Value.GetValue(SoftKeyKeyDesign.KeyHoveredProperty),
-                "dark mode hover uses graphite with white text and crisp border");
+                "Obsidian dark PBT letter hover uses light-surface feedback with dark text and crisp border");
             Call(keyboard, "UpdateKeyVisual", keyS.Key, true, true);
-            Check(((SolidColorBrush)keyS.Value.Background).Color == SoftKeyTheme.Rgb(0x225D8E)
-                && ((SolidColorBrush)keyS.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
-                && ((SolidColorBrush)keyS.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x6CB6F0)
-                && ((SolidColorBrush)keyS.Value.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty)).Color == SoftKeyTheme.Rgb(0x96D3FF)
+            Check(((SolidColorBrush)keyS.Value.Background).Color == SoftKeyTheme.Rgb(0xC3D6E6)
+                && ((SolidColorBrush)keyS.Value.Foreground).Color == SoftKeyTheme.Rgb(0x194965)
+                && ((SolidColorBrush)keyS.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x285879)
+                && ((SolidColorBrush)keyS.Value.GetValue(SoftKeyKeyDesign.IndicatorBrushProperty)).Color == SoftKeyTheme.Rgb(0x194965)
                 && (bool)keyS.Value.GetValue(SoftKeyKeyDesign.KeyPressedProperty),
-                "dark mode click uses Alt C blue confirmation with light indicator and press shift");
+                "Obsidian dark PBT letter click uses readable dark text/indicator and press shift");
             Call(keyboard, "UpdateKeyVisual", keyEnter.Key, true, false);
             Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x2777B3),
                 "dark mode Enter hover visibly lifts");
@@ -959,7 +974,7 @@ static partial class StartupChecks
             var customCaps = customKeys.Single(k => k.Key.Label == "Cap");
             var customEnter = customKeys.Single(k => k.Key.Label == "Enter");
             Check(((SolidColorBrush)customEnter.Value.Background).Color != SoftKeyTheme.Rgb(0x23659A)
-                && ((SolidColorBrush)customLetter.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0xA1B2C7),
+                && ((SolidColorBrush)customLetter.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x858D98),
                 "accent and contrast reach existing keys");
             var letterHitBefore = new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize);
             Call(keyboard, "UpdateKeyVisual", customLetter.Key, true, true);
@@ -968,11 +983,11 @@ static partial class StartupChecks
             var letterScale = letterGroup?.Children[0] as ScaleTransform;
             var letterShift = letterGroup?.Children[1] as TranslateTransform;
             Check(((SolidColorBrush)customLetter.Value.Background).Color ==
-                ((SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.KeyFlash, new ThemeChoice(true, expected))).Color
-                && letterScale != null && Math.Abs(letterScale.ScaleX - 0.972) < 0.005
-                && letterShift != null && Math.Abs(letterShift.Y - 3.6) < 0.05
+                ((SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.LetterKeyFlash, new ThemeChoice(true, expected))).Color
+                && letterScale != null && Math.Abs(letterScale.ScaleX - SoftKeyKeyDesign.PressScale) < 0.005
+                && letterShift != null && Math.Abs(letterShift.Y - SoftKeyKeyDesign.PressTravelY) < 0.05
                 && new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize) == letterHitBefore,
-                "the real 3D key plunges 3.6 px and scales down on press while keeping its hitbox stationary");
+                "the real 3D key plunges slightly and scales down on press while keeping its hitbox stationary");
             Check((bool)customF.Value.GetValue(SoftKeyKeyDesign.HomingKeyProperty)
                 && ((Border)customF.Value.Template.FindName("HomingBar", customF.Value)).Visibility == Visibility.Visible
                 && !(bool)customLetter.Value.GetValue(SoftKeyKeyDesign.HomingKeyProperty)
@@ -1121,6 +1136,8 @@ static partial class StartupChecks
                 Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, choice);
                 if (Ratio(Ink(SoftKeyKeyDesign.KeyHoverText), Ink(SoftKeyKeyDesign.KeyHover)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.KeyPressedText), Ink(SoftKeyKeyDesign.KeyFlash)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.LetterKeyHoverText), Ink(SoftKeyKeyDesign.LetterKeyHover)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.LetterKeyPressedText), Ink(SoftKeyKeyDesign.LetterKeyFlash)) < 4.5
                     || Ratio(Ink(SoftKeyPopupDesign.GripHover), Ink(SoftKeyPopupDesign.TitleHover)) < 3
                     || Ratio(Ink(SoftKeyPopupDesign.EdgeHover), Ink(SoftKeyPopupDesign.TitleHover)) < 3
                     || Ratio(Ink(SoftKeyPopupDesign.PrimaryText), Ink(SoftKeyPopupDesign.TitleHover)) < 4.5
@@ -1130,14 +1147,16 @@ static partial class StartupChecks
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterHover)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterPressed)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.EscFace)) < 4.5
-                    || Ratio(Ink(SoftKeyKeyDesign.PrimaryText), Ink(SoftKeyKeyDesign.LetterKey)) < 4.5
-                    || Ratio(Ink(SoftKeyKeyDesign.SecondaryText), Ink(SoftKeyKeyDesign.FunctionKey)) < 4.5
-                    || Ratio(Ink(SoftKeyKeyDesign.SecondaryText), Ink(SoftKeyKeyDesign.ModifierKey)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.LetterKeyText), Ink(SoftKeyKeyDesign.LetterKey)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.ModKeyText), Ink(SoftKeyKeyDesign.FunctionKey)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.ModKeyText), Ink(SoftKeyKeyDesign.ModifierKey)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.HoverBorder), Ink(SoftKeyKeyDesign.KeyHover)) < 3
                     || Ratio(Ink(SoftKeyKeyDesign.KeyPressedBorder), Ink(SoftKeyKeyDesign.KeyFlash)) < 3
+                    || Ratio(Ink(SoftKeyKeyDesign.LetterKeyHoverBorder), Ink(SoftKeyKeyDesign.LetterKeyHover)) < 3
+                    || Ratio(Ink(SoftKeyKeyDesign.LetterKeyPressedBorder), Ink(SoftKeyKeyDesign.LetterKeyFlash)) < 3
                     || Ratio(Ink(SoftKeyKeyDesign.KeyActiveIndicator), Ink(SoftKeyKeyDesign.KeyFlash)) < 3
-                    || Ratio(Ink(SoftKeyKeyDesign.CornerLegendAltGrStandard), Ink(SoftKeyKeyDesign.KeyHover)) < 4.5
-                    || Ratio(Ink(SoftKeyKeyDesign.CornerLegendAltGrStandard), Ink(SoftKeyKeyDesign.LetterKey)) < 4.5)
+                    || Ratio(Ink(SoftKeyKeyDesign.LetterCornerLegendAltGrStandard), Ink(SoftKeyKeyDesign.LetterKeyHover)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.LetterCornerLegendAltGrStandard), Ink(SoftKeyKeyDesign.LetterKey)) < 4.5)
                     throw new Exception($"Low text contrast in {choice}");
                 combinations++;
             }

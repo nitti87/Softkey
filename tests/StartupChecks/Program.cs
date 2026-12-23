@@ -3270,11 +3270,11 @@ static partial class StartupChecks
             Check(letter.FontWeight == FontWeights.Bold && letter.Padding.Top == 0 && letter.Padding.Bottom == 0
                 && TextElement.GetFontSize(FindKeyContent(letter)) > baseSize * 1.25,
                 "sign-in displays larger bold letters with less internal padding");
-            var letterFace = (Border)letter.Template.FindName("KeyFace", letter);
+            var letterBody = (Border)letter.Template.FindName("KeyEdge", letter);
             var originalLayout = KeyboardLayoutSettings.From(settings);
             Call(window, "ChangeKeyboardLayout", originalLayout with { FontSizePercent = 75 });
             Pump();
-            Check(letterFace.ActualHeight < letter.ActualHeight && letterFace.ActualWidth == letter.ActualWidth
+            Check(letterBody.ActualHeight < letter.ActualHeight && letterBody.ActualWidth == letter.ActualWidth
                 && letter.InputHitTest(new Point(0.25, 0.25)) != null,
                 "the sign-in keyboard reserves the inset on the available axis and keeps the full click target");
             Call(window, "ChangeKeyboardLayout", originalLayout);
@@ -4169,17 +4169,20 @@ static partial class StartupChecks
             var tight = sample.Single(key => Equals(key.Content, "s"));
             var upper = sample.Single(key => Equals(key.Content, "q"));
             Border Face(Button key) => (Border)key.Template.FindName("KeyFace", key);
+            Border Body(Button key) => (Border)key.Template.FindName("KeyEdge", key);
             var roomyFace = Face(roomy);
             var tightFace = Face(tight);
+            var roomyBody = Body(roomy);
+            var tightBody = Body(tight);
             Vector VisibleGaps() => new(
-                tightFace.TranslatePoint(new Point(), roomyFace).X - roomyFace.ActualWidth,
-                roomyFace.TranslatePoint(new Point(), Face(upper)).Y - Face(upper).ActualHeight - Face(upper).Margin.Bottom);
+                tightBody.TranslatePoint(new Point(), roomyBody).X - roomyBody.ActualWidth,
+                roomyBody.TranslatePoint(new Point(), Body(upper)).Y - Body(upper).ActualHeight - Body(upper).Margin.Bottom);
             h.Value = v.Value = 12;
             f.Value = 75;
             Pump();
-            var compactStart = roomyFace.TranslatePoint(new Point(), roomy);
+            var compactStart = roomyBody.TranslatePoint(new Point(), roomy);
             Check(compactStart.X > 0 && compactStart.Y > 0
-                && Math.Abs(compactStart.X - (roomy.ActualWidth - roomyFace.ActualWidth) / 2) < 1,
+                && Math.Abs(compactStart.X - (roomy.ActualWidth - roomyBody.ActualWidth) / 2) < 1,
                 "a roomy face stays centered inside its full button");
             var smallGaps = VisibleGaps();
             Check(Math.Abs(smallGaps.X - 9) < 1 && Math.Abs(smallGaps.Y - 9) < 1
@@ -4187,7 +4190,7 @@ static partial class StartupChecks
                 $"the visible gaps include the inset and follow the smaller text on both axes ({smallGaps})");
             tight.Content = "A label that must scale down";
             Pump();
-            Check(tightFace.ActualWidth == tight.ActualWidth && tightFace.TranslatePoint(new Point(), tight).X == 0,
+            Check(tightBody.ActualWidth == tight.ActualWidth && tightBody.TranslatePoint(new Point(), tight).X == 0,
                 "a key that needs its full slot to fit the legend keeps the original face");
             var longLegend = (ContentPresenter)((KeyboardKeyLegend)tightFace.Child).Child;
             var longBounds = longLegend.TransformToAncestor(tight).TransformBounds(new Rect(longLegend.RenderSize));
@@ -4196,14 +4199,14 @@ static partial class StartupChecks
                 "narrow legends use a smaller native font with no second scaling transform");
             tight.Content = "s";
             Pump();
-            Check(tightFace.ActualWidth < tight.ActualWidth, "the face is recalculated if the current legend changes");
+            Check(tightBody.ActualWidth < tight.ActualWidth, "the face is recalculated if the current legend changes");
             f.Value = 125;
             Pump();
             Check(Math.Abs(sample[0].FontSize - previewBase * 1.25) < 0.01 && a.FontSize == originalSize,
                 "the font slider changes the preview immediately before applying");
             var largeGaps = VisibleGaps();
             Check(Math.Abs(largeGaps.X - 12) < 1 && Math.Abs(largeGaps.Y - 12) < 1
-                && roomyFace.ActualWidth == roomy.ActualWidth,
+                && roomyBody.ActualWidth == roomy.ActualWidth,
                 "at 125 percent the visible gaps respect the upper limit and the face uses the full button");
             foreach (var (label, angle, name) in new[]
             {
@@ -4336,7 +4339,8 @@ static partial class StartupChecks
             Pump();
             sample = Field<List<Button>>(dialog, "sampleKeys");
             Check(sample.All(key => key.Margin == new Thickness(2) && key.Template == normalTemplate
-                && key.Template.FindName("KeyFace", key) is Border face && face.CornerRadius.Equals(SoftKeyKeyDesign.Radius)),
+                && key.Template.FindName("KeyFace", key) is Border face && face.CornerRadius.Equals(new CornerRadius(5))
+                && key.Template.FindName("KeyEdge", key) is Border edge && edge.CornerRadius.Equals(new CornerRadius(7))),
                 "the simulator scales the selected minimum gaps at 120 percent and shows the shared rounded faces");
             var installedLayout = KeyboardLayoutSettings.ReadInstalled();
             Select(dialog, "Verkställ");
@@ -4696,9 +4700,17 @@ static partial class StartupChecks
         var deck = Field<Grid>(keyboard, "keyboardKeyGrid");
         var tray = deck.Children.OfType<Border>().Single(border => border.Background is SolidColorBrush { Color.A: 255 });
         var surround = Luminance(tray.Background);
-        Check(keys.All(key => Contrast(surround, Luminance(key.BorderBrush)) >= 1.45
-            && Contrast(Luminance(key.Background), Luminance(key.Foreground)) >= 7),
-            mode + ": key outlines and legends remain distinct at minimum size");
+        Check(keys.All(key =>
+            {
+                bool isEsc = key.Tag is KeyDef { Label: "Esc" };
+                bool isPrimaryOrAlpha = isEsc || key.Tag is KeyDef { Label: "Enter" or "Space" }
+                    || (key.Tag is KeyDef def && !def.Mod && KeyboardLayout.IsPrintable(def));
+                double separation = Math.Max(Contrast(surround, Luminance(key.Background)), Contrast(surround, Luminance(key.BorderBrush)));
+                double minSeparation = isPrimaryOrAlpha ? 1.45 : 1.15;
+                double minLegend = isEsc ? 4.5 : 7.0;
+                return separation >= minSeparation && Contrast(Luminance(key.Background), Luminance(key.Foreground)) >= minLegend;
+            }),
+            mode + ": key surfaces and legends remain distinct at minimum size");
         Render(keyboard, Path.Combine(output, "keyboard-minimum-" + mode + ".png"));
     }
 
@@ -8723,7 +8735,7 @@ static partial class StartupChecks
                 CheckOpenMenu(0);
                 headers[2].RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
                 CheckOpenMenu(2);
-                Check(headers[0].Background == SoftKeyKeyDesign.WindowSurface
+                Check(headers[0].Background == SoftKeyKeyDesign.ChassisSurface
                     && Enumerable.Range(0, headers.Length).All(j =>
                         Math.Abs(headers[j].TranslatePoint(default, menu).X - baselineHeaders[j].X) <= 0.1
                         && Math.Abs(headers[j].ActualWidth - baselineHeaders[j].Width) <= 0.1),

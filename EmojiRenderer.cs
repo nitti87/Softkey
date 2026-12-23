@@ -146,13 +146,13 @@ static class EmojiRenderer
         }
     }
 
-    public static BitmapSource Render(string symbol, double dipSize, double dpiScale, bool color)
+    public static BitmapSource Render(string symbol, double dipSize, double dpiScale, bool color, bool? darkSurface = null)
     {
         if (string.IsNullOrWhiteSpace(symbol)) return null;
         double safeDpi = double.IsFinite(dpiScale) && dpiScale > 0 ? dpiScale : 1.0;
         double safeDip = double.IsFinite(dipSize) && dipSize > 0 ? dipSize : 20.0;
         int pixelSize = Math.Clamp((int)Math.Round(safeDip * safeDpi * Supersample), 32, 256);
-        bool dark = !color && SoftKeyTheme.Dark;
+        bool dark = !color && (darkSurface ?? SoftKeyTheme.Dark);
         var key = (symbol, pixelSize, color, dark);
 
         lock (RenderLock)
@@ -168,9 +168,9 @@ static class EmojiRenderer
         }
     }
 
-    public static UIElement CreateVisual(string symbol, double dipSize, double dpiScale, bool color)
+    public static UIElement CreateVisual(string symbol, double dipSize, double dpiScale, bool color, bool? darkSurface = null)
     {
-        var source = Render(symbol, dipSize, dpiScale, color);
+        var source = Render(symbol, dipSize, dpiScale, color, darkSurface);
         if (source != null)
         {
             var image = new Image

@@ -503,7 +503,7 @@ partial class KeyboardWindow
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 22,
                 Foreground = SoftKeyKeyDesign.PrimaryText,
-                Background = SoftKeyKeyDesign.LetterKey,
+                Background = SoftKeyKeyDesign.PinDigitKey,
                 BorderBrush = SoftKeyKeyDesign.KeyOutline,
                 BorderThickness = new Thickness(1),
                 Margin = new Thickness(4),

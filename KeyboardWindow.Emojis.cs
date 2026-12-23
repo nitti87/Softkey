@@ -20,6 +20,7 @@ partial class KeyboardWindow
     string emojiKeyDisplayedSymbol;
     bool emojiKeyDisplayedColor;
     bool emojiKeyDisplayedDark;
+    bool emojiKeyDisplayedDarkSurface;
 
     bool IsDesktopEmojiKeyActive => !secureMode && cfg.EmojiKeyEnabled;
 
@@ -42,9 +43,11 @@ partial class KeyboardWindow
         double dpi = IsLoaded ? VisualTreeHelper.GetDpi(this).DpiScaleX : 1.0;
         string symbol = EmojiCatalog.NormalizeSymbol(cfg.EmojiKeySymbol);
         bool color = cfg.EmojiColorEnabled;
+        bool darkSurface = !ThemePalette.HasLightLetterKeys(SoftKeyTheme.Current);
         if (!force && Math.Abs(targetDip - emojiKeyIconDipSize) < 0.5 && Math.Abs(dpi - emojiKeyIconDpi) < 0.01
             && string.Equals(symbol, emojiKeyDisplayedSymbol, StringComparison.Ordinal)
-            && color == emojiKeyDisplayedColor && emojiKeyDisplayedDark == SoftKeyTheme.Dark)
+            && color == emojiKeyDisplayedColor && emojiKeyDisplayedDark == SoftKeyTheme.Dark
+            && emojiKeyDisplayedDarkSurface == darkSurface)
             return;
 
         emojiKeyIconDipSize = targetDip;
@@ -52,7 +55,8 @@ partial class KeyboardWindow
         emojiKeyDisplayedSymbol = symbol;
         emojiKeyDisplayedColor = color;
         emojiKeyDisplayedDark = SoftKeyTheme.Dark;
-        emojiKey.Content = EmojiRenderer.CreateVisual(symbol, targetDip, dpi, color);
+        emojiKeyDisplayedDarkSurface = darkSurface;
+        emojiKey.Content = EmojiRenderer.CreateVisual(symbol, targetDip, dpi, color, darkSurface);
     }
 
     void ApplyEmojiKeyVisuals(bool resizeWindow)
@@ -109,28 +113,35 @@ partial class KeyboardWindow
         if (emojiKey == null) return;
         bool open = emojiPickerWin?.IsVisible == true;
         bool isDepressed = hovered && pressed;
+        bool isLightSurface = ThemePalette.HasLightLetterKeys(SoftKeyTheme.Current);
 
         Brush background = open ? KeyHeld
-            : isDepressed ? KeyFlash
-            : hovered ? KeyHover
+            : isDepressed ? SoftKeyKeyDesign.LetterKeyFlash
+            : hovered ? SoftKeyKeyDesign.LetterKeyHover
             : KeyFace;
         Brush border = open ? SoftKeyKeyDesign.KeyHeldBorder
-            : isDepressed ? SoftKeyKeyDesign.KeyPressedBorder
-            : hovered ? SoftKeyKeyDesign.HoverBorder
+            : isDepressed ? SoftKeyKeyDesign.LetterKeyPressedBorder
+            : hovered ? SoftKeyKeyDesign.LetterKeyHoverBorder
             : KeyBorder;
-        Brush edge = open || isDepressed ? SoftKeyKeyDesign.PressedShadow
-            : hovered ? SoftKeyKeyDesign.HoverShadow
-            : KeyShadow;
+        Brush edge = open ? SoftKeyKeyDesign.HoverShadow
+            : isDepressed ? SoftKeyKeyDesign.LetterKeyPressedShadow
+            : hovered ? SoftKeyKeyDesign.LetterKeyHoverShadow
+            : SoftKeyKeyDesign.KeySkirt;
 
         emojiKey.Background = background;
-        emojiKey.Foreground = isDepressed ? SoftKeyKeyDesign.KeyPressedText : hovered ? SoftKeyKeyDesign.KeyHoverText : KeyText;
+        emojiKey.Foreground = open ? SoftKeyKeyDesign.SlateAccentText
+            : isDepressed ? SoftKeyKeyDesign.LetterKeyPressedText
+            : hovered ? SoftKeyKeyDesign.LetterKeyHoverText
+            : SoftKeyKeyDesign.LetterKeyText;
         emojiKey.BorderBrush = border;
         emojiKey.BorderThickness = new Thickness(1);
         emojiKey.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, edge);
-        emojiKey.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, open || isDepressed ? SoftKeyKeyDesign.KeyActiveIndicator : null);
+        emojiKey.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, open || isDepressed
+            ? (isLightSurface ? SoftKeyKeyDesign.LetterKeyPressedText : SoftKeyKeyDesign.KeyActiveIndicator)
+            : null);
         emojiKey.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isDepressed && !open);
         emojiKey.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, hovered && !isDepressed && !open);
-        emojiKey.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, false);
+        emojiKey.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, !isLightSurface);
     }
 
     void OpenEmojiSettings()

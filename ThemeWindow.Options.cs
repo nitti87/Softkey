@@ -421,7 +421,7 @@ sealed partial class ThemeWindow
             {
                 Background = face, BorderBrush = edge, BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(4),
-                Margin = latched ? new Thickness(1.5, 2.5, 1.5, 2.5) : new Thickness(1.5, 1, 1.5, 4),
+                Margin = latched ? new Thickness(1.5, 2, 1.5, 2) : new Thickness(1.5, 1, 1.5, 3),
                 Child = new TextBlock
                 {
                     Text = label, FontSize = 9, FontWeight = FontWeights.SemiBold, Foreground = ink,
@@ -442,9 +442,9 @@ sealed partial class ThemeWindow
             Children =
             {
                 MiniCap("Esc", 30, Sample(SoftKeyKeyDesign.EscFace), Sample(SoftKeyKeyDesign.EscSkirt), Sample(SoftKeyKeyDesign.EscBorder), Brushes.White),
-                MiniCap("1", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.PrimaryText)),
-                MiniCap("2", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.PrimaryText)),
-                MiniCap("3", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.PrimaryText))
+                MiniCap("1", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText)),
+                MiniCap("2", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText)),
+                MiniCap("3", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText))
             }
         };
         var row2 = new StackPanel
@@ -453,8 +453,8 @@ sealed partial class ThemeWindow
             Margin = new Thickness(0, 4, 0, 0),
             Children =
             {
-                MiniCap("Caps", 36, Sample(SoftKeyKeyDesign.ModifierKey), Sample(SoftKeyKeyDesign.KeyModSkirt), Sample(SoftKeyKeyDesign.SlateOutline), Sample(SoftKeyKeyDesign.SecondaryText), latched: true),
-                MiniCap("F", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.PrimaryText)),
+                MiniCap("Caps", 36, Sample(SoftKeyKeyDesign.ModifierKey), Sample(SoftKeyKeyDesign.KeyModSkirt), Sample(SoftKeyKeyDesign.ModKeyOutline), Sample(SoftKeyKeyDesign.ModKeyText), latched: true),
+                MiniCap("F", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText)),
                 MiniCap("Enter", 46, Sample(SoftKeyKeyDesign.EnterFace), Sample(SoftKeyKeyDesign.EnterShadow), Sample(SoftKeyKeyDesign.EnterBorder), Brushes.White)
             }
         };
@@ -579,7 +579,7 @@ sealed partial class ThemeWindow
     StackPanel StylePage()
     {
         var grid = new UniformGrid { Rows = 1, Columns = 2 };
-        grid.Children.Add(StyleCard(KeyboardStyle.Obsidian, "Obsidian", "Mattsvart anodiserat chassi och skålade PBT-tangenter med hög kontrast."));
+        grid.Children.Add(StyleCard(KeyboardStyle.Obsidian, "Obsidian", "Tvåtonade PBT-tangenter med hög kontrast och skarp materialkänsla."));
         grid.Children.Add(StyleCard(KeyboardStyle.Retro, "Retro", "Varm skandinavisk sten, klassisk terrakotta-Esc och mjuk materialkänsla."));
         var card = SoftKeySettingsDesign.Card(new StackPanel
         {

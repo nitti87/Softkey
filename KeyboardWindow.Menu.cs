@@ -238,7 +238,7 @@ partial class KeyboardWindow
         {
             Height = MinMenuRowHeight,
             Orientation = Orientation.Horizontal,
-            Background = SoftKeyKeyDesign.WindowSurface,
+            Background = SoftKeyKeyDesign.ChassisSurface,
             UseLayoutRounding = true,
             Visibility = secureMode ? Visibility.Collapsed : Visibility.Visible
         };
@@ -370,7 +370,7 @@ partial class KeyboardWindow
         {
             if (menuHeaders[i] == null) continue;
             bool active = i == openMenu;
-            SoftKeyHoverTransition.Apply(menuHeaders[i], BackgroundProperty, active ? ActiveMenu : SoftKeyKeyDesign.WindowSurface, animate: false);
+            SoftKeyHoverTransition.Apply(menuHeaders[i], BackgroundProperty, active ? ActiveMenu : SoftKeyKeyDesign.ChassisSurface, animate: false);
             menuHeaders[i].Foreground = !menuLayer.IsEnabled ? SystemColors.GrayTextBrush
                 : active ? ActiveMenuText : MenuText;
             SoftKeyHoverTransition.Apply(menuHeaders[i], BorderBrushProperty, active ? ActiveMenuBorder : Brushes.Transparent, animate: false);
@@ -383,7 +383,7 @@ partial class KeyboardWindow
         var button = new Button
         {
             Content = label, Foreground = MenuText,
-            Background = SoftKeyKeyDesign.WindowSurface, BorderBrush = Brushes.Transparent,
+            Background = SoftKeyKeyDesign.ChassisSurface, BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(1), Padding = new Thickness(9, 3, 9, 3),
             Margin = new Thickness(0, 1, 3, 1), FontSize = 13,
             FontWeight = FontWeights.SemiBold, Focusable = false, Template = MenuHeaderTemplate
@@ -406,7 +406,7 @@ partial class KeyboardWindow
             if (openMenu == index) RefreshTopBar();
             else
             {
-                SoftKeyHoverTransition.Apply(button, BackgroundProperty, SoftKeyKeyDesign.WindowSurface);
+                SoftKeyHoverTransition.Apply(button, BackgroundProperty, SoftKeyKeyDesign.ChassisSurface);
                 SoftKeyHoverTransition.Apply(button, BorderBrushProperty, Brushes.Transparent);
             }
         };
