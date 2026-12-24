@@ -26,9 +26,22 @@ sealed partial class ThemeWindow
     readonly List<Border> lightThumbEnters = new();
     readonly List<Border> darkThumbEnters = new();
     readonly List<(KeyboardStyle Style, RadioButton Radio, ContentControl ThumbHost, Action<bool> Repaint)> styleChips = new();
+    readonly Slider depth3DSlider = new();
+    TextBlock depth3DValueText;
+    Button depth3DDown, depth3DUp;
     TextBlock accentSubtitle;
     bool syncingAccents;
     bool syncingStyles;
+
+    static string Depth3DLabel(int percent) => percent switch
+    {
+        <= 0 => "Platt",
+        <= 20 => "Mycket mjuk",
+        <= 40 => "Mjuk",
+        <= 70 => "Standard",
+        <= 90 => "Tydlig",
+        _ => "Kraftig"
+    };
 
     static Path CheckGlyph(double size, Brush ink, double thickness = 2.0) => new()
     {
@@ -414,48 +427,85 @@ sealed partial class ThemeWindow
     Border BuildStyleThumbnail(KeyboardStyle style, ThemeChoice resolved)
     {
         var choice = resolved with { Options = resolved.Options with { Style = style } };
+        bool classic = style == KeyboardStyle.Classic;
+        var metrics = Key3DMetrics.FromPercent(resolved.Options.EffectiveDepth3D);
+        int thumbBase = metrics.BasePx == 0 ? 0 : Math.Max(1, (int)Math.Round(metrics.BasePx * 0.65));
+        double latchShift = thumbBase == 0 ? 0 : Math.Max(0.5, thumbBase * 0.45);
         Brush Sample(Brush brush) => SoftKeyTheme.Sample(brush, choice);
-        Border MiniCap(string label, double width, Brush face, Brush skirt, Brush edge, Brush ink, bool latched = false)
+        UIElement MiniCap(string label, double width, Brush face, Brush skirt, Brush edge, Brush ink,
+            bool latched = false, bool homing = false)
         {
+            var inner = new Grid
+            {
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = label, FontSize = 8.5, FontWeight = FontWeights.SemiBold, Foreground = ink,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                        Margin = homing ? new Thickness(0, -1.5, 0, 1.5) : new Thickness(0)
+                    }
+                }
+            };
+            if (homing)
+            {
+                inner.Children.Add(new Border
+                {
+                    Width = 7, Height = 1.2, CornerRadius = new CornerRadius(0.6),
+                    Background = Sample(SoftKeyKeyDesign.HomingMark),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, 0, 2.5)
+                });
+            }
+            var baseWall = new Border
+            {
+                Background = skirt, BorderBrush = Sample(SoftKeyKeyDesign.KeyBaseRim),
+                BorderThickness = thumbBase >= 2 ? new Thickness(1, 0, 1, 1) : new Thickness(0),
+                CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(0, thumbBase >= 2 ? 1.5 : 0.5, 0, 0),
+                Visibility = thumbBase > 0 ? Visibility.Visible : Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
             var top = new Border
             {
                 Background = face, BorderBrush = edge, BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(4),
-                Margin = latched ? new Thickness(1.5, 2, 1.5, 2) : new Thickness(1.5, 1, 1.5, 3),
-                Child = new TextBlock
-                {
-                    Text = label, FontSize = 9, FontWeight = FontWeights.SemiBold, Foreground = ink,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-                }
+                Margin = latched
+                    ? new Thickness(0, latchShift, 0, Math.Max(0, thumbBase - latchShift))
+                    : new Thickness(0, 0, 0, thumbBase),
+                Child = inner
             };
-            return new Border
+            return new Grid
             {
-                Width = width, Height = 26, CornerRadius = new CornerRadius(5),
-                Background = skirt, Margin = new Thickness(2, 0, 2, 0),
-                Child = top
+                Width = width, Height = 24, Margin = new Thickness(1.5, 0, 1.5, 0),
+                Children = { baseWall, top }
             };
         }
+
+        var escCap = classic
+            ? MiniCap("Esc", 26, Sample(SoftKeyKeyDesign.FunctionKey), Sample(SoftKeyKeyDesign.KeyModSkirt), Sample(SoftKeyKeyDesign.ModKeyOutline), Sample(SoftKeyKeyDesign.ModKeyText))
+            : MiniCap("Esc", 26, Sample(SoftKeyKeyDesign.EscFace), Sample(SoftKeyKeyDesign.EscSkirt), Sample(SoftKeyKeyDesign.EscBorder), Brushes.White);
 
         var row1 = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
             Children =
             {
-                MiniCap("Esc", 30, Sample(SoftKeyKeyDesign.EscFace), Sample(SoftKeyKeyDesign.EscSkirt), Sample(SoftKeyKeyDesign.EscBorder), Brushes.White),
-                MiniCap("1", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText)),
-                MiniCap("2", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText)),
-                MiniCap("3", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText))
+                escCap,
+                MiniCap("1", 22, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText)),
+                MiniCap("2", 22, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText)),
+                MiniCap("3", 22, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText))
             }
         };
         var row2 = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 4, 0, 0),
+            Margin = new Thickness(0, 3.5, 0, 0),
             Children =
             {
-                MiniCap("Caps", 36, Sample(SoftKeyKeyDesign.ModifierKey), Sample(SoftKeyKeyDesign.KeyModSkirt), Sample(SoftKeyKeyDesign.ModKeyOutline), Sample(SoftKeyKeyDesign.ModKeyText), latched: true),
-                MiniCap("F", 26, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText)),
-                MiniCap("Enter", 46, Sample(SoftKeyKeyDesign.EnterFace), Sample(SoftKeyKeyDesign.EnterShadow), Sample(SoftKeyKeyDesign.EnterBorder), Brushes.White)
+                MiniCap("Caps", 32, Sample(SoftKeyKeyDesign.ModifierKey), Sample(SoftKeyKeyDesign.KeyModSkirt), Sample(SoftKeyKeyDesign.ModKeyOutline), Sample(SoftKeyKeyDesign.ModKeyText), latched: true),
+                MiniCap("F", 22, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText), homing: !classic),
+                MiniCap("Enter", 41, Sample(SoftKeyKeyDesign.EnterFace), Sample(SoftKeyKeyDesign.EnterShadow), Sample(SoftKeyKeyDesign.EnterBorder), Brushes.White)
             }
         };
 
@@ -465,7 +515,7 @@ sealed partial class ThemeWindow
             BorderBrush = Sample(SoftKeyKeyDesign.KeyWellBorder),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(8, 7, 8, 7),
+            Padding = new Thickness(6, 6, 6, 6),
             Child = new StackPanel { Children = { row1, row2 } }
         };
 
@@ -475,7 +525,7 @@ sealed partial class ThemeWindow
             BorderBrush = Sample(SoftKeyKeyDesign.Outline),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(6),
+            Padding = new Thickness(5),
             IsHitTestVisible = false,
             Child = well
         };
@@ -491,6 +541,20 @@ sealed partial class ThemeWindow
                 host.Content = BuildStyleThumbnail(style, resolved);
                 radio.IsChecked = resolved.Options.Style == style;
                 repaint(false);
+            }
+            int depth = resolved.Options.EffectiveDepth3D;
+            depth3DSlider.Value = depth;
+            if (depth3DValueText != null)
+                depth3DValueText.Text = $"{depth} % · {Depth3DLabel(depth)}";
+            if (depth3DDown != null)
+            {
+                depth3DDown.IsEnabled = depth > ThemeOptions.MinDepth3D;
+                depth3DDown.Opacity = depth3DDown.IsEnabled ? 1 : 0.45;
+            }
+            if (depth3DUp != null)
+            {
+                depth3DUp.IsEnabled = depth < ThemeOptions.MaxDepth3D;
+                depth3DUp.Opacity = depth3DUp.IsEnabled ? 1 : 0.45;
             }
         }
         finally { syncingStyles = false; }
@@ -508,30 +572,30 @@ sealed partial class ThemeWindow
             CornerRadius = new CornerRadius(8), Background = OptionSelectedFill,
             Opacity = 0, IsHitTestVisible = false
         };
-        var check = CheckGlyph(11, SoftKeyPopupDesign.IconAccent, 2.2);
-        check.Margin = new Thickness(6, 1, 0, 0);
+        var check = CheckGlyph(10.5, SoftKeyPopupDesign.IconAccent, 2.2);
+        check.Margin = new Thickness(5, 1, 0, 0);
         check.VerticalAlignment = VerticalAlignment.Center;
 
         var thumbHost = new ContentControl { IsHitTestVisible = false };
         var titleRow = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 9, 0, 0),
+            Margin = new Thickness(0, 8, 0, 0),
             Children =
             {
-                new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center },
                 check
             }
         };
         var desc = new TextBlock
         {
-            Text = detail, FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText,
+            Text = detail, FontSize = 11, Foreground = SoftKeyPopupDesign.SecondaryText,
             TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-            Margin = new Thickness(2, 4, 2, 0)
+            Margin = new Thickness(1, 3, 1, 0)
         };
         var inner = new StackPanel
         {
-            Margin = new Thickness(10),
+            Margin = new Thickness(8),
             Children = { thumbHost, titleRow, desc }
         };
         var face = new Border
@@ -543,8 +607,8 @@ sealed partial class ThemeWindow
         var radio = new RadioButton
         {
             GroupName = nameof(KeyboardStyle), Template = OptionTemplate, Content = face,
-            Tag = style, IsChecked = pending.Options.Style == style, MinHeight = 160,
-            Margin = new Thickness(style == KeyboardStyle.Obsidian ? 0 : 5, 0, style == KeyboardStyle.Retro ? 0 : 5, 0),
+            Tag = style, IsChecked = pending.Options.Style == style, MinHeight = 136,
+            Margin = new Thickness(style == KeyboardStyle.Classic ? 0 : 4, 0, style == KeyboardStyle.Retro ? 0 : 4, 0),
             Foreground = SoftKeyPopupDesign.PrimaryText,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
         };
@@ -578,14 +642,83 @@ sealed partial class ThemeWindow
 
     StackPanel StylePage()
     {
-        var grid = new UniformGrid { Rows = 1, Columns = 2 };
-        grid.Children.Add(StyleCard(KeyboardStyle.Obsidian, "Obsidian", "Tvåtonade PBT-tangenter med hög kontrast och skarp materialkänsla."));
-        grid.Children.Add(StyleCard(KeyboardStyle.Retro, "Retro", "Varm skandinavisk sten, klassisk terrakotta-Esc och mjuk materialkänsla."));
-        var card = SoftKeySettingsDesign.Card(new StackPanel
+        var grid = new UniformGrid { Rows = 1, Columns = 3 };
+        grid.Children.Add(StyleCard(KeyboardStyle.Classic, "Klassisk", "SoftKeys ursprungliga utseende utan röd Esc."));
+        grid.Children.Add(StyleCard(KeyboardStyle.Obsidian, "Obsidian", "Tvåtonad kontrast med mörkt chassi."));
+        grid.Children.Add(StyleCard(KeyboardStyle.Retro, "Retro", "Varm skandinavisk sten och terrakotta-Esc."));
+        var styleCard = SoftKeySettingsDesign.Card(new StackPanel
         {
-            Children = { SectionCardHeader("Tangentbordsstil", "Tvådelade 3D-tangenter utan LED"), grid }
+            Children = { SectionCardHeader("Tangentbordsstil", "Välj utseende på tangenterna"), grid }
         });
-        return new StackPanel { Children = { card } };
+
+        int initialDepth = pending.Options.EffectiveDepth3D;
+        depth3DValueText = new TextBlock
+        {
+            Text = $"{initialDepth} % · {Depth3DLabel(initialDepth)}",
+            FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.ActionText
+        };
+        var valuePill = new Border
+        {
+            CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 2, 9, 2),
+            Background = SoftKeyPopupDesign.ActionSurface, BorderBrush = SoftKeyPopupDesign.ActionBorder,
+            BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center,
+            Child = depth3DValueText
+        };
+        var sliderHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 8), LastChildFill = false };
+        var sliderTitle = new TextBlock
+        {
+            Text = "3D-effekt på tangenterna", FontSize = 13.5, FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+        };
+        DockPanel.SetDock(sliderTitle, Dock.Left);
+        DockPanel.SetDock(valuePill, Dock.Right);
+        sliderHeader.Children.Add(sliderTitle);
+        sliderHeader.Children.Add(valuePill);
+
+        SoftKeySettingsDesign.ConfigureSlider(depth3DSlider, "3D-effekt", initialDepth,
+            ThemeOptions.MinDepth3D, ThemeOptions.MaxDepth3D, ThemeOptions.Depth3DStep);
+        depth3DDown = SoftKeySettingsDesign.CreateStepButton("−", "Minska 3D-effekt", () =>
+            depth3DSlider.Value = Math.Max(ThemeOptions.MinDepth3D, depth3DSlider.Value - ThemeOptions.Depth3DStep));
+        depth3DUp = SoftKeySettingsDesign.CreateStepButton("+", "Öka 3D-effekt", () =>
+            depth3DSlider.Value = Math.Min(ThemeOptions.MaxDepth3D, depth3DSlider.Value + ThemeOptions.Depth3DStep));
+        depth3DSlider.Margin = new Thickness(8, 0, 8, 0);
+        depth3DSlider.ValueChanged += (_, _) =>
+        {
+            if (syncingStyles) return;
+            Change(pending with { Options = (pending.Options with { Depth3D = (int)depth3DSlider.Value }).Validated() });
+        };
+
+        var rail = new DockPanel();
+        DockPanel.SetDock(depth3DDown, Dock.Left);
+        DockPanel.SetDock(depth3DUp, Dock.Right);
+        rail.Children.Add(depth3DDown);
+        rail.Children.Add(depth3DUp);
+        rail.Children.Add(depth3DSlider);
+
+        var scaleLabels = new Grid { Margin = new Thickness(44, 2, 44, 0) };
+        scaleLabels.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        scaleLabels.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        scaleLabels.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        TextBlock ScaleCaption(string text, HorizontalAlignment align) => new()
+        {
+            Text = text, FontSize = 10.5, Foreground = SoftKeyPopupDesign.SecondaryText, HorizontalAlignment = align
+        };
+        var leftLabel = ScaleCaption("Platt (0 %)", HorizontalAlignment.Left);
+        var midLabel = ScaleCaption("Standard (60 %)", HorizontalAlignment.Center);
+        var rightLabel = ScaleCaption("Kraftig (100 %)", HorizontalAlignment.Right);
+        Grid.SetColumn(midLabel, 1);
+        Grid.SetColumn(rightLabel, 2);
+        scaleLabels.Children.Add(leftLabel);
+        scaleLabels.Children.Add(midLabel);
+        scaleLabels.Children.Add(rightLabel);
+
+        var depthCard = SoftKeySettingsDesign.Card(new StackPanel
+        {
+            Children = { sliderHeader, rail, scaleLabels }
+        });
+        depthCard.Margin = new Thickness(0, 10, 0, 0);
+
+        return new StackPanel { Children = { styleCard, depthCard } };
     }
 
     static RadioButton Level<T>(string title, string detail, T value, T selected, UIElement glyph, Action choose,

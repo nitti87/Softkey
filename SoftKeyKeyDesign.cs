@@ -6,6 +6,48 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 
+internal readonly record struct Key3DMetrics(
+    int BasePx,
+    int EdgeTopMargin,
+    double PressTravelY,
+    double LatchTravelY,
+    double SheenOpacity)
+{
+    internal static Key3DMetrics FromPercent(int percent)
+    {
+        int p = Math.Clamp(percent, ThemeOptions.MinDepth3D, ThemeOptions.MaxDepth3D);
+        if (p <= 0) return new(0, 0, 0.0, 0.0, 0.0);
+        int basePx = p switch
+        {
+            <= 20 => 1,
+            <= 40 => 2,
+            <= 50 => 3,
+            <= 70 => 4,
+            <= 90 => 5,
+            _ => 6
+        };
+        int edgeTop = basePx == 1 ? 1 : 2;
+        double pressY = p switch
+        {
+            <= 10 => 0.8,
+            <= 20 => 1.0,
+            <= 30 => 1.5,
+            <= 40 => 1.8,
+            <= 50 => 2.3,
+            <= 60 => 3.0,
+            <= 70 => 3.3,
+            <= 80 => 4.0,
+            <= 90 => 4.3,
+            _ => 5.0
+        };
+        double latchY = Math.Round(pressY * 0.5, 1);
+        double sheen = Math.Min(1.0, p / 60.0);
+        return new(basePx, edgeTop, pressY, latchY, sheen);
+    }
+
+    internal static Key3DMetrics Current => FromPercent(SoftKeyTheme.Current.Options.EffectiveDepth3D);
+}
+
 static class SoftKeyKeyDesign
 {
     public const double LegendTextScale = 1.14;
@@ -125,6 +167,17 @@ static class SoftKeyKeyDesign
         "KeyLatched", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false, OnKeyTravelStateChanged));
     public static readonly DependencyProperty HomingKeyProperty = DependencyProperty.RegisterAttached(
         "HomingKey", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
+
+    internal static void RefreshTactile3D(Button button)
+    {
+        if (button?.Template != null
+            && button.Template.FindName("KeySurface", button) is KeyboardKeySurface surface
+            && surface.Tactile3D)
+        {
+            surface.ApplyDepth3D(SoftKeyTheme.Current.Options.EffectiveDepth3D);
+            surface.Update3DTravel(button);
+        }
+    }
 
     static void OnKeyTravelStateChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -337,12 +390,38 @@ sealed class KeyboardKeySurface : Panel
         set => SetValue(Tactile3DProperty, value);
     }
 
+    internal void ApplyDepth3D(int depthPercent)
+    {
+        if (!Tactile3D) return;
+        var m = Key3DMetrics.FromPercent(depthPercent);
+        if (InternalChildren.Count > 0 && InternalChildren[0] is Border skirt)
+        {
+            skirt.Visibility = m.BasePx > 0 ? Visibility.Visible : Visibility.Collapsed;
+            skirt.Margin = new Thickness(0, m.EdgeTopMargin, 0, 0);
+            skirt.BorderThickness = m.BasePx >= 2 ? new Thickness(1, 0, 1, 1) : new Thickness(0);
+        }
+        if (InternalChildren.Count > 1 && InternalChildren[1] is Border face)
+            face.Margin = new Thickness(0, 0, 0, m.BasePx);
+        if (InternalChildren.Count > 2 && InternalChildren[2] is Border sheen)
+        {
+            sheen.Margin = new Thickness(1, 1, 1, m.BasePx + 1);
+            sheen.Opacity = m.SheenOpacity;
+        }
+        if (InternalChildren.Count > 3 && InternalChildren[3] is Grid legendsOverlay)
+            legendsOverlay.Margin = new Thickness(1, 1, 1, m.BasePx + 1);
+        if (InternalChildren.Count > 4 && InternalChildren[4] is Border indicator)
+            indicator.Margin = new Thickness(0, 0, 0, m.BasePx + 2);
+        if (InternalChildren.Count > 5 && InternalChildren[5] is Border homing)
+            homing.Margin = new Thickness(0, 0, 0, m.BasePx + 2);
+    }
+
     internal void Update3DTravel(Button button)
     {
         if (!Tactile3D || button == null) return;
+        var m = Key3DMetrics.Current;
         bool isPressed = (bool)button.GetValue(SoftKeyKeyDesign.KeyPressedProperty);
         bool isLatched = !isPressed && (bool)button.GetValue(SoftKeyKeyDesign.KeyLatchedProperty);
-        double targetY = isPressed ? SoftKeyKeyDesign.PressTravelY : isLatched ? SoftKeyKeyDesign.LatchTravelY : 0.0;
+        double targetY = isPressed ? m.PressTravelY : isLatched ? m.LatchTravelY : 0.0;
         double targetScale = isPressed ? SoftKeyKeyDesign.PressScale : isLatched ? SoftKeyKeyDesign.LatchScale : 1.0;
         bool animate = IsLoaded && SystemParameters.ClientAreaAnimation;
 
@@ -398,7 +477,11 @@ sealed class KeyboardKeySurface : Panel
     protected override void OnVisualChildrenChanged(DependencyObject visualAdded, DependencyObject visualRemoved)
     {
         base.OnVisualChildrenChanged(visualAdded, visualRemoved);
-        if (Tactile3D && TemplatedParent is Button button) Update3DTravel(button);
+        if (Tactile3D && TemplatedParent is Button button)
+        {
+            ApplyDepth3D(SoftKeyTheme.Current.Options.EffectiveDepth3D);
+            Update3DTravel(button);
+        }
     }
 
     protected override Size MeasureOverride(Size availableSize)

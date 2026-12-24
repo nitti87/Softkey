@@ -140,6 +140,7 @@ partial class KeyboardWindow
         emojiKey.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isDepressed && !open);
         emojiKey.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, hovered && !isDepressed && !open);
         emojiKey.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, !isLightSurface);
+        SoftKeyKeyDesign.RefreshTactile3D(emojiKey);
     }
 
     void OpenEmojiSettings()

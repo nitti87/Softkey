@@ -218,11 +218,19 @@ function Initialize-SignInTheme {
             if ($settings.DarkTheme -isnot [bool] -and $null -eq $settings.Appearance) { continue }
             $dark = $settings.DarkTheme -is [bool] -and $settings.DarkTheme
             $appearance = $settings.Appearance
-            $accent = 0; $contrast = 0; $feedback = 0; $followWindows = $false
+            $accent = 0; $contrast = 0; $feedback = 0; $style = 0; $depthBits = 0; $followWindows = $false
             if ($null -ne $appearance) {
                 $accent = ConvertTo-ThemeEnumIndex $appearance.Accent @('Slate','Lavender','Petrol','Copper','Burgundy') 4
                 $contrast = ConvertTo-ThemeEnumIndex $appearance.Contrast @('Standard','Soft','Strong') 2
                 $feedback = ConvertTo-ThemeEnumIndex $appearance.Feedback @('Standard','Subtle','Clear') 2
+                $style = ConvertTo-ThemeEnumIndex $appearance.Style @('Obsidian','Retro','Classic') 2
+                if ($null -ne $appearance.Depth3D -and ($appearance.Depth3D -is [int] -or $appearance.Depth3D -is [long] -or $appearance.Depth3D -is [double])) {
+                    $clampedDepth = [Math]::Max(0.0, [Math]::Min(100.0, [double]$appearance.Depth3D))
+                    $snappedDepth = [int]([Math]::Round($clampedDepth / 10.0, [MidpointRounding]::AwayFromZero) * 10)
+                    if ($snappedDepth -ne 60) {
+                        $depthBits = ([int]($snappedDepth / 10) + 1) -shl 14
+                    }
+                }
                 if ($appearance.FollowWindows -is [bool] -and $appearance.FollowWindows) {
                     $followWindows = $true
                     $personalize = $user.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Themes\Personalize')
@@ -235,7 +243,7 @@ function Initialize-SignInTheme {
                     if ($null -ne $winAccent) { $accent = [int]$winAccent }
                 }
             }
-            $encoded = 0x1000 -bor ([int]$dark) -bor ($accent -shl 1) -bor ($contrast -shl 4) -bor ($feedback -shl 6)
+            $encoded = 0x1000 -bor ([int]$dark) -bor ($accent -shl 1) -bor ($contrast -shl 4) -bor ($feedback -shl 6) -bor ($style -shl 9) -bor $depthBits
             if ($followWindows) { $encoded = $encoded -bor 0x0100 }
             if ($installedTheme -isnot [int] -or $installedTheme -ne $encoded) {
                 $key.SetValue('Theme', $encoded, [Microsoft.Win32.RegistryValueKind]::DWord)

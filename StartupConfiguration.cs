@@ -148,7 +148,10 @@ sealed class StartupConfiguration
         {
             progress(new(5, "Kontrollerar installationen…"));
             installation.Validate(desired.Login, desired.StartsOnDesktop);
-            if (desired.Login && request.Theme is { } theme)
+            var requestedTheme = request.Theme is { } reqTheme
+                ? reqTheme with { Depth3D = ThemeOptions.NormalizeDepth3D(reqTheme.Depth3D) }
+                : (SignInThemeSettings?)null;
+            if (desired.Login && requestedTheme is { } theme)
             {
                 if (!theme.IsValid) throw new InvalidOperationException("Ogiltigt tema för Windows-inloggningen.");
                 if (ReadTheme() != theme)
@@ -233,8 +236,8 @@ sealed class StartupConfiguration
             progress(new(90, "Kontrollerar inställningarna…"));
             var actual = Read(includeLegacyRun: false);
             if (!desired.Matches(actual) || RegisteredBeforeSignIn != desired.Login
-                || (desired.Login && request.Theme.HasValue && ReadTheme() != request.Theme)
-                || (desired.Login && request.Theme is { FollowWindows: true } follow
+                || (desired.Login && requestedTheme.HasValue && ReadTheme() != requestedTheme)
+                || (desired.Login && requestedTheme is { FollowWindows: true } follow
                     && (store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveDarkValue)
                         != new StartupValue(follow.Dark ? 1 : 0, RegistryValueKind.DWord)
                         || store.Read(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath, SignInThemeSettings.LiveAccentValue)

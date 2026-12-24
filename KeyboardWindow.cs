@@ -138,7 +138,7 @@ partial class KeyboardWindow : Window
             - (secureMode ? StatusRowHeight - SignInFullBottomSpacing : 0);
         Height = Math.Clamp(initialHeight, MinHeight, Math.Max(MinHeight, workArea.Height));
         RestoreDragKeyResizeReference();
-        Background = WindowSurface;
+        Background = secureMode ? SoftKeyKeyDesign.ChassisSurface : WindowSurface;
         Foreground = SoftKeyPopupDesign.PrimaryText;
         FontFamily = new FontFamily("Segoe UI");
         UseLayoutRounding = true;
@@ -336,7 +336,9 @@ partial class KeyboardWindow : Window
         bool isHovered = hovered ?? button.IsMouseOver;
         bool isPressed = pressed ?? button.IsPressed;
         bool isEnter = key.Label == "Enter";
-        bool isEsc = key.Label == "Esc";
+        bool isEscKey = key.Label == "Esc";
+        bool isClassic = SoftKeyTheme.Current.Options.Style == KeyboardStyle.Classic;
+        bool isEsc = isEscKey && !isClassic;
         bool isHeld = DisplayModifier(key);
         bool isLocked = isHeld && (EmojiSearch?.IsLocked(key) ?? lockedModifiers.Contains(key));
         bool isSelected = isHeld || mouseWin?.IsChordModifierSelected(key) == true;
@@ -349,9 +351,10 @@ partial class KeyboardWindow : Window
         bool isLightAlpha = isAlphaOrSpace && ThemePalette.HasLightLetterKeys(SoftKeyTheme.Current);
         bool isDark = isEnter || isEsc || isLocked || (!isLightAlpha && SoftKeyTheme.Dark);
         var style = keyBaseStyle[key];
-        Brush background = style.Background;
-        Brush foreground = DisplayModifier("AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
-            ? AltGrValueColor : style.Foreground;
+        Brush background = isEscKey ? (isEsc ? SoftKeyKeyDesign.EscFace : SoftKeyKeyDesign.FunctionKey) : style.Background;
+        Brush foreground = isEscKey ? (isEsc ? Brushes.White : SoftKeyKeyDesign.ModKeyText)
+            : DisplayModifier("AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
+                ? AltGrValueColor : style.Foreground;
         Brush border = isEnter ? SoftKeyKeyDesign.EnterBorder : isEsc ? SoftKeyKeyDesign.EscBorder
             : isAlphaOrSpace ? KeyBorder : SoftKeyKeyDesign.ModKeyOutline;
         Brush indicator = null;
@@ -409,6 +412,8 @@ partial class KeyboardWindow : Window
         button.SetValue(SoftKeyKeyDesign.KeyLatchedProperty, isLatched);
         button.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, isHovered && !isDepressed && !isLocked && !isSelected);
         button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, isDark);
+        if (key.Label is "f" or "j") button.SetValue(SoftKeyKeyDesign.HomingKeyProperty, !isClassic);
+        SoftKeyKeyDesign.RefreshTactile3D(button);
     }
 
     void SyncCapsLock()
@@ -772,6 +777,7 @@ partial class KeyboardWindow : Window
             button.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isDepressed);
             button.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, hovered && !isDepressed);
             button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, SoftKeyTheme.Dark);
+            SoftKeyKeyDesign.RefreshTactile3D(button);
             return;
         }
         string text = button.Content as string ?? (button.Content as TextBlock)?.Text;
@@ -1256,12 +1262,13 @@ partial class KeyboardWindow : Window
             : printableOrSpace ? KeyFace : SoftKeyKeyDesign.FunctionKey;
         button.BorderBrush = printableOrSpace ? KeyBorder : SoftKeyKeyDesign.ModKeyOutline;
         button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, printableOrSpace ? SoftKeyKeyDesign.KeySkirt : SoftKeyKeyDesign.KeyModSkirt);
-        if (k.Label is "f" or "j") button.SetValue(SoftKeyKeyDesign.HomingKeyProperty, true);
+        bool isClassic = SoftKeyTheme.Current.Options.Style == KeyboardStyle.Classic;
+        if (k.Label is "f" or "j") button.SetValue(SoftKeyKeyDesign.HomingKeyProperty, !isClassic);
         if (printableOrSpace && k.Fg == null)
             button.Foreground = SoftKeyKeyDesign.LetterKeyText;
-        else if (!printableOrSpace && k.Label != "Enter" && k.Label != "Esc" && k.Fg == null)
+        else if (!printableOrSpace && k.Label != "Enter" && (k.Label != "Esc" || isClassic) && k.Fg == null)
             button.Foreground = SoftKeyKeyDesign.ModKeyText;
-        if (!printableOrSpace && k.Label != "Enter" && k.Label != "Esc")
+        if (!printableOrSpace && k.Label != "Enter" && (k.Label != "Esc" || isClassic))
             button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, SoftKeyTheme.Dark);
         if ((printableOrSpace && button.Content is string { Length: 1 }) || k.Label is "Enter" or "Space")
             button.FontWeight = FontWeights.Bold;
@@ -1273,7 +1280,7 @@ partial class KeyboardWindow : Window
             button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, SoftKeyKeyDesign.EnterShadow);
             button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, true);
         }
-        else if (k.Label == "Esc")
+        else if (k.Label == "Esc" && !isClassic)
         {
             button.Background = SoftKeyKeyDesign.EscFace;
             button.Foreground = Brushes.White;

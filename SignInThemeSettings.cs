@@ -8,7 +8,7 @@ using Microsoft.Win32;
 // Protected sign-in theme snapshot written under HKLM so SYSTEM/logon can apply the
 // user's resolved light/dark choice, accent, contrast, feedback and style without reading HKCU.
 readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback,
-    bool FollowWindows = false, KeyboardStyle Style = KeyboardStyle.Obsidian)
+    bool FollowWindows = false, KeyboardStyle Style = KeyboardStyle.Obsidian, int? Depth3D = null)
 {
     internal const string RegistryPath = @"SOFTWARE\SoftKey";
     internal const string RegistryValue = "Theme";
@@ -24,8 +24,11 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
     const int FeedbackShift = 6;
     const int FeedbackMask = 0x00C0;
     const int FollowWindowsFlag = 0x0100;
-    const int RetroStyleFlag = 0x0200;
-    const int KnownMask = PresentFlag | DarkFlag | AccentMask | ContrastMask | FeedbackMask | FollowWindowsFlag | RetroStyleFlag;
+    const int StyleShift = 9;
+    const int StyleMask = 0x0600;
+    const int DepthShift = 14;
+    const int DepthMask = 0x3C000;
+    const int KnownMask = PresentFlag | DarkFlag | AccentMask | ContrastMask | FeedbackMask | FollowWindowsFlag | StyleMask | DepthMask;
     static readonly bool ProcessIsSystem = CheckIsSystem();
 
     static bool CheckIsSystem()
@@ -46,18 +49,25 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
     public void ApplyTo(Settings settings)
     {
         settings.DarkTheme = Dark;
-        settings.Appearance = new ThemeOptions(false, Accent, Contrast, Feedback, Style).Validated();
+        settings.Appearance = new ThemeOptions(false, Accent, Contrast, Feedback, Style, ThemeOptions.NormalizeDepth3D(Depth3D)).Validated();
     }
 
-    internal bool IsValid => Enum.IsDefined(Accent) && Enum.IsDefined(Contrast) && Enum.IsDefined(Feedback) && Enum.IsDefined(Style);
+    internal bool IsValid => Enum.IsDefined(Accent) && Enum.IsDefined(Contrast) && Enum.IsDefined(Feedback) && Enum.IsDefined(Style)
+        && (!Depth3D.HasValue || (Depth3D.Value is >= ThemeOptions.MinDepth3D and <= ThemeOptions.MaxDepth3D
+            && Depth3D.Value % ThemeOptions.Depth3DStep == 0));
 
-    internal int Encode() => PresentFlag
-        | (Dark ? DarkFlag : 0)
-        | (((int)Accent << AccentShift) & AccentMask)
-        | (((int)Contrast << ContrastShift) & ContrastMask)
-        | (((int)Feedback << FeedbackShift) & FeedbackMask)
-        | (FollowWindows ? FollowWindowsFlag : 0)
-        | (Style == KeyboardStyle.Retro ? RetroStyleFlag : 0);
+    internal int Encode()
+    {
+        int? normDepth = ThemeOptions.NormalizeDepth3D(Depth3D);
+        return PresentFlag
+            | (Dark ? DarkFlag : 0)
+            | (((int)Accent << AccentShift) & AccentMask)
+            | (((int)Contrast << ContrastShift) & ContrastMask)
+            | (((int)Feedback << FeedbackShift) & FeedbackMask)
+            | (FollowWindows ? FollowWindowsFlag : 0)
+            | (((int)Style << StyleShift) & StyleMask)
+            | (normDepth.HasValue ? (((normDepth.Value / ThemeOptions.Depth3DStep + 1) << DepthShift) & DepthMask) : 0);
+    }
 
     internal static SignInThemeSettings? Decode(object value)
     {
@@ -66,10 +76,12 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         var accent = (ThemeAccent)((bits & AccentMask) >> AccentShift);
         var contrast = (KeyContrast)((bits & ContrastMask) >> ContrastShift);
         var feedback = (KeyFeedback)((bits & FeedbackMask) >> FeedbackShift);
-        var style = (bits & RetroStyleFlag) != 0 ? KeyboardStyle.Retro : KeyboardStyle.Obsidian;
-        if (!Enum.IsDefined(accent) || !Enum.IsDefined(contrast) || !Enum.IsDefined(feedback))
+        var style = (KeyboardStyle)((bits & StyleMask) >> StyleShift);
+        int rawDepth = (bits & DepthMask) >> DepthShift;
+        if (!Enum.IsDefined(accent) || !Enum.IsDefined(contrast) || !Enum.IsDefined(feedback) || !Enum.IsDefined(style) || rawDepth > 11)
             return null;
-        return new SignInThemeSettings((bits & DarkFlag) != 0, accent, contrast, feedback, (bits & FollowWindowsFlag) != 0, style);
+        int? depth = rawDepth == 0 ? null : ThemeOptions.NormalizeDepth3D((rawDepth - 1) * ThemeOptions.Depth3DStep);
+        return new SignInThemeSettings((bits & DarkFlag) != 0, accent, contrast, feedback, (bits & FollowWindowsFlag) != 0, style, depth);
     }
 
     internal static bool? ReadWindowsAppsDark()
@@ -210,9 +222,13 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
     internal bool IsSyncedWith(SignInThemeSettings? installed, bool? liveDark, ThemeAccent? liveAccent)
     {
         if (installed is not { } current) return false;
-        if (!FollowWindows) return current == this;
+        int? currentDepth = ThemeOptions.NormalizeDepth3D(current.Depth3D);
+        int? targetDepth = ThemeOptions.NormalizeDepth3D(Depth3D);
+        if (!FollowWindows)
+            return (current with { Depth3D = currentDepth }) == (this with { Depth3D = targetDepth });
         return current.FollowWindows && current.Contrast == Contrast && current.Feedback == Feedback
-            && current.Style == Style && liveDark == Dark && liveAccent == Accent;
+            && current.Style == Style && currentDepth == targetDepth
+            && liveDark == Dark && liveAccent == Accent;
     }
 
     public void WriteInstalled(IStartupStore store)

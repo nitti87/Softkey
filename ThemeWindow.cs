@@ -63,6 +63,7 @@ sealed partial class ThemeWindow : Window
         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, 0), Visibility = Visibility.Collapsed
     };
     bool closed, signInPending;
+    int lastPreviewPage = -1;
     internal bool Saving { get; private set; }
 
     internal ThemeWindow(Settings settings, Func<ThemeChoice, Task<bool>> save,
@@ -271,7 +272,7 @@ sealed partial class ThemeWindow : Window
         }
         else if (page == 1)
         {
-            previewBadge.Text = $"{ThemePalette.StyleName(resolved.Options.Style)} · {(resolved.Dark ? "Mörkt" : "Ljust")}";
+            previewBadge.Text = $"{ThemePalette.StyleName(resolved.Options.Style)} · 3D {resolved.Options.EffectiveDepth3D} %";
         }
         else if (page == 2)
         {
@@ -295,7 +296,11 @@ sealed partial class ThemeWindow : Window
         UpdateModeThumbnails(resolved);
         UpdateStyleThumbnails(resolved);
         sample.Show(page, resolved, settings);
-        FadeIn(sample);
+        if (page != lastPreviewPage)
+        {
+            lastPreviewPage = page;
+            FadeIn(sample);
+        }
         RefreshSyncState();
     }
 

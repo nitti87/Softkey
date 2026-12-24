@@ -72,6 +72,8 @@ sealed class StartupClient : ISoftKeyStartupService
         if (theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark(), SignInThemeSettings.ReadLiveAccent())) return;
         if (theme.FollowWindows && SignInThemeSettings.ReadInstalled() is { FollowWindows: true } installed
             && installed.Contrast == theme.Contrast && installed.Feedback == theme.Feedback
+            && installed.Style == theme.Style
+            && ThemeOptions.NormalizeDepth3D(installed.Depth3D) == ThemeOptions.NormalizeDepth3D(theme.Depth3D)
             && SignInThemeSettings.TryWriteLiveState(theme.Dark, theme.Accent)
             && theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark(), SignInThemeSettings.ReadLiveAccent()))
             return;

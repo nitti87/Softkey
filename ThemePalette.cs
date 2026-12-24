@@ -7,13 +7,13 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     internal static ThemeChoice From(Settings settings) => new(settings.DarkTheme, settings.Appearance.Validated());
 
     internal static ThemeChoice From(SignInThemeSettings theme) =>
-        new(theme.Dark, new ThemeOptions(false, theme.Accent, theme.Contrast, theme.Feedback, theme.Style).Validated());
+        new(theme.Dark, new ThemeOptions(false, theme.Accent, theme.Contrast, theme.Feedback, theme.Style, theme.Depth3D).Validated());
 
     internal SignInThemeSettings ToSignIn()
     {
         var resolved = Resolve();
         var options = resolved.Options.Validated();
-        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback, options.FollowWindows, options.Style);
+        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback, options.FollowWindows, options.Style, options.Depth3D);
     }
 
     internal void CopyTo(Settings settings)
@@ -57,7 +57,12 @@ static class ThemePalette
         ThemeAccent.Copper => "Koppar", ThemeAccent.Burgundy => "Vinröd", _ => "Skifferblå"
     };
 
-    internal static string StyleName(KeyboardStyle style) => style == KeyboardStyle.Retro ? "Retro" : "Obsidian";
+    internal static string StyleName(KeyboardStyle style) => style switch
+    {
+        KeyboardStyle.Classic => "Klassisk",
+        KeyboardStyle.Retro => "Retro",
+        _ => "Obsidian"
+    };
 
     internal static bool HasLightLetterKeys(ThemeChoice theme) =>
         !theme.Dark || theme.Options.Style == KeyboardStyle.Obsidian;
@@ -91,18 +96,19 @@ static class ThemePalette
                 ThemeAccent.Burgundy => Pair(0x812846, pair.Secondary),
                 _ => original
             };
+        bool classic = options.Style == KeyboardStyle.Classic;
         bool retro = options.Style == KeyboardStyle.Retro;
         bool lightLetters = HasLightLetterKeys(theme);
-        if (ink == ThemeInk.Chassis) return retro ? Pair(0xEAE5DC, 0x25211D) : Pair(0xECEFF3, 0x232830);
-        if (ink == ThemeInk.KeyWell) return retro ? Pair(0xC2BAB0, 0x12100E) : Pair(0xCFD5DF, 0x0D1015);
-        if (ink == ThemeInk.KeyWellEdge) return retro ? Pair(0xAFA79B, 0x38322B) : Pair(0xBCC3CF, 0x333A46);
-        if (ink == ThemeInk.KeySkirt) return retro ? Pair(0xC7BFB2, 0x1C1815) : Pair(0xC7CDD8, 0xB3B2AC);
-        if (ink == ThemeInk.KeyModSkirt) return retro ? Pair(0xB5ACA0, 0x14110F) : Pair(0xB5BDCC, 0x181F2A);
-        if (ink == ThemeInk.KeyBaseRim) return retro ? Pair(0x9B9182, 0x443D36) : Pair(0x9AA4B4, 0x344052);
-        if (ink == ThemeInk.SuggestionFace) return retro ? Pair(0xE3DDD3, 0x1D1A17) : Pair(0xE4E9F1, 0x161A22);
-        if (ink == ThemeInk.SuggestionBorder) return retro ? Pair(0xCFC8BC, 0x352F29) : Pair(0xCFD6E2, 0x2C3340);
-        if (ink == ThemeInk.LetterText) return lightLetters ? SoftKeyTheme.Rgb(0x1D232A) : SoftKeyTheme.Rgb(0xF4F7FA);
-        if (ink == ThemeInk.ModText) return retro ? Pair(0x2E3338, 0xD6D0C7) : Pair(0x2B3540, 0xEAF0F6);
+        if (ink == ThemeInk.Chassis) return classic ? Pair(0xF4F3EF, 0x191D23) : retro ? Pair(0xEAE5DC, 0x25211D) : Pair(0xECEFF3, 0x232830);
+        if (ink == ThemeInk.KeyWell) return classic ? Pair(0xDFDED8, 0x101318) : retro ? Pair(0xC2BAB0, 0x12100E) : Pair(0xCFD5DF, 0x0D1015);
+        if (ink == ThemeInk.KeyWellEdge) return classic ? Pair(0xD9D7D0, 0x39424D) : retro ? Pair(0xAFA79B, 0x38322B) : Pair(0xBCC3CF, 0x333A46);
+        if (ink == ThemeInk.KeySkirt) return classic ? Pair(0xB5B5AF, 0x12161D) : retro ? Pair(0xC7BFB2, 0x1C1815) : Pair(0xC7CDD8, 0xB3B2AC);
+        if (ink == ThemeInk.KeyModSkirt) return classic ? Pair(0xA6A6A0, 0x0C0F14) : retro ? Pair(0xB5ACA0, 0x14110F) : Pair(0xB5BDCC, 0x181F2A);
+        if (ink == ThemeInk.KeyBaseRim) return classic ? Pair(0x9C9E9B, 0x2B3340) : retro ? Pair(0x9B9182, 0x443D36) : Pair(0x9AA4B4, 0x344052);
+        if (ink == ThemeInk.SuggestionFace) return classic ? Pair(0xE0E9EF, 0x1F252E) : retro ? Pair(0xE3DDD3, 0x1D1A17) : Pair(0xE4E9F1, 0x161A22);
+        if (ink == ThemeInk.SuggestionBorder) return classic ? Pair(0xE0E9EF, 0x2E3744) : retro ? Pair(0xCFC8BC, 0x352F29) : Pair(0xCFD6E2, 0x2C3340);
+        if (ink == ThemeInk.LetterText) return classic ? Pair(0x202B35, 0xF4F7FA) : lightLetters ? SoftKeyTheme.Rgb(0x1D232A) : SoftKeyTheme.Rgb(0xF4F7FA);
+        if (ink == ThemeInk.ModText) return classic ? Pair(0x344652, 0xC6D0DD) : retro ? Pair(0x2E3338, 0xD6D0C7) : Pair(0x2B3540, 0xEAF0F6);
         if (ink == ThemeInk.EscFace) return retro ? Pair(0xC24837, 0xBF4736) : Pair(0xC24837, 0xC44A39);
         if (ink == ThemeInk.EscSkirt) return Pair(0x8F3022, 0x7A271B);
         if (ink == ThemeInk.EscEdge) return Pair(0xD46858, 0xE37A6B);
@@ -112,6 +118,15 @@ static class ThemePalette
         {
             if (dark)
             {
+                if (classic)
+                {
+                    return options.Contrast switch
+                    {
+                        KeyContrast.Soft => SoftKeyTheme.Rgb(0x222831),
+                        KeyContrast.Strong => SoftKeyTheme.Rgb(0x303A48),
+                        _ => SoftKeyTheme.Rgb(0x272D36)
+                    };
+                }
                 return (retro, options.Contrast) switch
                 {
                     (true, KeyContrast.Soft) => SoftKeyTheme.Rgb(0x332E29),
@@ -126,6 +141,24 @@ static class ThemePalette
         }
         if (ink is ThemeInk.Letter or ThemeInk.Function or ThemeInk.Modifier or ThemeInk.KeyEdge or ThemeInk.ModKeyEdge)
         {
+            if (classic)
+            {
+                return (options.Contrast, ink) switch
+                {
+                    (KeyContrast.Soft, ThemeInk.KeyEdge or ThemeInk.ModKeyEdge) => Pair(0xCFCFC9, 0x343D4B),
+                    (KeyContrast.Soft, ThemeInk.Letter) => Pair(0xF9F8F5, 0x222831),
+                    (KeyContrast.Soft, ThemeInk.Function) => Pair(0xF2F1ED, 0x1B2027),
+                    (KeyContrast.Soft, ThemeInk.Modifier) => Pair(0xEFEEE9, 0x1D222B),
+                    (KeyContrast.Strong, ThemeInk.KeyEdge or ThemeInk.ModKeyEdge) => Pair(0x767E85, 0x7A8B9F),
+                    (KeyContrast.Strong, ThemeInk.Letter) => Pair(0xFFFFFF, 0x303A48),
+                    (KeyContrast.Strong, ThemeInk.Function) => Pair(0xE8E6E0, 0x252D38),
+                    (KeyContrast.Strong, ThemeInk.Modifier) => Pair(0xE3E1DA, 0x28313D),
+                    (KeyContrast.Standard, ThemeInk.KeyEdge or ThemeInk.ModKeyEdge) => Pair(0xB0B3B2, 0x404957),
+                    (KeyContrast.Standard, ThemeInk.Letter) => Pair(0xFFFEFB, 0x272D36),
+                    (KeyContrast.Standard, ThemeInk.Function) => Pair(0xEFEDE9, 0x1E232B),
+                    _ => Pair(0xEBEAE5, 0x212730)
+                };
+            }
             if (retro)
             {
                 return (options.Contrast, ink) switch

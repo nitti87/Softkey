@@ -919,13 +919,29 @@ static partial class StartupChecks
                 "appearance tab displays all five named Swedish accent chips and updates the preview pill");
             Capture(dialog, "utseende");
             themeTabs.SelectedIndex = 1;
-            Pick(KeyboardStyle.Retro);
+            Pick(KeyboardStyle.Classic);
             Pump(220);
-            Check(dialog.RenderSize == initialSize && !pulse.IsEnabled
-                && badge.Text.Contains("Retro")
+            Check(dialog.RenderSize == initialSize && pulse.IsEnabled == SystemParameters.ClientAreaAnimation
+                && badge.Text.Contains("Klassisk")
+                && Descendants<RadioButton>(dialog).Where(r => r.GroupName == nameof(KeyboardStyle)).Count() == 3
                 && Descendants<RadioButton>(dialog).Where(r => r.GroupName == nameof(KeyboardStyle))
                     .All(r => !string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetHelpText(r))),
-                "style tab has the same frame, a static 3D preview, Obsidian/Retro choices with help text and updated pill");
+                "style tab has the same frame, animated 3D preview, all three styles with help text and updated pill");
+            Capture(dialog, "stil-klassisk");
+            var depthSlider = Field<Slider>(dialog, "depth3DSlider");
+            Check(depthSlider.Minimum == 0 && depthSlider.Maximum == 100 && depthSlider.Value == 60,
+                "3D depth slider spans 0-100 percent and defaults to 60 percent");
+            depthSlider.Value = 100;
+            Pump(150);
+            Check(badge.Text.Contains("100 %"), "setting 3D slider to 100 updates the preview pill");
+            depthSlider.Value = 0;
+            Pump(150);
+            Check(badge.Text.Contains("0 %"), "setting 3D slider to 0 updates the preview pill");
+            depthSlider.Value = 60;
+            Pump(150);
+            Pick(KeyboardStyle.Retro);
+            Pump(220);
+            Check(badge.Text.Contains("Retro"), "switching to Retro updates the style preview pill");
             Capture(dialog, "stil-retro");
             Pick(KeyboardStyle.Obsidian);
             Pump(220);
@@ -1003,6 +1019,8 @@ static partial class StartupChecks
             var prevTheme = SoftKeyTheme.Current;
             foreach (var (style, darkMode, capName) in new[]
             {
+                (KeyboardStyle.Classic, true, "tangentbord-klassisk-mork"),
+                (KeyboardStyle.Classic, false, "tangentbord-klassisk-ljust"),
                 (KeyboardStyle.Obsidian, true, "tangentbord-obsidian-mork"),
                 (KeyboardStyle.Obsidian, false, "tangentbord-obsidian-ljust"),
                 (KeyboardStyle.Retro, true, "tangentbord-retro-mork"),
@@ -1013,6 +1031,39 @@ static partial class StartupChecks
                 Pump(200);
                 Capture(keyboard, capName);
             }
+            var customEsc = customKeys.Single(k => k.Key.Label == "Esc");
+            SoftKeyTheme.Apply(new ThemeChoice(true, new ThemeOptions(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard, KeyboardStyle.Classic)));
+            Pump(150);
+            Check(((SolidColorBrush)customLetter.Value.Background).Color == SoftKeyTheme.Rgb(0x272D36)
+                && ((SolidColorBrush)customEsc.Value.Background).Color == SoftKeyTheme.Rgb(0x1E232B)
+                && !(bool)customF.Value.GetValue(SoftKeyKeyDesign.HomingKeyProperty)
+                && ((Border)customF.Value.Template.FindName("HomingBar", customF.Value)).Visibility == Visibility.Collapsed,
+                "Classic style restores the original dark palette, neutral Esc and removes homing bars");
+            SoftKeyTheme.Apply(new ThemeChoice(true, new ThemeOptions(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard, KeyboardStyle.Obsidian, Depth3D: 0)));
+            Pump(150);
+            Call(keyboard, "UpdateKeyVisual", customLetter.Key, true, true);
+            Pump(100);
+            var flatFace = (Border)customLetter.Value.Template.FindName("KeyFace", customLetter.Value);
+            var flatEdge = (Border)customLetter.Value.Template.FindName("KeyEdge", customLetter.Value);
+            var flatShift = (TranslateTransform)((TransformGroup)flatFace.RenderTransform).Children[1];
+            Check(flatFace.Margin.Bottom == 0 && flatEdge.Visibility == Visibility.Collapsed && Math.Abs(flatShift.Y) < 0.01,
+                "0 percent 3D depth renders flat keys with no base wall or press plunge");
+            Call(keyboard, "UpdateKeyVisual", customLetter.Key, false, false);
+            Pump(100);
+            Capture(keyboard, "tangentbord-obsidian-3d0");
+            SoftKeyTheme.Apply(new ThemeChoice(true, new ThemeOptions(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard, KeyboardStyle.Obsidian, Depth3D: 100)));
+            Pump(150);
+            var deepHitBefore = new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize);
+            Call(keyboard, "UpdateKeyVisual", customLetter.Key, true, true);
+            Pump(100);
+            var deepFace = (Border)customLetter.Value.Template.FindName("KeyFace", customLetter.Value);
+            var deepShift = (TranslateTransform)((TransformGroup)deepFace.RenderTransform).Children[1];
+            Check(deepFace.Margin.Bottom == 6 && Math.Abs(deepShift.Y - 5.0) < 0.05
+                && new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize) == deepHitBefore,
+                "100 percent 3D depth renders deep 6 px keys and plunges 5 px while keeping hitboxes stationary");
+            Call(keyboard, "UpdateKeyVisual", customLetter.Key, false, false);
+            Pump(100);
+            Capture(keyboard, "tangentbord-obsidian-3d100");
             SoftKeyTheme.Apply(prevTheme);
             Pump(150);
             CheckMenuAndDialogIcons();
@@ -1080,19 +1131,23 @@ static partial class StartupChecks
                 Capture(petrolEmoji, "emoji-titel-hover-petrol");
             }
             finally { petrolEmoji.Close(); }
-            var encodedTheme = new SignInThemeSettings(true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, Style: KeyboardStyle.Retro);
-            var encodedFollow = new SignInThemeSettings(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true, Style: KeyboardStyle.Retro);
+            var encodedTheme = new SignInThemeSettings(true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, Style: KeyboardStyle.Retro, Depth3D: 100);
+            var encodedClassic = new SignInThemeSettings(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard, Style: KeyboardStyle.Classic, Depth3D: 0);
+            var encodedFollow = new SignInThemeSettings(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true, Style: KeyboardStyle.Retro, Depth3D: null);
             string[] followMain = ["9", new string('a', 40), "8", "17", "123", "50", "60", "488"];
             string followArg = SoftKeyUpdateInstaller.ThemeArgument(encodedFollow);
             Check(SignInThemeSettings.Decode(encodedTheme.Encode()) == encodedTheme
+                && SignInThemeSettings.Decode(encodedClassic.Encode()) == encodedClassic
                 && SignInThemeSettings.Decode(encodedFollow.Encode()) == encodedFollow
                 && SoftKeyUpdateInstaller.TryParseRequest([SoftKeyUpdateInstaller.ApplyArgument, .. followMain, followArg], false, out var parsedFollow)
                 && parsedFollow.Theme == encodedFollow
                 && SignInThemeSettings.Decode(0) == null
-                && SignInThemeSettings.Decode(0x1000 | 0x0400) == null
+                && SignInThemeSettings.Decode(0x1000 | 0x0600) == null
+                && SignInThemeSettings.Decode(0x1000 | 0x0800) == null
                 && SignInThemeSettings.Decode(0x1000 | 0x2000) == null
+                && SignInThemeSettings.Decode(0x1000 | (12 << 14)) == null
                 && SignInThemeSettings.Decode(0x1000 | (7 << 1)) == null,
-                "SignInThemeSettings round-trips valid themes including FollowWindows and Retro style, and rejects invalid bits");
+                "SignInThemeSettings round-trips valid themes including FollowWindows, Classic/Retro styles and 3D depth, and rejects invalid bits");
             Check(encodedTheme.ResolveLive(userWindowsDark: false, liveDark: false, userWindowsAccent: ThemeAccent.Copper, liveAccent: ThemeAccent.Lavender) == encodedTheme
                 && encodedFollow.ResolveLive(userWindowsDark: true, liveDark: false, userWindowsAccent: ThemeAccent.Lavender, liveAccent: ThemeAccent.Copper)
                     == (encodedFollow with { Dark = true, Accent = ThemeAccent.Lavender })
@@ -1100,7 +1155,10 @@ static partial class StartupChecks
                     == (encodedFollow with { Dark = true, Accent = ThemeAccent.Copper })
                 && encodedFollow.ResolveLive(userWindowsDark: null, liveDark: null, userWindowsAccent: null, liveAccent: null) == encodedFollow
                 && encodedFollow.IsSyncedWith(encodedFollow with { Dark = true, Accent = ThemeAccent.Copper }, true, ThemeAccent.Petrol) == false
-                && (encodedFollow with { Dark = true, Accent = ThemeAccent.Lavender }).IsSyncedWith(encodedFollow, true, ThemeAccent.Lavender),
+                && (encodedFollow with { Dark = true, Accent = ThemeAccent.Lavender }).IsSyncedWith(encodedFollow, true, ThemeAccent.Lavender)
+                && (encodedFollow with { Depth3D = 0 }).IsSyncedWith(encodedFollow with { Depth3D = 100 }, false, ThemeAccent.Petrol) == false
+                && (encodedFollow with { Style = KeyboardStyle.Classic }).IsSyncedWith(encodedFollow with { Style = KeyboardStyle.Retro }, false, ThemeAccent.Petrol) == false
+                && (encodedFollow with { Depth3D = 60 }).IsSyncedWith(encodedFollow with { Depth3D = null }, false, ThemeAccent.Petrol),
                 "SignInThemeSettings ResolveLive and IsSyncedWith respect manual, lock-screen user and SYSTEM live contexts");
             Check(SignInThemeSettings.MapWindowsAccent(0x00, 0x78, 0xD4) == ThemeAccent.Slate
                 && SignInThemeSettings.MapWindowsAccent(0x7A, 0x75, 0x74) == ThemeAccent.Slate
@@ -1122,12 +1180,28 @@ static partial class StartupChecks
                 Pump();
                 var signInKeys = Field<Dictionary<KeyDef, Button>>(signInKeyboard, "btn");
                 var signInEnter = signInKeys.Single(k => k.Key.Label == "Enter").Value;
+                var signInA = signInKeys.Single(k => k.Key.Label == "a").Value;
+                var signInF = signInKeys.Single(k => k.Key.Label == "f").Value;
+                var signInEsc = signInKeys.Single(k => k.Key.Label == "Esc").Value;
                 Check(SoftKeyTheme.Dark && SoftKeyTheme.Current.Options.Accent == ThemeAccent.Petrol
+                    && signInKeyboard.Background == SoftKeyKeyDesign.ChassisSurface
                     && signInKeyboard.FrameBorderColor == 0x00887262
                     && ((SolidColorBrush)SoftKeyKeyDesign.WindowSurface).Color == SoftKeyTheme.Rgb(0x191D23)
-                    && ((SolidColorBrush)signInEnter.Background).Color != SoftKeyTheme.Rgb(0x23659A),
-                    "sign-in keyboard applies the dark theme, frame color and accent on startup");
+                    && ((SolidColorBrush)signInEnter.Background).Color != SoftKeyTheme.Rgb(0x23659A)
+                    && ((Border)signInA.Template.FindName("KeyFace", signInA)).Margin.Bottom == 6
+                    && ((Border)signInF.Template.FindName("HomingBar", signInF)).Visibility == Visibility.Visible
+                    && ((SolidColorBrush)signInEsc.Background).Color == ((SolidColorBrush)SoftKeyKeyDesign.EscFace).Color,
+                    "sign-in keyboard applies the dark theme, frame color, accent, style and 3D depth on startup");
                 Capture(signInKeyboard, "signin-dark-petrol");
+                SoftKeyTheme.Apply(new ThemeChoice(true, new ThemeOptions(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard, KeyboardStyle.Classic, Depth3D: 0)));
+                Pump(150);
+                Check(((Border)signInA.Template.FindName("KeyFace", signInA)).Margin.Bottom == 0
+                    && ((Border)signInA.Template.FindName("KeyEdge", signInA)).Visibility == Visibility.Collapsed
+                    && ((SolidColorBrush)signInEsc.Background).Color == ((SolidColorBrush)SoftKeyKeyDesign.FunctionKey).Color
+                    && ((Border)signInF.Template.FindName("HomingBar", signInF)).Visibility == Visibility.Collapsed,
+                    "sign-in keyboard live-switches to Classic style and flat 0 percent 3D depth");
+                SoftKeyTheme.Apply(ThemeChoice.From(encodedTheme));
+                Pump(150);
                 Field<Button>(signInKeyboard, "signInPinButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
                 var pinOne = Field<Button[]>(signInKeyboard, "signInPinDigitButtons").Single(b => Equals(b.Content, "1"));
@@ -1201,7 +1275,7 @@ static partial class StartupChecks
                     throw new Exception($"Low text contrast in {choice}");
                 combinations++;
             }
-            Check(combinations == 180, "both styles, both palettes, five accents and all contrast/feedback combinations maintain readable key text");
+            Check(combinations == 270, "all three styles, both palettes, five accents and all contrast/feedback combinations maintain readable key text");
             SoftKeyTheme.Apply(false);
             var lightEmoji = EmojiRenderer.Render("😊", 24, 1.0, color: false);
             if (lightEmoji != null)
