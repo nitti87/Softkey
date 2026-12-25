@@ -31,9 +31,8 @@ sealed class KeyCapBorder : Border
     internal static double Radius(ThemeOptions value, double baseline) =>
         baseline * (0.25 + value.Finish.Values.Rounding / 80.0);
 
-    internal static double Sheen(ThemeOptions value) =>
-        value.Finish.Profile == KeyProfile.Standard && value.Finish.Gloss == null
-            ? Key3DMetrics.For(value).SheenOpacity : 0;
+    // Render all gloss uniformly through Paint() so Standard has no jump at 20%.
+    internal static double Sheen(ThemeOptions value) => 0;
 
     static Brush Ramp(bool horizontal, params (double Offset, byte White, byte Alpha)[] stops)
     {
@@ -49,13 +48,55 @@ sealed class KeyCapBorder : Border
     static readonly Brush LowerEdge = Ramp(false, (0,0,0), (0.72,0,0), (0.92,0,76), (1,0,145));
     static readonly Brush Bevel = Ramp(true, (0,255,96), (0.055,255,0), (0.91,0,0), (1,0,70));
     static readonly Brush Rolled = Ramp(false, (0,255,48), (0.24,255,0), (0.72,0,0), (0.94,0,36), (1,0,76));
+    static readonly Brush GlossLeft = MakeDiagonalRamp(new Point(0, 0), new Point(0.85, 0.7), (0,255,168), (0.18,255,70), (0.52,255,0), (1,0,28));
+    static readonly Brush BevelLeft = Ramp(true, (0,255,135), (0.14,255,0), (0.78,0,0), (1,0,115));
+    static readonly Brush DishLeft = MakeDiagonalRamp(new Point(0, 0.15), new Point(1, 0.65), (0,255,42), (0.26,0,24), (0.62,0,12), (1,0,62));
     static readonly Brush Glint = MakeGlint();
+    internal static readonly Brush MatteGrain = MakeMatteGrain();
+
+    static Brush MakeDiagonalRamp(Point start, Point end, params (double Offset, byte White, byte Alpha)[] stops)
+    {
+        var brush = new LinearGradientBrush { StartPoint = start, EndPoint = end };
+        foreach (var (position, tone, alpha) in stops)
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(alpha, tone, tone, tone), position));
+        brush.Freeze();
+        return brush;
+    }
 
     static Brush MakeGlint()
     {
         var spot = new RadialGradientBrush(Color.FromArgb(225, 255, 255, 255), Color.FromArgb(0, 255, 255, 255));
         spot.Freeze();
         return spot;
+    }
+
+    // Deterministic micro-grain pattern for Matte PBT keycaps.
+    static Brush MakeMatteGrain()
+    {
+        var group = new DrawingGroup();
+        using (var dc = group.Open())
+        {
+            var light = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255));
+            var dark = new SolidColorBrush(Color.FromArgb(42, 0, 0, 0));
+            light.Freeze();
+            dark.Freeze();
+            (int X, int Y, bool Light)[] specks =
+            [
+                (1, 2, true), (5, 0, false), (9, 3, true), (3, 5, false), (7, 6, true),
+                (11, 5, false), (2, 9, true), (6, 10, false), (10, 9, true), (0, 11, false)
+            ];
+            foreach (var (x, y, isLight) in specks)
+                dc.DrawRectangle(isLight ? light : dark, null, new Rect(x, y, 1, 1));
+        }
+        var brush = new DrawingBrush(group)
+        {
+            TileMode = TileMode.Tile,
+            Viewport = new Rect(0, 0, 12, 12),
+            ViewportUnits = BrushMappingMode.Absolute,
+            Stretch = Stretch.None
+        };
+        brush.Freeze();
+        return brush;
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -71,38 +112,42 @@ sealed class KeyCapBorder : Border
 
     internal static void Paint(DrawingContext dc, Rect rect, double radius, ThemeOptions options, bool wall)
     {
-        if (options.Finish == default || rect.Width < 4 || rect.Height < 4) return;
+        if (rect.Width < 4 || rect.Height < 4) return;
         var (gloss, shadow, _, dish) = options.Finish.Values;
-        if (options.Finish.Profile == KeyProfile.Standard && options.Finish.Gloss == null) gloss = 0;
         double strength = Key3DMetrics.For(options).SheenOpacity;
-        if (strength == 0) return;
+        bool leftLight = options.Details.LeftLight;
         void Layer(Brush brush, double alpha)
         {
             if (alpha <= 0) return;
-            dc.PushOpacity(strength * alpha);
+            dc.PushOpacity(alpha);
             dc.DrawRoundedRectangle(brush, null, rect, radius, radius);
             dc.Pop();
         }
 
         if (wall)
         {
-            Layer(LowerEdge, shadow / 100.0);
-            Layer(Bevel, shadow / 135.0);
+            if (strength == 0) return;
+            Layer(LowerEdge, strength * shadow / 100.0);
+            Layer(leftLight ? BevelLeft : Bevel, strength * shadow / (leftLight ? 110.0 : 135.0));
             return;
         }
         rect.Inflate(-0.65, -0.65);
         radius = Math.Max(0, radius - 0.65);
+        if (options.EffectiveMatteTexture)
+            Layer(MatteGrain, 0.24);
+        if (strength == 0) return;
         bool ceramic = options.Finish.Profile == KeyProfile.Porcelain;
-        Layer(Rolled, shadow / (ceramic ? 100.0 : 155.0));
-        Layer(Bevel, shadow / (ceramic ? 160.0 : 100.0));
-        Layer(Dish, dish / 100.0);
-        Layer(Gloss, gloss / 100.0);
+        Layer(Rolled, strength * shadow / (ceramic ? 100.0 : 155.0));
+        Layer(leftLight ? BevelLeft : Bevel, strength * shadow / (ceramic ? 160.0 : 100.0));
+        Layer(leftLight ? DishLeft : Dish, strength * dish / 100.0);
+        Layer(leftLight ? GlossLeft : Gloss, strength * gloss / 100.0);
         if (gloss > 0 && rect.Width > 12 && rect.Height > 8)
         {
             double inset = Math.Min(radius, rect.Width * 0.3);
             double span = rect.Width - 2 * inset;
+            double glintX = rect.Left + inset + span * (leftLight ? 0.25 : 0.4);
             dc.PushOpacity(strength * gloss / 100.0);
-            dc.DrawEllipse(Glint, null, new Point(rect.Left + inset + span * 0.4, rect.Top + 1.6), span * 0.4, 1.5);
+            dc.DrawEllipse(Glint, null, new Point(glintX, rect.Top + 1.6), span * 0.4, 1.5);
             dc.Pop();
         }
     }

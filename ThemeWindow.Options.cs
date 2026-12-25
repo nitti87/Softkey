@@ -426,11 +426,16 @@ sealed partial class ThemeWindow
 
     Border BuildStyleThumbnail(KeyboardStyle style, ThemeChoice resolved)
     {
+        bool isCurrent = style == resolved.Options.Style;
         var choice = resolved with { Options = resolved.Options with { Style = style } };
+        var thumbOptions = choice.Options;
         bool classic = style == KeyboardStyle.Classic;
-        var metrics = Key3DMetrics.For(resolved.Options);
+        bool accentEsc = isCurrent ? resolved.Options.EffectiveAccentEsc : !classic;
+        bool homingMark = isCurrent ? resolved.Options.EffectiveHomingMarks : !classic;
+        bool boldLegends = resolved.Options.Details.BoldLegends;
+        var metrics = Key3DMetrics.For(thumbOptions);
         int thumbBase = metrics.BasePx == 0 ? 0 : Math.Max(1, (int)Math.Round(metrics.BasePx * 0.65));
-        thumbBase = (int)Math.Round(MechanicalKey.Depth(resolved.Options, 24, thumbBase));
+        thumbBase = (int)Math.Round(MechanicalKey.Depth(thumbOptions, 24, thumbBase));
         double latchShift = thumbBase == 0 ? 0 : Math.Max(0.5, thumbBase * 0.45);
         Brush Sample(Brush brush) => SoftKeyTheme.Sample(brush, choice);
         UIElement MiniCap(string label, double width, Brush face, Brush skirt, Brush edge, Brush ink,
@@ -442,7 +447,8 @@ sealed partial class ThemeWindow
                 {
                     new TextBlock
                     {
-                        Text = label, FontSize = 8.5, FontWeight = FontWeights.SemiBold, Foreground = ink,
+                        Text = label, FontSize = 8.5,
+                        FontWeight = boldLegends ? FontWeights.Bold : FontWeights.SemiBold, Foreground = ink,
                         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                         Margin = homing ? new Thickness(0, -1.5, 0, 1.5) : new Thickness(0)
                     }
@@ -458,15 +464,15 @@ sealed partial class ThemeWindow
                     Margin = new Thickness(0, 0, 0, 2.5)
                 });
             }
-            var baseWall = new KeyCapBorder(resolved.Options, true, 4)
+            var baseWall = new KeyCapBorder(thumbOptions, true, 4)
             {
                 Background = skirt, BorderBrush = Sample(SoftKeyKeyDesign.KeyBaseRim),
                 BorderThickness = thumbBase >= 2 ? new Thickness(1, 0, 1, 1) : new Thickness(0),
-                Margin = new Thickness(0, MechanicalKey.Active(resolved.Options) ? 0 : thumbBase >= 2 ? 1.5 : 0.5, 0, 0),
+                Margin = new Thickness(0, MechanicalKey.Active(thumbOptions) ? 0 : thumbBase >= 2 ? 1.5 : 0.5, 0, 0),
                 Visibility = thumbBase > 0 ? Visibility.Visible : Visibility.Collapsed,
                 IsHitTestVisible = false
             };
-            var top = new KeyCapBorder(resolved.Options, false, 4)
+            var top = new KeyCapBorder(thumbOptions, false, 4)
             {
                 Background = face, BorderBrush = edge, BorderThickness = new Thickness(1),
                 Margin = latched
@@ -481,9 +487,9 @@ sealed partial class ThemeWindow
             };
         }
 
-        var escCap = classic
-            ? MiniCap("Esc", 26, Sample(SoftKeyKeyDesign.FunctionKey), Sample(SoftKeyKeyDesign.KeyModSkirt), Sample(SoftKeyKeyDesign.ModKeyOutline), Sample(SoftKeyKeyDesign.ModKeyText))
-            : MiniCap("Esc", 26, Sample(SoftKeyKeyDesign.EscFace), Sample(SoftKeyKeyDesign.EscSkirt), Sample(SoftKeyKeyDesign.EscBorder), Brushes.White);
+        var escCap = accentEsc
+            ? MiniCap("Esc", 26, Sample(SoftKeyKeyDesign.EscFace), Sample(SoftKeyKeyDesign.EscSkirt), Sample(SoftKeyKeyDesign.EscBorder), Brushes.White)
+            : MiniCap("Esc", 26, Sample(SoftKeyKeyDesign.FunctionKey), Sample(SoftKeyKeyDesign.KeyModSkirt), Sample(SoftKeyKeyDesign.ModKeyOutline), Sample(SoftKeyKeyDesign.ModKeyText));
 
         var row1 = new StackPanel
         {
@@ -503,7 +509,7 @@ sealed partial class ThemeWindow
             Children =
             {
                 MiniCap("Caps", 32, Sample(SoftKeyKeyDesign.ModifierKey), Sample(SoftKeyKeyDesign.KeyModSkirt), Sample(SoftKeyKeyDesign.ModKeyOutline), Sample(SoftKeyKeyDesign.ModKeyText), latched: true),
-                MiniCap("F", 22, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText), homing: !classic),
+                MiniCap("F", 22, Sample(SoftKeyKeyDesign.LetterKey), Sample(SoftKeyKeyDesign.KeySkirt), Sample(SoftKeyKeyDesign.KeyOutline), Sample(SoftKeyKeyDesign.LetterKeyText), homing: homingMark),
                 MiniCap("Enter", 41, Sample(SoftKeyKeyDesign.EnterFace), Sample(SoftKeyKeyDesign.EnterShadow), Sample(SoftKeyKeyDesign.EnterBorder), Brushes.White)
             }
         };
@@ -541,7 +547,7 @@ sealed partial class ThemeWindow
                 radio.IsChecked = resolved.Options.Style == style;
                 repaint(false);
             }
-            RefreshFinish(resolved.Options.Finish);
+            RefreshFinish(resolved.Options);
             int depth = resolved.Options.EffectiveDepth3D;
             depth3DSlider.Value = depth;
             if (depth3DValueText != null)
@@ -623,7 +629,7 @@ sealed partial class ThemeWindow
         radio.Checked += (_, _) =>
         {
             Paint(animate: !syncingStyles);
-            if (!syncingStyles) Change(pending with { Options = pending.Options with { Style = style } });
+            if (!syncingStyles) Change(pending with { Options = (pending.Options with { Style = style }).Validated() });
         };
         radio.Unchecked += (_, _) => Paint(animate: !syncingStyles);
         radio.MouseEnter += (_, _) => Paint(animate: true);

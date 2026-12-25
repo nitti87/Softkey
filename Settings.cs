@@ -43,13 +43,46 @@ readonly record struct KeyFinish(KeyProfile Profile, int? Gloss = null, int? Sha
     }
 }
 
+// Null fields inherit the active style or profile default.
+readonly record struct KeyDetails(
+    bool? AccentEsc = null,
+    bool? HomingMarks = null,
+    bool BoldLegends = false,
+    bool TopLeftLegends = false,
+    bool? MatteTexture = null,
+    bool LeftLight = false)
+{
+    internal bool EffectiveAccentEsc(KeyboardStyle style) => AccentEsc ?? (style != KeyboardStyle.Classic);
+    internal bool EffectiveHomingMarks(KeyboardStyle style) => HomingMarks ?? (style != KeyboardStyle.Classic);
+    internal bool EffectiveMatteTexture(KeyProfile profile) => MatteTexture ?? (profile is KeyProfile.Mechanical or KeyProfile.Nordic);
+
+    internal bool HasCustom(KeyboardStyle style, KeyProfile profile) =>
+        EffectiveAccentEsc(style) != (style != KeyboardStyle.Classic)
+        || EffectiveHomingMarks(style) != (style != KeyboardStyle.Classic)
+        || BoldLegends
+        || TopLeftLegends
+        || EffectiveMatteTexture(profile) != (profile is KeyProfile.Mechanical or KeyProfile.Nordic)
+        || LeftLight;
+
+    internal KeyDetails Validated(KeyboardStyle style, KeyProfile profile) => new(
+        AccentEsc == (style != KeyboardStyle.Classic) ? null : AccentEsc,
+        HomingMarks == (style != KeyboardStyle.Classic) ? null : HomingMarks,
+        BoldLegends,
+        TopLeftLegends,
+        MatteTexture == (profile is KeyProfile.Mechanical or KeyProfile.Nordic) ? null : MatteTexture,
+        LeftLight);
+}
+
 // Zero values preserve the appearance of profiles saved before these options existed.
 readonly record struct ThemeOptions(bool FollowWindows, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback,
-    KeyboardStyle Style = KeyboardStyle.Obsidian, int? Depth3D = null, KeyFinish Finish = default)
+    KeyboardStyle Style = KeyboardStyle.Obsidian, int? Depth3D = null, KeyFinish Finish = default, KeyDetails Details = default)
 {
     public const int MinDepth3D = 0, DefaultDepth3D = 60, MaxDepth3D = 100, Depth3DStep = 10;
 
     internal int EffectiveDepth3D => Depth3D ?? DefaultDepth3D;
+    internal bool EffectiveAccentEsc => Details.EffectiveAccentEsc(Style);
+    internal bool EffectiveHomingMarks => Details.EffectiveHomingMarks(Style);
+    internal bool EffectiveMatteTexture => Details.EffectiveMatteTexture(Finish.Profile);
 
     internal static int? NormalizeDepth3D(int? value)
     {
@@ -59,12 +92,17 @@ readonly record struct ThemeOptions(bool FollowWindows, ThemeAccent Accent, KeyC
         return snapped == DefaultDepth3D ? null : snapped;
     }
 
-    internal ThemeOptions Validated() => new(FollowWindows,
-        Enum.IsDefined(Accent) ? Accent : ThemeAccent.Slate,
-        Enum.IsDefined(Contrast) ? Contrast : KeyContrast.Standard,
-        Enum.IsDefined(Feedback) ? Feedback : KeyFeedback.Standard,
-        Enum.IsDefined(Style) ? Style : KeyboardStyle.Obsidian,
-        NormalizeDepth3D(Depth3D), Finish.Validated());
+    internal ThemeOptions Validated()
+    {
+        var style = Enum.IsDefined(Style) ? Style : KeyboardStyle.Obsidian;
+        var finish = Finish.Validated();
+        return new(FollowWindows,
+            Enum.IsDefined(Accent) ? Accent : ThemeAccent.Slate,
+            Enum.IsDefined(Contrast) ? Contrast : KeyContrast.Standard,
+            Enum.IsDefined(Feedback) ? Feedback : KeyFeedback.Standard,
+            style,
+            NormalizeDepth3D(Depth3D), finish, Details.Validated(style, finish.Profile));
+    }
 }
 
 enum DwellMotionFilter { Standard = 0, Gentle = 1, Off = 2, Custom = 3 }

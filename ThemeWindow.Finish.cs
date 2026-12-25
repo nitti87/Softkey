@@ -6,26 +6,37 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 
 sealed partial class ThemeWindow
 {
     readonly List<RadioButton> profiles = new();
-    readonly List<Action<KeyFinish>> refreshControls = new();
+    readonly List<Action<ThemeOptions>> refreshControls = new();
+    readonly List<Action<ThemeOptions>> refreshDetails = new();
     readonly Button profilesModeButton = CreateSegmentButton();
+    readonly Button detailsModeButton = CreateSegmentButton();
     readonly Button finishToggle = CreateSegmentButton();
-    readonly Ellipse customFinishDot = new()
+    readonly Ellipse customDetailsDot = CreateModeDot();
+    readonly Ellipse customFinishDot = CreateModeDot();
+    readonly Button resetFinish = SoftKeyButtonDesign.Action("Återställ profil");
+    readonly Button resetDetails = SoftKeyButtonDesign.Action("Återställ detaljer");
+    readonly Button restoreDepthButton = SoftKeyButtonDesign.Action("Sätt 3D till 60 %", primary: true);
+    readonly StackPanel fineTuning = new();
+    readonly StackPanel detailsView = new();
+    Border styles;
+    Border resetBar, flatNoticeBar;
+    StackPanel profilesView;
+    Run baseProfileNameRun, baseProfileCustomRun;
+    TextBlock detailsStatusText;
+    int surfaceMode;
+
+    static Ellipse CreateModeDot() => new()
     {
         Width = 6, Height = 6, Fill = SoftKeyPopupDesign.ActionBorder,
         Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
         Visibility = Visibility.Collapsed, IsHitTestVisible = false
     };
-    readonly Button resetFinish = SoftKeyButtonDesign.Action("Återställ profil");
-    readonly StackPanel fineTuning = new();
-    Border styles;
-    StackPanel profilesView;
-    Run baseProfileNameRun, baseProfileCustomRun;
-    bool showingFineTuning;
 
     static string ProfileName(KeyProfile profile) => profile switch
     {
@@ -43,10 +54,10 @@ sealed partial class ThemeWindow
         _ => "Ursprunglig"
     };
 
-    static Button CreateSegmentButton() => new()
+    static Button CreateSegmentButton(double height = 26, double paddingX = 10) => new()
     {
         Template = SoftKeyButtonDesign.ButtonTemplate(6),
-        Height = 26, Padding = new Thickness(11, 0, 11, 0),
+        Height = height, Padding = new Thickness(paddingX, 0, paddingX, 0),
         Margin = new Thickness(0), FontSize = 11.5, FontWeight = FontWeights.SemiBold,
         BorderThickness = new Thickness(1), Background = Brushes.Transparent,
         BorderBrush = Brushes.Transparent, Foreground = SoftKeyPopupDesign.SecondaryText
@@ -66,30 +77,58 @@ sealed partial class ThemeWindow
         SoftKeyHoverTransition.Apply(button, Control.ForegroundProperty, fg, animate);
     }
 
-    void SetSurfaceMode(bool tuning, bool animate = true)
+    void SetSurfaceMode(int mode, bool animate = true)
     {
-        showingFineTuning = tuning;
-        profilesView.Visibility = tuning ? Visibility.Hidden : Visibility.Visible;
-        fineTuning.Visibility = tuning ? Visibility.Visible : Visibility.Hidden;
-        PaintSegment(profilesModeButton, !tuning, animate);
-        PaintSegment(finishToggle, tuning, animate);
+        surfaceMode = mode;
+        profilesView.Visibility = mode == 0 ? Visibility.Visible : Visibility.Hidden;
+        detailsView.Visibility = mode == 1 ? Visibility.Visible : Visibility.Hidden;
+        fineTuning.Visibility = mode == 2 ? Visibility.Visible : Visibility.Hidden;
+        PaintSegment(profilesModeButton, mode == 0, animate);
+        PaintSegment(detailsModeButton, mode == 1, animate);
+        PaintSegment(finishToggle, mode == 2, animate);
     }
 
     void ChangeFinish(KeyFinish value)
     {
         if (!syncingStyles)
-            Change(pending with { Options = pending.Options with { Finish = value.Validated() } });
+        {
+            var next = value.Validated();
+            var nextDetails = pending.Options.Details.Validated(pending.Options.Style, next.Profile);
+            Change(pending with { Options = pending.Options with { Finish = next, Details = nextDetails } });
+        }
     }
 
-    void RefreshFinish(KeyFinish value)
+    void ChangeDetails(Func<ThemeOptions, ThemeOptions> update)
     {
+        if (!syncingStyles)
+            Change(pending with { Options = update(pending.Options).Validated() });
+    }
+
+    void RefreshFinish(ThemeOptions options)
+    {
+        var value = options.Finish;
+        bool flat = options.EffectiveDepth3D == 0;
+        bool detailsCustom = options.Details.HasCustom(options.Style, value.Profile);
         foreach (var radio in profiles) radio.IsChecked = (KeyProfile)radio.Tag == value.Profile;
-        foreach (var refresh in refreshControls) refresh(value);
+        foreach (var refresh in refreshControls) refresh(options);
+        foreach (var refresh in refreshDetails) refresh(options);
+        customDetailsDot.Visibility = detailsCustom ? Visibility.Visible : Visibility.Collapsed;
         customFinishDot.Visibility = value.Custom ? Visibility.Visible : Visibility.Collapsed;
         if (baseProfileNameRun != null) baseProfileNameRun.Text = ProfileName(value.Profile);
         if (baseProfileCustomRun != null) baseProfileCustomRun.Text = value.Custom ? " (anpassad)" : "";
         resetFinish.IsEnabled = value.Custom;
         resetFinish.Opacity = value.Custom ? 1 : 0.45;
+        if (resetBar != null && flatNoticeBar != null)
+        {
+            resetBar.Visibility = flat ? Visibility.Hidden : Visibility.Visible;
+            flatNoticeBar.Visibility = flat ? Visibility.Visible : Visibility.Hidden;
+        }
+        if (detailsStatusText != null)
+            detailsStatusText.Text = detailsCustom
+                ? "Anpassade detaljer"
+                : $"Standard för {ThemePalette.StyleName(options.Style)} · {ProfileName(value.Profile)}";
+        resetDetails.IsEnabled = detailsCustom;
+        resetDetails.Opacity = detailsCustom ? 1 : 0.45;
     }
 
     static Canvas ProfileSilhouette(KeyProfile profile, out Action<Brush> paintStroke)
@@ -238,7 +277,163 @@ sealed partial class ThemeWindow
         return radio;
     }
 
-    Border BuildFinishTile(string name, Func<KeyFinish, int> read, Func<KeyFinish, int, KeyFinish> write, int index)
+    static readonly Brush SwitchTrackOff = SoftKeyTheme.Paint(0xC8C6BE, 0x3D4654);
+
+    ToggleButton BuildSwitchCard(string label, Func<ThemeOptions, bool> read, Func<ThemeOptions, bool, ThemeOptions> write, bool left)
+    {
+        var knobMove = new TranslateTransform(0, 0);
+        var knob = new Ellipse
+        {
+            Width = 14, Height = 14, Fill = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 0, 0), RenderTransform = knobMove, IsHitTestVisible = false
+        };
+        var track = new Border
+        {
+            Width = 34, Height = 20, CornerRadius = new CornerRadius(10),
+            Background = SwitchTrackOff, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false, Child = knob
+        };
+        var text = new TextBlock
+        {
+            Text = label, FontSize = 12, FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+        };
+        var row = new DockPanel { LastChildFill = false };
+        DockPanel.SetDock(text, Dock.Left);
+        DockPanel.SetDock(track, Dock.Right);
+        row.Children.Add(text);
+        row.Children.Add(track);
+        var face = new Border
+        {
+            Background = SoftKeyPopupDesign.DialogSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 6, 10, 6), Height = 34, Child = row
+        };
+        var toggle = new CheckBox
+        {
+            Content = face, Template = new ControlTemplate(typeof(CheckBox)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) },
+            IsChecked = read(pending.Options),
+            Margin = new Thickness(left ? 0 : 4, 0, left ? 4 : 0, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+        AutomationProperties.SetName(toggle, label);
+
+        void Paint(bool animate)
+        {
+            bool on = toggle.IsChecked == true;
+            bool over = toggle.IsMouseOver || toggle.IsKeyboardFocusWithin;
+            SoftKeyHoverTransition.Apply(face, Border.BackgroundProperty, over ? SoftKeyPopupDesign.CardHoverSurface : SoftKeyPopupDesign.DialogSurface, animate);
+            SoftKeyHoverTransition.Apply(face, Border.BorderBrushProperty, over ? SoftKeyPopupDesign.ActionBorder : SoftKeyPopupDesign.CardBorder, animate);
+            SoftKeyHoverTransition.Apply(track, Border.BackgroundProperty, on ? SoftKeyPopupDesign.Accent : SwitchTrackOff, animate);
+            double target = on ? 14.0 : 0.0;
+            if (animate && toggle.IsLoaded && SoftKeyHoverTransition.Duration != TimeSpan.Zero)
+            {
+                double from = knobMove.X;
+                knobMove.X = target;
+                knobMove.BeginAnimation(TranslateTransform.XProperty,
+                    new DoubleAnimation(from, target, SoftKeyHoverTransition.Duration)
+                    { EasingFunction = SoftKeyHoverTransition.Easing(), FillBehavior = FillBehavior.Stop });
+            }
+            else
+            {
+                knobMove.BeginAnimation(TranslateTransform.XProperty, null);
+                knobMove.X = target;
+            }
+        }
+
+        bool paintedOn = read(pending.Options);
+        toggle.Click += (_, _) =>
+        {
+            bool next = toggle.IsChecked == true;
+            paintedOn = next;
+            Paint(animate: true);
+            ChangeDetails(o => write(o, next));
+        };
+        toggle.MouseEnter += (_, _) => Paint(animate: true);
+        toggle.MouseLeave += (_, _) => Paint(animate: true);
+        toggle.IsKeyboardFocusWithinChanged += (_, _) => Paint(animate: true);
+        refreshDetails.Add(opts =>
+        {
+            bool next = read(opts);
+            if (next != paintedOn || toggle.IsChecked != next)
+            {
+                toggle.IsChecked = next;
+                paintedOn = next;
+                Paint(animate: false);
+            }
+        });
+        Paint(animate: false);
+        return toggle;
+    }
+
+    Border BuildChoiceCard(string title, string firstLabel, string secondLabel,
+        Func<ThemeOptions, bool> readSecond, Func<ThemeOptions, bool, ThemeOptions> writeSecond, bool left)
+    {
+        var first = CreateSegmentButton(height: 22, paddingX: 6);
+        var second = CreateSegmentButton(height: 22, paddingX: 6);
+        first.Content = new TextBlock { Text = firstLabel, VerticalAlignment = VerticalAlignment.Center };
+        second.Content = new TextBlock { Text = secondLabel, VerticalAlignment = VerticalAlignment.Center };
+        second.Margin = new Thickness(2, 0, 0, 0);
+        AutomationProperties.SetName(first, $"{title}: {firstLabel}");
+        AutomationProperties.SetName(second, $"{title}: {secondLabel}");
+
+        var choicesGrid = new UniformGrid { Rows = 1, Columns = 2, Children = { first, second } };
+        var track = new Border
+        {
+            Background = SoftKeyKeyDesign.ModifierFace, BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(2), Child = choicesGrid
+        };
+        var heading = new TextBlock
+        {
+            Text = title, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+            Foreground = SoftKeyPopupDesign.PrimaryText, Margin = new Thickness(0, 0, 0, 3)
+        };
+
+        void Paint(bool isSecond, bool animate)
+        {
+            PaintSegment(first, !isSecond, animate);
+            PaintSegment(second, isSecond, animate);
+        }
+        bool paintedSecond = readSecond(pending.Options);
+        void Choose(bool isSecond)
+        {
+            if (paintedSecond == isSecond) return;
+            paintedSecond = isSecond;
+            Paint(isSecond, true);
+            ChangeDetails(o => writeSecond(o, isSecond));
+        }
+        first.Click += (_, _) => Choose(false);
+        second.Click += (_, _) => Choose(true);
+        foreach (var (btn, isBtnSecond) in new[] { (first, false), (second, true) })
+        {
+            btn.MouseEnter += (_, _) => PaintSegment(btn, readSecond(pending.Options) == isBtnSecond, true);
+            btn.MouseLeave += (_, _) => PaintSegment(btn, readSecond(pending.Options) == isBtnSecond, true);
+            btn.IsKeyboardFocusWithinChanged += (_, _) => PaintSegment(btn, readSecond(pending.Options) == isBtnSecond, true);
+        }
+        refreshDetails.Add(opts =>
+        {
+            bool next = readSecond(opts);
+            if (next != paintedSecond)
+            {
+                paintedSecond = next;
+                Paint(next, false);
+            }
+        });
+        Paint(paintedSecond, false);
+
+        return new Border
+        {
+            Background = SoftKeyPopupDesign.DialogSurface, BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(8, 4, 8, 5),
+            Margin = new Thickness(left ? 0 : 4, 5, left ? 4 : 0, 0),
+            Child = new StackPanel { Children = { heading, track } }
+        };
+    }
+
+    Border BuildFinishTile(string name, Func<KeyFinish, int> read, Func<KeyFinish, int, KeyFinish> write, int index, bool requires3D)
     {
         var slider = new Slider { Margin = new Thickness(6, 0, 6, 0) };
         SoftKeySettingsDesign.ConfigureSlider(slider, name, read(pending.Options.Finish), 0, 100, KeyFinish.Step);
@@ -247,10 +442,21 @@ sealed partial class ThemeWindow
         var up = SoftKeySettingsDesign.CreateStepButton("+", "Öka " + name.ToLowerInvariant(), () => slider.Value += KeyFinish.Step);
         down.Width = down.Height = up.Width = up.Height = 28;
         down.FontSize = up.FontSize = 14;
-        var label = new TextBlock
+        var requiresPill = new Border
         {
-            Text = name, FontSize = 12, FontWeight = FontWeights.SemiBold,
-            Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center
+            CornerRadius = new CornerRadius(5), Padding = new Thickness(5, 0.5, 5, 0.5),
+            Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Background = SoftKeyKeyDesign.ModifierFace, Visibility = Visibility.Collapsed,
+            Child = new TextBlock { Text = "Kräver 3D", FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.SecondaryText }
+        };
+        var labelRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = name, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center },
+                requiresPill
+            }
         };
         var percent = new TextBlock
         {
@@ -258,9 +464,9 @@ sealed partial class ThemeWindow
             Foreground = SoftKeyPopupDesign.ActionText, VerticalAlignment = VerticalAlignment.Center
         };
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 2), LastChildFill = false };
-        DockPanel.SetDock(label, Dock.Left);
+        DockPanel.SetDock(labelRow, Dock.Left);
         DockPanel.SetDock(percent, Dock.Right);
-        header.Children.Add(label);
+        header.Children.Add(labelRow);
         header.Children.Add(percent);
         var rail = new DockPanel();
         DockPanel.SetDock(down, Dock.Left);
@@ -269,19 +475,7 @@ sealed partial class ThemeWindow
         rail.Children.Add(up);
         rail.Children.Add(slider);
 
-        slider.ValueChanged += (_, _) => ChangeFinish(write(pending.Options.Finish, (int)slider.Value));
-        refreshControls.Add(value =>
-        {
-            int v = read(value);
-            slider.Value = v;
-            percent.Text = $"{v} %";
-            down.IsEnabled = v > 0;
-            up.IsEnabled = v < 100;
-            down.Opacity = down.IsEnabled ? 1 : 0.45;
-            up.Opacity = up.IsEnabled ? 1 : 0.45;
-        });
-
-        return new Border
+        var tile = new Border
         {
             Background = SoftKeyPopupDesign.DialogSurface,
             BorderBrush = SoftKeyPopupDesign.CardBorder,
@@ -291,11 +485,35 @@ sealed partial class ThemeWindow
             Margin = new Thickness(index % 2 == 0 ? 0 : 4, index < 2 ? 0 : 4, index % 2 == 0 ? 4 : 0, index < 2 ? 4 : 0),
             Child = new StackPanel { Children = { header, rail } }
         };
+
+        slider.ValueChanged += (_, _) => ChangeFinish(write(pending.Options.Finish, (int)slider.Value));
+        refreshControls.Add(options =>
+        {
+            int v = read(options.Finish);
+            bool inactive = requires3D && options.EffectiveDepth3D == 0;
+            tile.Opacity = inactive ? 0.48 : 1.0;
+            requiresPill.Visibility = inactive ? Visibility.Visible : Visibility.Collapsed;
+            slider.Value = v;
+            slider.IsEnabled = !inactive;
+            percent.Text = $"{v} %";
+            down.IsEnabled = !inactive && v > 0;
+            up.IsEnabled = !inactive && v < 100;
+            down.Opacity = down.IsEnabled ? 1 : 0.45;
+            up.Opacity = up.IsEnabled ? 1 : 0.45;
+        });
+
+        return tile;
     }
 
     Border BuildSurfaceCard(UIElement depthSection)
     {
         profilesModeButton.Content = new TextBlock { Text = "Profiler", VerticalAlignment = VerticalAlignment.Center };
+        detailsModeButton.Margin = new Thickness(2, 0, 0, 0);
+        detailsModeButton.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            Children = { new TextBlock { Text = "Detaljer", VerticalAlignment = VerticalAlignment.Center }, customDetailsDot }
+        };
         finishToggle.Margin = new Thickness(2, 0, 0, 0);
         finishToggle.Content = new StackPanel
         {
@@ -303,6 +521,7 @@ sealed partial class ThemeWindow
             Children = { new TextBlock { Text = "Finjustera", VerticalAlignment = VerticalAlignment.Center }, customFinishDot }
         };
         AutomationProperties.SetName(profilesModeButton, "Profiler");
+        AutomationProperties.SetName(detailsModeButton, "Detaljer");
         AutomationProperties.SetName(finishToggle, "Finjustera tangentprofil");
 
         var segmentTrack = new Border
@@ -312,7 +531,7 @@ sealed partial class ThemeWindow
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(2),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { profilesModeButton, finishToggle } }
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { profilesModeButton, detailsModeButton, finishToggle } }
         };
         var heading = new TextBlock
         {
@@ -325,6 +544,7 @@ sealed partial class ThemeWindow
         header.Children.Add(heading);
         header.Children.Add(segmentTrack);
 
+        // View 0: Profiler
         var row = new UniformGrid { Rows = 1, Columns = 4 };
         foreach (var profile in Enum.GetValues<KeyProfile>()) row.Children.Add(ProfileChoice(profile));
         profilesView = new StackPanel
@@ -332,11 +552,58 @@ sealed partial class ThemeWindow
             Children = { row, SoftKeyPopupDesign.Separator(new Thickness(0, 10, 0, 9)), depthSection }
         };
 
+        // View 1: Detaljer
+        var switchRow = new UniformGrid { Rows = 1, Columns = 2 };
+        switchRow.Children.Add(BuildSwitchCard("Accentfärgad Esc", o => o.EffectiveAccentEsc,
+            (o, on) => o with { Details = o.Details with { AccentEsc = on } }, left: true));
+        switchRow.Children.Add(BuildSwitchCard("Kännstreck på F/J", o => o.EffectiveHomingMarks,
+            (o, on) => o with { Details = o.Details with { HomingMarks = on } }, left: false));
+
+        var typeRow = new UniformGrid { Rows = 1, Columns = 2 };
+        typeRow.Children.Add(BuildChoiceCard("Teckenvikt", "Normal", "Tydlig",
+            o => o.Details.BoldLegends, (o, on) => o with { Details = o.Details with { BoldLegends = on } }, left: true));
+        typeRow.Children.Add(BuildChoiceCard("Teckenplacering", "Centrerad", "Uppe vänster",
+            o => o.Details.TopLeftLegends, (o, on) => o with { Details = o.Details with { TopLeftLegends = on } }, left: false));
+
+        var surfaceRow = new UniformGrid { Rows = 1, Columns = 2 };
+        surfaceRow.Children.Add(BuildChoiceCard("Ytkaraktär", "Slät", "Matt PBT",
+            o => o.EffectiveMatteTexture, (o, on) => o with { Details = o.Details with { MatteTexture = on } }, left: true));
+        surfaceRow.Children.Add(BuildChoiceCard("Ljusriktning", "Uppifrån", "Vänster",
+            o => o.Details.LeftLight, (o, on) => o with { Details = o.Details with { LeftLight = on } }, left: false));
+
+        detailsStatusText = new TextBlock
+        {
+            FontSize = 11.5, Foreground = SoftKeyPopupDesign.SecondaryText, VerticalAlignment = VerticalAlignment.Center
+        };
+        resetDetails.Width = 124;
+        resetDetails.Height = 28;
+        resetDetails.Margin = new Thickness(0);
+        resetDetails.Click += (_, _) => ChangeDetails(o => o with { Details = default });
+        var detailsFooter = new DockPanel { LastChildFill = false };
+        DockPanel.SetDock(detailsStatusText, Dock.Left);
+        DockPanel.SetDock(resetDetails, Dock.Right);
+        detailsFooter.Children.Add(detailsStatusText);
+        detailsFooter.Children.Add(resetDetails);
+        var detailsFooterBar = new Border
+        {
+            Margin = new Thickness(0, 7, 0, 0),
+            Padding = new Thickness(0, 7, 0, 0),
+            BorderBrush = SoftKeyPopupDesign.CardBorder,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Child = detailsFooter
+        };
+        detailsView.Children.Clear();
+        detailsView.Children.Add(switchRow);
+        detailsView.Children.Add(typeRow);
+        detailsView.Children.Add(surfaceRow);
+        detailsView.Children.Add(detailsFooterBar);
+
+        // View 2: Finjustera
         var grid = new UniformGrid { Rows = 2, Columns = 2 };
-        grid.Children.Add(BuildFinishTile("Glans", f => f.Values.Gloss, (f, n) => f with { Gloss = n }, 0));
-        grid.Children.Add(BuildFinishTile("Skuggstyrka", f => f.Values.Shadow, (f, n) => f with { Shadow = n }, 1));
-        grid.Children.Add(BuildFinishTile("Hörnradie", f => f.Values.Rounding, (f, n) => f with { Rounding = n }, 2));
-        grid.Children.Add(BuildFinishTile("Skålning", f => f.Values.Dish, (f, n) => f with { Dish = n }, 3));
+        grid.Children.Add(BuildFinishTile("Glans", f => f.Values.Gloss, (f, n) => f with { Gloss = n }, 0, requires3D: true));
+        grid.Children.Add(BuildFinishTile("Skuggstyrka", f => f.Values.Shadow, (f, n) => f with { Shadow = n }, 1, requires3D: true));
+        grid.Children.Add(BuildFinishTile("Hörnradie", f => f.Values.Rounding, (f, n) => f with { Rounding = n }, 2, requires3D: false));
+        grid.Children.Add(BuildFinishTile("Skålning", f => f.Values.Dish, (f, n) => f with { Dish = n }, 3, requires3D: true));
 
         baseProfileNameRun = new Run { FontWeight = FontWeights.SemiBold, Foreground = SoftKeyPopupDesign.PrimaryText };
         baseProfileCustomRun = new Run();
@@ -356,29 +623,57 @@ sealed partial class ThemeWindow
         DockPanel.SetDock(resetFinish, Dock.Right);
         resetRow.Children.Add(baseProfileText);
         resetRow.Children.Add(resetFinish);
-        var resetBar = new Border
+        resetBar = new Border
         {
-            Margin = new Thickness(0, 8, 0, 0),
-            Padding = new Thickness(0, 8, 0, 0),
+            Margin = new Thickness(0, 7, 0, 0),
+            Padding = new Thickness(0, 7, 0, 0),
             BorderBrush = SoftKeyPopupDesign.CardBorder,
             BorderThickness = new Thickness(0, 1, 0, 0),
             Child = resetRow
         };
+
+        var flatNoticeText = new TextBlock
+        {
+            Text = "3D-effekt är 0 % — bara Hörnradie syns i platt läge.",
+            FontSize = 11.2, Foreground = SoftKeyPopupDesign.ActionText,
+            VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
+        };
+        restoreDepthButton.Width = 124;
+        restoreDepthButton.Height = 28;
+        restoreDepthButton.Margin = new Thickness(8, 0, 0, 0);
+        restoreDepthButton.Click += (_, _) => Change(pending with { Options = (pending.Options with { Depth3D = ThemeOptions.DefaultDepth3D }).Validated() });
+        var flatRow = new DockPanel();
+        DockPanel.SetDock(restoreDepthButton, Dock.Right);
+        flatRow.Children.Add(restoreDepthButton);
+        flatRow.Children.Add(flatNoticeText);
+        flatNoticeBar = new Border
+        {
+            Margin = new Thickness(0, 7, 0, 0),
+            Padding = new Thickness(9, 4, 6, 4),
+            Background = SoftKeyPopupDesign.ActionSurface,
+            BorderBrush = SoftKeyPopupDesign.ActionBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Visibility = Visibility.Hidden,
+            Child = flatRow
+        };
+
         fineTuning.Children.Clear();
         fineTuning.Children.Add(grid);
-        fineTuning.Children.Add(resetBar);
+        fineTuning.Children.Add(new Grid { Children = { resetBar, flatNoticeBar } });
 
-        profilesModeButton.Click += (_, _) => SetSurfaceMode(false);
-        finishToggle.Click += (_, _) => SetSurfaceMode(true);
-        foreach (var (btn, isTune) in new[] { (profilesModeButton, false), (finishToggle, true) })
+        profilesModeButton.Click += (_, _) => SetSurfaceMode(0);
+        detailsModeButton.Click += (_, _) => SetSurfaceMode(1);
+        finishToggle.Click += (_, _) => SetSurfaceMode(2);
+        foreach (var (btn, modeIndex) in new[] { (profilesModeButton, 0), (detailsModeButton, 1), (finishToggle, 2) })
         {
-            btn.MouseEnter += (_, _) => PaintSegment(btn, showingFineTuning == isTune, true);
-            btn.MouseLeave += (_, _) => PaintSegment(btn, showingFineTuning == isTune, true);
-            btn.IsKeyboardFocusWithinChanged += (_, _) => PaintSegment(btn, showingFineTuning == isTune, true);
+            btn.MouseEnter += (_, _) => PaintSegment(btn, surfaceMode == modeIndex, true);
+            btn.MouseLeave += (_, _) => PaintSegment(btn, surfaceMode == modeIndex, true);
+            btn.IsKeyboardFocusWithinChanged += (_, _) => PaintSegment(btn, surfaceMode == modeIndex, true);
         }
 
-        var views = new Grid { Children = { profilesView, fineTuning } };
-        SetSurfaceMode(false, animate: false);
+        var views = new Grid { Children = { profilesView, detailsView, fineTuning } };
+        SetSurfaceMode(0, animate: false);
 
         var card = SoftKeySettingsDesign.Card(new StackPanel { Children = { header, views } });
         card.Margin = new Thickness(0, 8, 0, 0);

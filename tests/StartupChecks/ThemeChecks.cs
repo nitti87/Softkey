@@ -352,8 +352,9 @@ static partial class StartupChecks
             sample.Stop();
             sample.Measure(new Size(519, 130));
             sample.Arrange(new Rect(0, 0, 519, 130));
-            Check(Descendants<TextBlock>(sample).Select(t => t.Text).SequenceEqual(new[] { "k", "l", "ö", "ä", "Enter" }),
-                $"mechanical preview matches the Swedish sample row, dark={dark}");
+            Check(Descendants<TextBlock>(sample).Select(t => t.Text).Take(5).SequenceEqual(new[] { "Esc", "F", "2", "Caps", "Enter" })
+                || Descendants<TextBlock>(sample).Select(t => t.Text).Take(6).SequenceEqual(new[] { "Esc", "F", "2", "@", "Caps", "Enter" }),
+                $"mechanical preview shows the complete Swedish row, dark={dark}");
             if (output != null) Render(sample, Path.Combine(output, dark ? "mekanisk-mork.png" : "mekanisk-ljus.png"));
         }
         Check(MechanicalKey.Inset(options, 80, 96) == MechanicalKey.Inset(options, 174, 96)
@@ -1146,10 +1147,54 @@ static partial class StartupChecks
             Check(controls[0].Value == 80 && controls[2].Value == 100, "porcelain loads rounded gloss settings");
             Pick(KeyProfile.Nordic);
             Check(controls[0].Value == 0 && controls[3].Value == 0, "Nordic profile has a low flat surface");
+            depthSlider.Value = 0;
+            Pump(150);
+            var flatNotice = Field<Border>(dialog, "flatNoticeBar");
+            Check(flatNotice.IsVisible && !controls[0].IsEnabled && !controls[1].IsEnabled && controls[2].IsEnabled && !controls[3].IsEnabled,
+                "flat 3D mode shows notice bar and disables Gloss, Shadow and Dish while keeping Rounding active");
+            Capture(dialog, "profil-platt-3d");
+            Click(Field<Button>(dialog, "restoreDepthButton"));
+            Pump(150);
+            Check(depthSlider.Value == 60 && !flatNotice.IsVisible && controls[0].IsEnabled,
+                "restoring 3D depth to 60 percent hides the flat notice and re-enables surface sliders");
+            Click(Field<Button>(dialog, "detailsModeButton"));
+            Pump(180);
+            var detailsPanel = Field<StackPanel>(dialog, "detailsView");
+            Check(detailsPanel.IsVisible && !tuning.IsVisible && stylesCard.IsVisible
+                && dialog.RenderSize == initialSize && Field<Button>(dialog, "ok").PointToScreen(default) == okOrigin,
+                "Detaljer mode preserves fixed dialog height, visible styles card and stationary footer");
+            Capture(dialog, "profil-detaljer");
+            var escToggle = Descendants<CheckBox>(detailsPanel).Single(c => System.Windows.Automation.AutomationProperties.GetName(c) == "Accentfärgad Esc");
+            escToggle.IsChecked = false;
+            escToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var boldBtn = Descendants<Button>(detailsPanel).Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Teckenvikt: Tydlig");
+            Click(boldBtn);
+            Pump(150);
+            Check(!Field<ThemeChoice>(dialog, "pending").Options.EffectiveAccentEsc
+                && Field<ThemeChoice>(dialog, "pending").Options.Details.BoldLegends
+                && Field<Button>(dialog, "resetDetails").IsEnabled,
+                "toggling Detaljer options updates pending state and enables Reset details");
+            var normalWeightBtn = Descendants<Button>(detailsPanel).Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Teckenvikt: Normal");
+            Click(normalWeightBtn);
+            Pick(KeyboardStyle.Classic);
+            Pump(120);
+            Check(Field<ThemeChoice>(dialog, "pending").Options.Details.AccentEsc == null
+                && Field<ThemeChoice>(dialog, "pending").Options.Details == default
+                && !Field<Button>(dialog, "resetDetails").IsEnabled,
+                "switching to a style matching an AccentEsc override normalizes Details back to default");
+            Pick(KeyboardStyle.Obsidian);
+            escToggle.IsChecked = false;
+            escToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(80);
+            Click(Field<Button>(dialog, "resetDetails"));
+            Pump(120);
+            Check(Field<ThemeChoice>(dialog, "pending").Options.Details == default
+                && !Field<Button>(dialog, "resetDetails").IsEnabled,
+                "resetting details restores defaults");
             Click(Field<Button>(dialog, "profilesModeButton"));
             Pump(150);
             Pick(KeyProfile.Standard);
-            Check(!tuning.IsVisible && stylesCard.IsVisible && dialog.RenderSize == initialSize
+            Check(!tuning.IsVisible && !detailsPanel.IsVisible && stylesCard.IsVisible && dialog.RenderSize == initialSize
                 && Field<Button>(dialog, "ok").PointToScreen(default) == okOrigin
                 && Field<ThemeChoice>(dialog, "pending").Options.Finish == default,
                 "original key surface remains available without moving the footer");
@@ -1200,6 +1245,9 @@ static partial class StartupChecks
             Check(dialog.IsVisible && Field<Button>(dialog, "finishToggle").IsEnabled
                 && storage.Load("settings.json", new Settings()).Appearance.Finish == new KeyFinish(KeyProfile.Mechanical, Gloss: 40)
                 && cfg.Appearance == SoftKeyTheme.Current.Options, "Apply persists the tuned finish and keeps controls active");
+            Click(Field<Button>(dialog, "detailsModeButton"));
+            Pump(180);
+            Capture(dialog, "profil-detaljer-mork");
             Pick(KeyProfile.Standard);
             Commit("apply");
             themeTabs.SelectedIndex = 3;
@@ -1301,6 +1349,22 @@ static partial class StartupChecks
             Call(keyboard, "UpdateKeyVisual", customLetter.Key, false, false);
             Pump(100);
             Capture(keyboard, "tangentbord-obsidian-3d100");
+            var detailsOpt = new ThemeOptions(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard,
+                KeyboardStyle.Obsidian, Depth3D: 60,
+                Details: new KeyDetails(AccentEsc: false, HomingMarks: false, BoldLegends: true, TopLeftLegends: true, MatteTexture: true, LeftLight: true));
+            var detailHitBefore = new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize);
+            SoftKeyTheme.Apply(new ThemeChoice(true, detailsOpt));
+            Pump(150);
+            var expectedNeutralEsc = ((SolidColorBrush)SoftKeyTheme.Sample(SoftKeyKeyDesign.FunctionKey, new ThemeChoice(true, detailsOpt))).Color;
+            var customTwo = customKeys.Single(k => k.Key.Label == "2");
+            Check(((SolidColorBrush)customEsc.Value.Background).Color == expectedNeutralEsc
+                && ((Border)customF.Value.Template.FindName("HomingBar", customF.Value)).Visibility == Visibility.Collapsed
+                && customLetter.Value.FontWeight == FontWeights.ExtraBold
+                && customLetter.Value.HorizontalContentAlignment == HorizontalAlignment.Left
+                && customLetter.Value.VerticalContentAlignment == VerticalAlignment.Top
+                && customTwo.Value.HorizontalContentAlignment == HorizontalAlignment.Center
+                && new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize) == detailHitBefore,
+                "live keyboard applies AccentEsc, HomingMarks, BoldLegends and TopLeftLegends without shifting hitboxes");
             SoftKeyTheme.Apply(prevTheme);
             Pump(150);
             CheckMenuAndDialogIcons();
@@ -1386,6 +1450,13 @@ static partial class StartupChecks
             Check(SignInThemeSettings.Decode(0x1000) == SignInThemeSettings.Default
                 && SignInThemeSettings.Decode(0x1000 | (-1 << 18)) == null
                 && new KeyFinish((KeyProfile)99).Validated() == default, "legacy snapshots and invalid surface data are handled safely");
+            var customDetails = new KeyDetails(AccentEsc: false, HomingMarks: false, BoldLegends: true, TopLeftLegends: true, MatteTexture: true, LeftLight: true);
+            Check(SignInThemeSettings.DecodeDetails(null) == default(KeyDetails)
+                && SignInThemeSettings.DecodeDetails(SignInThemeSettings.EncodeDetails(customDetails)) == customDetails
+                && SignInThemeSettings.DecodeDetails(3) == null
+                && SignInThemeSettings.DecodeDetails(1 << 9) == null
+                && !encodedTheme.IsSyncedWith(encodedTheme with { Details = new KeyDetails(BoldLegends: true) }, null, null),
+                "KeyDetails companion DWORD round-trips cleanly, rejects invalid bits and participates in sync checks");
             var encodedClassic = new SignInThemeSettings(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard, Style: KeyboardStyle.Classic, Depth3D: 0);
             var encodedFollow = new SignInThemeSettings(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true, Style: KeyboardStyle.Retro, Depth3D: null);
             string[] followMain = ["9", new string('a', 40), "8", "17", "123", "50", "60", "488"];

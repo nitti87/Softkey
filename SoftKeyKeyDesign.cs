@@ -409,7 +409,8 @@ sealed class KeyboardKeySurface : Panel
         var options = SoftKeyTheme.Current.Options with { Depth3D = depthPercent };
         // Adjacent slider positions can share a base margin but use different slopes.
         if (appliedOptions.Finish.Profile != options.Finish.Profile
-            || appliedOptions.EffectiveDepth3D != options.EffectiveDepth3D)
+            || appliedOptions.EffectiveDepth3D != options.EffectiveDepth3D
+            || appliedOptions.Details != options.Details)
         {
             InvalidateMeasure();
         }
@@ -423,7 +424,12 @@ sealed class KeyboardKeySurface : Panel
             // Reserve the slope inside long labels without changing the button's hit area.
             double pad = MechanicalKey.Active(options) && TemplatedParent is Button { Content: string { Length: > 1 } }
                 ? Math.Min(3, m.BasePx) : 0;
-            cap.Padding = new Thickness(pad, 0, pad, IndicatorSpace - BottomInset);
+            bool topLeft = TemplatedParent is Button b
+                && b.HorizontalContentAlignment == HorizontalAlignment.Left
+                && b.VerticalContentAlignment == VerticalAlignment.Top;
+            cap.Padding = topLeft
+                ? new Thickness(Math.Max(pad, MechanicalKey.Active(options) ? 7 : 6), MechanicalKey.Active(options) ? 4 : 3, pad, IndicatorSpace - BottomInset)
+                : new Thickness(pad, 0, pad, IndicatorSpace - BottomInset);
         }
         if (InternalChildren.Count > 0 && InternalChildren[0] is Border skirt)
         {

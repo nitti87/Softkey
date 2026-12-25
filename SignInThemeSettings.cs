@@ -8,10 +8,11 @@ using Microsoft.Win32;
 // Protected sign-in theme snapshot written under HKLM so SYSTEM/logon can apply the
 // user's resolved light/dark choice, accent, contrast, feedback and style without reading HKCU.
 readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback,
-    bool FollowWindows = false, KeyboardStyle Style = KeyboardStyle.Obsidian, int? Depth3D = null, KeyFinish Finish = default)
+    bool FollowWindows = false, KeyboardStyle Style = KeyboardStyle.Obsidian, int? Depth3D = null, KeyFinish Finish = default, KeyDetails Details = default)
 {
     internal const string RegistryPath = @"SOFTWARE\SoftKey";
     internal const string RegistryValue = "Theme";
+    internal const string DetailsRegistryValue = "ThemeDetails";
     internal const string LiveRegistryPath = RegistryPath + @"\LiveTheme";
     internal const string LiveDarkValue = "Dark";
     internal const string LiveAccentValue = "Accent";
@@ -54,16 +55,39 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         }
     }
 
+    // Keep details in a companion optional DWORD (absent or 0 = defaults) so the core Theme DWORD stays unchanged.
+    internal static int EncodeDetails(KeyDetails details)
+    {
+        static int Tri(bool? v) => v switch { false => 1, true => 2, _ => 0 };
+        return Tri(details.AccentEsc)
+            | (Tri(details.HomingMarks) << 2)
+            | (Tri(details.MatteTexture) << 4)
+            | (details.BoldLegends ? 1 << 6 : 0)
+            | (details.TopLeftLegends ? 1 << 7 : 0)
+            | (details.LeftLight ? 1 << 8 : 0);
+    }
+
+    internal static KeyDetails? DecodeDetails(object value)
+    {
+        if (value == null) return default(KeyDetails);
+        if (value is not int bits || (bits & ~0x1FF) != 0) return null;
+        int a = bits & 3, h = (bits >> 2) & 3, m = (bits >> 4) & 3;
+        if (a == 3 || h == 3 || m == 3) return null;
+        static bool? Tri(int n) => n switch { 1 => false, 2 => true, _ => null };
+        return new KeyDetails(Tri(a), Tri(h), (bits & (1 << 6)) != 0, (bits & (1 << 7)) != 0, Tri(m), (bits & (1 << 8)) != 0);
+    }
+
     public static SignInThemeSettings Default => new(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard);
 
     public void ApplyTo(Settings settings)
     {
         settings.DarkTheme = Dark;
-        settings.Appearance = new ThemeOptions(false, Accent, Contrast, Feedback, Style, Depth3D, Finish).Validated();
+        settings.Appearance = new ThemeOptions(false, Accent, Contrast, Feedback, Style, Depth3D, Finish, Details).Validated();
     }
 
     internal bool IsValid => Enum.IsDefined(Accent) && Enum.IsDefined(Contrast) && Enum.IsDefined(Feedback) && Enum.IsDefined(Style)
         && Finish == Finish.Validated()
+        && Details == Details.Validated(Style, Finish.Profile)
         && (!Depth3D.HasValue || (Depth3D.Value is >= ThemeOptions.MinDepth3D and <= ThemeOptions.MaxDepth3D
             && Depth3D.Value % ThemeOptions.Depth3DStep == 0));
 
@@ -233,7 +257,11 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         {
             using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
             using var key = machine.OpenSubKey(RegistryPath);
-            return Decode(key?.GetValue(RegistryValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames));
+            if (Decode(key?.GetValue(RegistryValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames)) is not { } theme)
+                return null;
+            var details = DecodeDetails(key?.GetValue(DetailsRegistryValue, null, RegistryValueOptions.DoNotExpandEnvironmentNames))
+                ?? default;
+            return theme with { Details = details.Validated(theme.Style, theme.Finish.Profile) };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException) { return null; }
     }
@@ -246,16 +274,25 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         if (installed is not { } current) return false;
         int? currentDepth = ThemeOptions.NormalizeDepth3D(current.Depth3D);
         int? targetDepth = ThemeOptions.NormalizeDepth3D(Depth3D);
+        var currentDetails = current.Details.Validated(current.Style, current.Finish.Profile);
+        var targetDetails = Details.Validated(Style, Finish.Profile);
         if (!FollowWindows)
-            return (current with { Depth3D = currentDepth }) == (this with { Depth3D = targetDepth });
+            return (current with { Depth3D = currentDepth, Details = currentDetails })
+                == (this with { Depth3D = targetDepth, Details = targetDetails });
         return current.FollowWindows && current.Contrast == Contrast && current.Feedback == Feedback
             && current.Style == Style && currentDepth == targetDepth && current.Finish == Finish
+            && currentDetails == targetDetails
             && liveDark == Dark && liveAccent == Accent;
     }
 
     public void WriteInstalled(IStartupStore store)
     {
         store.Write(StartupHive.Machine, RegistryPath, RegistryValue, new(Encode(), RegistryValueKind.DWord));
+        int encodedDetails = EncodeDetails(Details.Validated(Style, Finish.Profile));
+        if (encodedDetails != 0)
+            store.Write(StartupHive.Machine, RegistryPath, DetailsRegistryValue, new(encodedDetails, RegistryValueKind.DWord));
+        else
+            store.DeleteValue(StartupHive.Machine, RegistryPath, DetailsRegistryValue);
         if (FollowWindows) store.SyncLiveTheme(Dark, Accent);
     }
 

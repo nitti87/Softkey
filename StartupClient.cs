@@ -74,6 +74,7 @@ sealed class StartupClient : ISoftKeyStartupService
             && installed.Contrast == theme.Contrast && installed.Feedback == theme.Feedback
             && installed.Style == theme.Style
             && installed.Finish == theme.Finish
+            && installed.Details == theme.Details
             && ThemeOptions.NormalizeDepth3D(installed.Depth3D) == ThemeOptions.NormalizeDepth3D(theme.Depth3D)
             && SignInThemeSettings.TryWriteLiveState(theme.Dark, theme.Accent)
             && theme.IsSyncedWith(SignInThemeSettings.ReadInstalled(), SignInThemeSettings.ReadLiveDark(), SignInThemeSettings.ReadLiveAccent()))

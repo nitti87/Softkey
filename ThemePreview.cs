@@ -36,7 +36,10 @@ static class ThemePreview
         var suggestionLine = new Pen(Ink(SoftKeyKeyDesign.EmptySuggestionBorder), 1.15);
         var cornerAltGr = Ink(SoftKeyKeyDesign.LetterCornerLegendAltGrStandard);
         bool lightLetters = ThemePalette.HasLightLetterKeys(choice);
-        bool classic = choice.Options.Style == KeyboardStyle.Classic;
+        bool accentEsc = choice.Options.EffectiveAccentEsc;
+        bool homingMarks = choice.Options.EffectiveHomingMarks;
+        bool boldLegends = choice.Options.Details.BoldLegends;
+        bool topLeftLegends = choice.Options.Details.TopLeftLegends;
         var depth = Key3DMetrics.For(choice.Options);
         double baseH = MechanicalKey.Depth(choice.Options, 38, depth.BasePx);
         double baseTop = MechanicalKey.Active(choice.Options) ? 0 : Math.Min(2, baseH);
@@ -69,14 +72,16 @@ static class ThemePreview
                 KeyCapBorder.Paint(dc, r, radius, choice.Options, wall);
             }
             double sheen = KeyCapBorder.Sheen(choice.Options);
-            void Label(string value, Rect r, double size, Brush ink, bool bold = false)
+            void Label(string value, Rect r, double size, Brush ink, bool bold = false, bool topLeft = false)
             {
                 var type = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal,
-                    bold ? FontWeights.Bold : FontWeights.SemiBold, FontStretches.Normal);
+                    bold || boldLegends ? FontWeights.Bold : FontWeights.SemiBold, FontStretches.Normal);
                 var run = new FormattedText(value, CultureInfo.GetCultureInfo("sv-SE"), FlowDirection.LeftToRight,
-                    type, size, ink, 1);
+                    type, topLeft ? size * 0.85 : size, ink, 1);
                 if (run.Width > r.Width - 3) run.SetFontSize(size * (r.Width - 3) / run.Width);
-                dc.DrawText(run, new Point(r.X + (r.Width - run.Width) / 2, r.Y + (r.Height - run.Height) / 2));
+                double xPos = topLeft ? r.X + 6 : r.X + (r.Width - run.Width) / 2;
+                double yPos = topLeft ? r.Y + 3 : r.Y + (r.Height - run.Height) / 2;
+                dc.DrawText(run, new Point(xPos, yPos));
             }
             Box(surface, new Rect(0, 0, 940, 408), 12, line);
             Box(title, new Rect(1, 1, 938, 40), 11);
@@ -115,7 +120,7 @@ static class ThemePreview
                 double y = 107 + 43 * i;
                 foreach (var key in row)
                 {
-                    bool shift = key.Label == "Sft", primary = key.Label == "Enter", esc = key.Label == "Esc" && !classic;
+                    bool shift = key.Label == "Sft", primary = key.Label == "Enter", esc = key.Label == "Esc" && accentEsc;
                     bool hoverDemo = key.Label == "g", pressDemo = key.Label == "h";
                     bool letter = KeyboardLayout.IsPrintable(key) || key.Label == "Space";
                     var r = new Rect(x, y, unit * key.W - 5, 38);
@@ -154,8 +159,10 @@ static class ThemePreview
                     var capInk = primary || esc ? Brushes.White : shift ? accent
                         : pressDemo ? letterPressText : hoverDemo ? letterHoverText
                         : letter ? letterText : modText;
-                    Label(name, capRect, letter ? 16 : 13, capInk, letter || primary || esc);
-                    if (!classic && key.Label is "f" or "j") Box(homing, new Rect(capRect.X + capRect.Width / 2 - 6, capRect.Bottom - 5, 12, 2), 1);
+                    bool hasShiftNum = i == 1 && key.Label.Length == 1 && key.Label[0] is >= '0' and <= '9';
+                    bool alignTopLeft = topLeftLegends && letter && name.Length == 1 && key.Label != "Space" && !hasShiftNum;
+                    Label(name, capRect, letter ? 16 : 13, capInk, letter || primary || esc, alignTopLeft);
+                    if (homingMarks && key.Label is "f" or "j") Box(homing, new Rect(capRect.X + capRect.Width / 2 - 6, capRect.Bottom - 5, 12, 2), 1);
                     if (shift) Box(accent, new Rect(capRect.X + capRect.Width / 2 - 9, capRect.Bottom - 4.5, 18, 2), 1);
                     if (pressDemo) Box(pressIndicator, new Rect(capRect.X + capRect.Width / 2 - 8, capRect.Bottom - 5, 16, 2), 1);
                     x += unit * key.W;

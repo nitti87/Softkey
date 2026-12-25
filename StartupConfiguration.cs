@@ -140,8 +140,15 @@ sealed class StartupConfiguration
         var desired = request.Choices;
         if (desired.StartView is { } startView && !Enum.IsDefined(startView))
             throw new InvalidOperationException("Välj en giltig startvy för Windows-inloggningen.");
-        SignInThemeSettings? ReadTheme() => SignInThemeSettings.Decode(store.Read(StartupHive.Machine,
-            SignInThemeSettings.RegistryPath, SignInThemeSettings.RegistryValue)?.Value);
+        SignInThemeSettings? ReadTheme()
+        {
+            if (SignInThemeSettings.Decode(store.Read(StartupHive.Machine,
+                SignInThemeSettings.RegistryPath, SignInThemeSettings.RegistryValue)?.Value) is not { } parsed)
+                return null;
+            var details = SignInThemeSettings.DecodeDetails(store.Read(StartupHive.Machine,
+                SignInThemeSettings.RegistryPath, SignInThemeSettings.DetailsRegistryValue)?.Value) ?? default;
+            return parsed with { Details = details.Validated(parsed.Style, parsed.Finish.Profile) };
+        }
         var original = Read(); // Validate both lists before any change.
         _ = RegisteredBeforeSignIn;
         try
@@ -149,14 +156,22 @@ sealed class StartupConfiguration
             progress(new(5, "Kontrollerar installationen…"));
             installation.Validate(desired.Login, desired.StartsOnDesktop);
             var requestedTheme = request.Theme is { } reqTheme
-                ? reqTheme with { Depth3D = ThemeOptions.NormalizeDepth3D(reqTheme.Depth3D) }
+                ? reqTheme with { Depth3D = ThemeOptions.NormalizeDepth3D(reqTheme.Depth3D), Details = reqTheme.Details.Validated(reqTheme.Style, reqTheme.Finish.Profile) }
                 : (SignInThemeSettings?)null;
             if (desired.Login && requestedTheme is { } theme)
             {
                 if (!theme.IsValid) throw new InvalidOperationException("Ogiltigt tema för Windows-inloggningen.");
                 if (ReadTheme() != theme)
+                {
                     Set(StartupHive.Machine, SignInThemeSettings.RegistryPath, SignInThemeSettings.RegistryValue,
                         new(theme.Encode(), RegistryValueKind.DWord));
+                    int encodedDetails = SignInThemeSettings.EncodeDetails(theme.Details);
+                    if (encodedDetails != 0)
+                        Set(StartupHive.Machine, SignInThemeSettings.RegistryPath, SignInThemeSettings.DetailsRegistryValue,
+                            new(encodedDetails, RegistryValueKind.DWord));
+                    else if (store.Read(StartupHive.Machine, SignInThemeSettings.RegistryPath, SignInThemeSettings.DetailsRegistryValue) != null)
+                        Set(StartupHive.Machine, SignInThemeSettings.RegistryPath, SignInThemeSettings.DetailsRegistryValue, null);
+                }
                 if (theme.FollowWindows)
                 {
                     bool liveExisted = store.ReadKey(StartupHive.Machine, SignInThemeSettings.LiveRegistryPath) != null;

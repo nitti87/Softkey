@@ -337,8 +337,8 @@ partial class KeyboardWindow : Window
         bool isPressed = pressed ?? button.IsPressed;
         bool isEnter = key.Label == "Enter";
         bool isEscKey = key.Label == "Esc";
-        bool isClassic = SoftKeyTheme.Current.Options.Style == KeyboardStyle.Classic;
-        bool isEsc = isEscKey && !isClassic;
+        var themeOptions = SoftKeyTheme.Current.Options;
+        bool isEsc = isEscKey && themeOptions.EffectiveAccentEsc;
         bool isHeld = DisplayModifier(key);
         bool isLocked = isHeld && (EmojiSearch?.IsLocked(key) ?? lockedModifiers.Contains(key));
         bool isSelected = isHeld || mouseWin?.IsChordModifierSelected(key) == true;
@@ -412,7 +412,16 @@ partial class KeyboardWindow : Window
         button.SetValue(SoftKeyKeyDesign.KeyLatchedProperty, isLatched);
         button.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, isHovered && !isDepressed && !isLocked && !isSelected);
         button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, isDark);
-        if (key.Label is "f" or "j") button.SetValue(SoftKeyKeyDesign.HomingKeyProperty, !isClassic);
+        if (key.Label is "f" or "j") button.SetValue(SoftKeyKeyDesign.HomingKeyProperty, themeOptions.EffectiveHomingMarks);
+        bool boldLegends = themeOptions.Details.BoldLegends;
+        bool isPrimaryLegend = (isAlphaOrSpace && button.Content is string { Length: 1 }) || key.Label is "Enter" or "Space";
+        button.FontWeight = isPrimaryLegend ? (boldLegends ? FontWeights.ExtraBold : FontWeights.Bold)
+            : (boldLegends ? FontWeights.Bold : FontWeights.Normal);
+        bool hasCornerTopLeft = button.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) is string { Length: > 0 };
+        bool alignTopLeft = themeOptions.Details.TopLeftLegends && isAlphaOrSpace
+            && button.Content is string { Length: 1 } && !hasCornerTopLeft;
+        button.HorizontalContentAlignment = alignTopLeft ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        button.VerticalContentAlignment = alignTopLeft ? VerticalAlignment.Top : VerticalAlignment.Center;
         SoftKeyKeyDesign.RefreshTactile3D(button);
     }
 
@@ -1262,16 +1271,27 @@ partial class KeyboardWindow : Window
             : printableOrSpace ? KeyFace : SoftKeyKeyDesign.FunctionKey;
         button.BorderBrush = printableOrSpace ? KeyBorder : SoftKeyKeyDesign.ModKeyOutline;
         button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, printableOrSpace ? SoftKeyKeyDesign.KeySkirt : SoftKeyKeyDesign.KeyModSkirt);
-        bool isClassic = SoftKeyTheme.Current.Options.Style == KeyboardStyle.Classic;
-        if (k.Label is "f" or "j") button.SetValue(SoftKeyKeyDesign.HomingKeyProperty, !isClassic);
+        var themeOptions = SoftKeyTheme.Current.Options;
+        bool accentEsc = themeOptions.EffectiveAccentEsc;
+        bool homingMarks = themeOptions.EffectiveHomingMarks;
+        if (k.Label is "f" or "j") button.SetValue(SoftKeyKeyDesign.HomingKeyProperty, homingMarks);
         if (printableOrSpace && k.Fg == null)
             button.Foreground = SoftKeyKeyDesign.LetterKeyText;
-        else if (!printableOrSpace && k.Label != "Enter" && (k.Label != "Esc" || isClassic) && k.Fg == null)
+        else if (!printableOrSpace && k.Label != "Enter" && (k.Label != "Esc" || !accentEsc) && k.Fg == null)
             button.Foreground = SoftKeyKeyDesign.ModKeyText;
-        if (!printableOrSpace && k.Label != "Enter" && (k.Label != "Esc" || isClassic))
+        if (!printableOrSpace && k.Label != "Enter" && (k.Label != "Esc" || !accentEsc))
             button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, SoftKeyTheme.Dark);
-        if ((printableOrSpace && button.Content is string { Length: 1 }) || k.Label is "Enter" or "Space")
+        bool boldLegends = themeOptions.Details.BoldLegends;
+        bool isPrimaryLegend = (printableOrSpace && button.Content is string { Length: 1 }) || k.Label is "Enter" or "Space";
+        if (isPrimaryLegend)
+            button.FontWeight = boldLegends ? FontWeights.ExtraBold : FontWeights.Bold;
+        else if (boldLegends)
             button.FontWeight = FontWeights.Bold;
+        bool hasCornerTopLeft = button.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) is string { Length: > 0 };
+        bool alignTopLeft = themeOptions.Details.TopLeftLegends && printableOrSpace
+            && button.Content is string { Length: 1 } && !hasCornerTopLeft;
+        button.HorizontalContentAlignment = alignTopLeft ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        button.VerticalContentAlignment = alignTopLeft ? VerticalAlignment.Top : VerticalAlignment.Center;
         if (k.Label == "Enter")
         {
             button.Background = SoftKeyKeyDesign.EnterFace;
@@ -1280,7 +1300,7 @@ partial class KeyboardWindow : Window
             button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, SoftKeyKeyDesign.EnterShadow);
             button.SetValue(SoftKeyKeyDesign.KeyDarkSurfaceProperty, true);
         }
-        else if (k.Label == "Esc" && !isClassic)
+        else if (k.Label == "Esc" && accentEsc)
         {
             button.Background = SoftKeyKeyDesign.EscFace;
             button.Foreground = Brushes.White;
@@ -1404,7 +1424,7 @@ partial class KeyboardWindow : Window
             var fittedContent = new FrameworkElementFactory(typeof(KeyboardKeyLegend), "KeyLegend");
             fittedContent.SetBinding(KeyboardKeyLegend.RequestedFontSizeProperty, TemplateBinding("FontSize"));
             fittedContent.SetValue(Viewbox.StretchDirectionProperty, StretchDirection.DownOnly);
-            fittedContent.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+            fittedContent.SetBinding(VerticalAlignmentProperty, TemplateBinding("VerticalContentAlignment"));
             fittedContent.SetBinding(HorizontalAlignmentProperty, TemplateBinding("HorizontalContentAlignment"));
             fittedContent.SetBinding(MarginProperty, TemplateBinding("Padding"));
             content.SetValue(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display);

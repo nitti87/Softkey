@@ -84,14 +84,13 @@ sealed class ThemeSamples : Viewbox
                 PresentStyle(0);
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
                 {
-                    if (activePage == 1 && animate && SystemParameters.ClientAreaAnimation
-                        && choice.Options.Finish.Profile != KeyProfile.Mechanical) PresentStyle(1);
+                    if (activePage == 1 && animate && SystemParameters.ClientAreaAnimation) PresentStyle(1);
                 }));
                 if (IsVisible) timer.Start();
             }
             else
             {
-                PresentStyle(choice.Options.Finish.Profile == KeyProfile.Mechanical ? 0 : 1);
+                PresentStyle(1);
             }
             return;
         }
@@ -109,14 +108,18 @@ sealed class ThemeSamples : Viewbox
 
     UIElement BuildStyleShowcase(Settings settings)
     {
-        bool classic = choice.Options.Style == KeyboardStyle.Classic;
+        var opts = choice.Options;
+        bool accentEsc = opts.EffectiveAccentEsc;
+        bool homingMarks = opts.EffectiveHomingMarks;
+        bool boldLegends = opts.Details.BoldLegends;
+        bool topLeftLegends = opts.Details.TopLeftLegends;
         bool lightLetters = ThemePalette.HasLightLetterKeys(choice);
         bool showAltGr = settings.SecondaryKeyLegendsEnabled && settings.SecondaryAltGrLegendsEnabled;
-        int depthPercent = choice.Options.EffectiveDepth3D;
-        var depth = Key3DMetrics.For(choice.Options);
-        bool mechanical = choice.Options.Finish.Profile == KeyProfile.Mechanical;
-        double height = mechanical ? 88 : 66;
-        double baseH = MechanicalKey.Depth(choice.Options, height, depth.BasePx * 1.35);
+        int depthPercent = opts.EffectiveDepth3D;
+        var depth = Key3DMetrics.For(opts);
+        bool mechanical = opts.Finish.Profile == KeyProfile.Mechanical;
+        double height = mechanical ? 68 : 66;
+        double baseH = MechanicalKey.Depth(opts, height, depth.BasePx * 1.35);
         double topOffset = mechanical || depth.BasePx == 0 ? 0 : Math.Min(3, baseH);
         double latchShift = depth.LatchTravelY * 1.35;
 
@@ -127,13 +130,20 @@ sealed class ThemeSamples : Viewbox
 
         UIElement ShowcaseKey(string label, double width, Brush face, Brush skirt, Brush edge, Brush text,
             double fontSize = 18, bool homing = false, bool latched = false, bool darkCap = false,
-            string altGr = null, int animatedIndex = -1)
+            string altGr = null, int animatedIndex = -1, bool legendKey = false)
         {
+            bool alignTopLeft = topLeftLegends && legendKey;
             var labelText = new TextBlock
             {
-                Text = label, FontSize = fontSize, FontWeight = mechanical ? FontWeights.Bold : FontWeights.SemiBold, Foreground = text,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Margin = homing ? new Thickness(0, -4, 0, 4) : latched ? new Thickness(0, -3, 0, 3) : new Thickness(0)
+                Text = label,
+                FontSize = alignTopLeft ? Math.Round(fontSize * 0.82) : fontSize,
+                FontWeight = boldLegends ? FontWeights.ExtraBold : (legendKey || mechanical ? FontWeights.Bold : FontWeights.SemiBold),
+                Foreground = text,
+                HorizontalAlignment = alignTopLeft ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+                VerticalAlignment = alignTopLeft ? VerticalAlignment.Top : VerticalAlignment.Center,
+                Margin = alignTopLeft
+                    ? new Thickness(mechanical ? 9 : 7, mechanical ? 4 : 3, 0, 0)
+                    : homing ? new Thickness(0, -4, 0, 4) : latched ? new Thickness(0, -3, 0, 3) : new Thickness(0)
             };
             var inner = new Grid
             {
@@ -143,14 +153,14 @@ sealed class ThemeSamples : Viewbox
                     {
                         CornerRadius = new CornerRadius(6),
                         Background = darkCap ? SoftKeyKeyDesign.KeyFaceDishDark : SoftKeyKeyDesign.KeyFaceDishLight,
-                        Opacity = KeyCapBorder.Sheen(choice.Options),
+                        Opacity = KeyCapBorder.Sheen(opts),
                         IsHitTestVisible = false
                     },
                     new Border
                     {
                         Height = 1, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(5, 0, 5, 0),
                         Background = darkCap ? SoftKeyKeyDesign.KeySheenDarkTopBorder : SoftKeyKeyDesign.KeySheenLightTopBorder,
-                        Opacity = KeyCapBorder.Sheen(choice.Options),
+                        Opacity = KeyCapBorder.Sheen(opts),
                         IsHitTestVisible = false
                     },
                     labelText
@@ -160,10 +170,10 @@ sealed class ThemeSamples : Viewbox
             {
                 inner.Children.Add(new TextBlock
                 {
-                    Text = altGr, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+                    Text = altGr, FontSize = 11.5, FontWeight = boldLegends ? FontWeights.Bold : FontWeights.SemiBold,
                     Foreground = Ink(SoftKeyKeyDesign.LetterCornerLegendAltGrStandard),
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-                    Margin = new Thickness(0, 0, 6, 4)
+                    Margin = new Thickness(0, 0, mechanical ? 8 : 6, mechanical ? 3 : 4)
                 });
             }
             if (homing)
@@ -173,7 +183,7 @@ sealed class ThemeSamples : Viewbox
                     Width = 16, Height = 2.2, CornerRadius = new CornerRadius(1.1),
                     Background = Ink(SoftKeyKeyDesign.HomingMark),
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
-                    Margin = new Thickness(0, 0, 0, 6)
+                    Margin = new Thickness(0, 0, 0, mechanical ? 5 : 6)
                 };
                 if (animatedIndex >= 0) styleHomings[animatedIndex] = homingBar;
                 inner.Children.Add(homingBar);
@@ -188,12 +198,12 @@ sealed class ThemeSamples : Viewbox
                         : animatedIndex == 0 && lightLetters ? SoftKeyKeyDesign.LetterKeyPressedText
                         : SoftKeyKeyDesign.KeyActiveIndicator),
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
-                    Margin = new Thickness(0, 0, 0, 5.5),
+                    Margin = new Thickness(0, 0, 0, mechanical ? 4.5 : 5.5),
                     Visibility = latched ? Visibility.Visible : Visibility.Hidden
                 };
                 inner.Children.Add(activeBar);
             }
-            var baseWall = new KeyCapBorder(choice.Options, true, 8)
+            var baseWall = new KeyCapBorder(opts, true, 8)
             {
                 Background = skirt,
                 BorderBrush = Ink(SoftKeyKeyDesign.KeyBaseRim),
@@ -202,7 +212,7 @@ sealed class ThemeSamples : Viewbox
                 Visibility = baseH > 0 ? Visibility.Visible : Visibility.Collapsed,
                 IsHitTestVisible = false
             };
-            var top = new KeyCapBorder(choice.Options, false, 8)
+            var top = new KeyCapBorder(opts, false, 8)
             {
                 Background = face,
                 BorderBrush = edge, BorderThickness = new Thickness(1),
@@ -220,44 +230,17 @@ sealed class ThemeSamples : Viewbox
             }
             return new Grid
             {
-                Width = width, Height = height, Margin = new Thickness(mechanical ? 1 : 4.5, 0, mechanical ? 1 : 4.5, 0),
+                Width = width, Height = height, Margin = new Thickness(mechanical ? 2.5 : 4.5, 0, mechanical ? 2.5 : 4.5, 0),
                 Children = { baseWall, top }
             };
         }
 
-        if (mechanical)
-        {
-            UIElement Letter(string label, int animated = -1) =>
-                ShowcaseKey(label, 73, Ink(SoftKeyKeyDesign.LetterKey), Ink(SoftKeyKeyDesign.KeySkirt),
-                    Ink(SoftKeyKeyDesign.KeyOutline), Ink(SoftKeyKeyDesign.LetterKeyText), 35, animatedIndex: animated);
-            return new Border
-            {
-                Background = new LinearGradientBrush(
-                    ((SolidColorBrush)Ink(SoftKeyKeyDesign.KeyWellSurface)).Color,
-                    ((SolidColorBrush)Ink(SoftKeyKeyDesign.KeyBaseRim)).Color, 90),
-                BorderBrush = Ink(SoftKeyKeyDesign.KeyWellBorder), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10), Margin = new Thickness(2, 7, 2, 7),
-                Child = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Children =
-                    {
-                        Letter("k", 0), Letter("l"), Letter("ö"), Letter("ä"),
-                        ShowcaseKey("Enter", 156, Ink(SoftKeyKeyDesign.EnterFace), Ink(SoftKeyKeyDesign.EnterShadow),
-                            Ink(SoftKeyKeyDesign.EnterBorder), Brushes.White, 29, animatedIndex: 1)
-                    }
-                }
-            };
-        }
+        var escKey = accentEsc
+            ? ShowcaseKey("Esc", 64, Ink(SoftKeyKeyDesign.EscFace), Ink(SoftKeyKeyDesign.EscSkirt), Ink(SoftKeyKeyDesign.EscBorder), Brushes.White, 15, darkCap: true)
+            : ShowcaseKey("Esc", 64, Ink(SoftKeyKeyDesign.FunctionKey), Ink(SoftKeyKeyDesign.KeyModSkirt), Ink(SoftKeyKeyDesign.ModKeyOutline), Ink(SoftKeyKeyDesign.ModKeyText), 15, darkCap: choice.Dark);
 
-        var escKey = classic
-            ? ShowcaseKey("Esc", 64, Ink(SoftKeyKeyDesign.FunctionKey), Ink(SoftKeyKeyDesign.KeyModSkirt), Ink(SoftKeyKeyDesign.ModKeyOutline), Ink(SoftKeyKeyDesign.ModKeyText), 15, darkCap: choice.Dark)
-            : ShowcaseKey("Esc", 64, Ink(SoftKeyKeyDesign.EscFace), Ink(SoftKeyKeyDesign.EscSkirt), Ink(SoftKeyKeyDesign.EscBorder), Brushes.White, 15, darkCap: true);
-
-        string caption = classic
-            ? $"Esc  ·  F  ·  2{(showAltGr ? " @" : "")}  ·  Låst Caps  ·  Enter  ·  3D {depthPercent} %"
-            : $"Esc  ·  F (kännstreck)  ·  2{(showAltGr ? " @" : "")}  ·  Låst Caps  ·  Enter  ·  3D {depthPercent} %";
+        string texText = opts.EffectiveMatteTexture ? "Matt PBT" : "Slät yta";
+        string caption = $"{(accentEsc ? "Accent-Esc" : "Neutral Esc")}  ·  {(homingMarks ? "F (kännstreck)" : "F")}  ·  2{(showAltGr ? " @" : "")}  ·  {texText}  ·  3D {depthPercent} %";
 
         return new Border
         {
@@ -279,10 +262,10 @@ sealed class ThemeSamples : Viewbox
                         Children =
                         {
                             escKey,
-                            ShowcaseKey("F", 60, Ink(SoftKeyKeyDesign.LetterKey), Ink(SoftKeyKeyDesign.KeySkirt), Ink(SoftKeyKeyDesign.KeyOutline), Ink(SoftKeyKeyDesign.LetterKeyText), 20, homing: !classic, darkCap: !lightLetters, animatedIndex: 0),
-                            ShowcaseKey("2", 60, Ink(SoftKeyKeyDesign.LetterKey), Ink(SoftKeyKeyDesign.KeySkirt), Ink(SoftKeyKeyDesign.KeyOutline), Ink(SoftKeyKeyDesign.LetterKeyText), 20, darkCap: !lightLetters, altGr: showAltGr ? "@" : null),
-                            ShowcaseKey("Caps", 74, Ink(SoftKeyKeyDesign.KeyHeld), Ink(SoftKeyKeyDesign.KeyModSkirt), Ink(SoftKeyKeyDesign.KeyHeldBorder), Ink(SoftKeyKeyDesign.SlateAccentText), 14, latched: true, darkCap: choice.Dark),
-                            ShowcaseKey("Enter", 104, Ink(SoftKeyKeyDesign.EnterFace), Ink(SoftKeyKeyDesign.EnterShadow), Ink(SoftKeyKeyDesign.EnterBorder), Brushes.White, 17, darkCap: true, animatedIndex: 1)
+                            ShowcaseKey("F", 62, Ink(SoftKeyKeyDesign.LetterKey), Ink(SoftKeyKeyDesign.KeySkirt), Ink(SoftKeyKeyDesign.KeyOutline), Ink(SoftKeyKeyDesign.LetterKeyText), 20, homing: homingMarks, darkCap: !lightLetters, animatedIndex: 0, legendKey: true),
+                            ShowcaseKey("2", 62, Ink(SoftKeyKeyDesign.LetterKey), Ink(SoftKeyKeyDesign.KeySkirt), Ink(SoftKeyKeyDesign.KeyOutline), Ink(SoftKeyKeyDesign.LetterKeyText), 20, darkCap: !lightLetters, altGr: showAltGr ? "@" : null, legendKey: true),
+                            ShowcaseKey("Caps", 76, Ink(SoftKeyKeyDesign.KeyHeld), Ink(SoftKeyKeyDesign.KeyModSkirt), Ink(SoftKeyKeyDesign.KeyHeldBorder), Ink(SoftKeyKeyDesign.SlateAccentText), 14, latched: true, darkCap: choice.Dark),
+                            ShowcaseKey("Enter", 108, Ink(SoftKeyKeyDesign.EnterFace), Ink(SoftKeyKeyDesign.EnterShadow), Ink(SoftKeyKeyDesign.EnterBorder), Brushes.White, 17, darkCap: true, animatedIndex: 1)
                         }
                     },
                     new TextBlock
@@ -290,7 +273,7 @@ sealed class ThemeSamples : Viewbox
                         Text = caption, FontSize = 11.2, FontWeight = FontWeights.SemiBold,
                         Foreground = Ink(SoftKeyKeyDesign.SecondaryText),
                         HorizontalAlignment = HorizontalAlignment.Center,
-                        Margin = new Thickness(0, 7, 0, 0)
+                        Margin = new Thickness(0, 6, 0, 0)
                     }
                 }
             }
@@ -411,8 +394,13 @@ sealed class ThemeSamples : Viewbox
                 },
                 new TextBlock
                 {
-                    Text = label, FontSize = fontSize, FontWeight = FontWeights.SemiBold, Foreground = text,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                    Text = label,
+                    FontSize = choice.Options.Details.TopLeftLegends && label.Length == 1 ? Math.Round(fontSize * 0.82) : fontSize,
+                    FontWeight = choice.Options.Details.BoldLegends ? FontWeights.ExtraBold : FontWeights.SemiBold,
+                    Foreground = text,
+                    HorizontalAlignment = choice.Options.Details.TopLeftLegends && label.Length == 1 ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+                    VerticalAlignment = choice.Options.Details.TopLeftLegends && label.Length == 1 ? VerticalAlignment.Top : VerticalAlignment.Center,
+                    Margin = choice.Options.Details.TopLeftLegends && label.Length == 1 ? new Thickness(9, 5, 0, 0) : new Thickness(0)
                 }
             }
         };
@@ -476,8 +464,12 @@ sealed class ThemeSamples : Viewbox
             };
             var label = stateLabels[i] = new TextBlock
             {
-                Text = "A", FontSize = 30, FontWeight = FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Text = "A",
+                FontSize = choice.Options.Details.TopLeftLegends ? 24 : 30,
+                FontWeight = choice.Options.Details.BoldLegends ? FontWeights.ExtraBold : FontWeights.SemiBold,
+                HorizontalAlignment = choice.Options.Details.TopLeftLegends ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+                VerticalAlignment = choice.Options.Details.TopLeftLegends ? VerticalAlignment.Top : VerticalAlignment.Center,
+                Margin = choice.Options.Details.TopLeftLegends ? new Thickness(12, 8, 0, 0) : new Thickness(0),
                 Foreground = Ink(SoftKeyKeyDesign.LetterKeyText)
             };
             var inner = new Grid

@@ -45,12 +45,24 @@ static class MechanicalKey
     static readonly Brush Slope = Gradient(false, (0, 0xABFFFFFF), (.28, 0x46FFFFFF), (.75, 0x0CFFFFFF), (1, 0x52000000));
     static readonly Brush Lip = Gradient(false, (0, 0xDEFFFFFF), (.055, 0x50FFFFFF), (.16, 0x00FFFFFF), (1, 0x00FFFFFF));
     static readonly Brush Reflection = MakeReflection();
+    static readonly Brush ReflectionLeft = MakeReflectionLeft();
+    static readonly Brush LeftLightBias = Gradient(true, (0, 0x26FFFFFF), (.35, 0x00FFFFFF), (.75, 0x00000000), (1, 0x38000000));
 
     static Brush MakeReflection()
     {
         var spot = new RadialGradientBrush(Color.FromArgb(105, 255, 255, 255), Color.FromArgb(0, 255, 255, 255))
         {
             Center = new Point(.22, .08), GradientOrigin = new Point(.22, .08), RadiusX = .72, RadiusY = .85
+        };
+        spot.Freeze();
+        return spot;
+    }
+
+    static Brush MakeReflectionLeft()
+    {
+        var spot = new RadialGradientBrush(Color.FromArgb(145, 255, 255, 255), Color.FromArgb(0, 255, 255, 255))
+        {
+            Center = new Point(.14, .08), GradientOrigin = new Point(.14, .08), RadiusX = .72, RadiusY = .85
         };
         spot.Freeze();
         return spot;
@@ -148,6 +160,12 @@ static class MechanicalKey
             dc.PushOpacity(strength * (.34 + .32 * light + gloss / 300.0));
             dc.DrawGeometry(Lip, null, shape);
             dc.Pop();
+            if (options.Details.LeftLight)
+            {
+                dc.PushOpacity(strength);
+                dc.DrawGeometry(LeftLightBias, null, shape);
+                dc.Pop();
+            }
         }
         else
         {
@@ -157,6 +175,12 @@ static class MechanicalKey
             double radius = Math.Min(w * .22, fullHeight * round * 1.12);
             var cap = new Rect(inset, top, w - 2 * inset, h - top);
             dc.DrawRoundedRectangle(fill, null, cap, radius, radius);
+            if (options.EffectiveMatteTexture)
+            {
+                dc.PushOpacity(0.15);
+                dc.DrawRoundedRectangle(KeyCapBorder.MatteGrain, null, cap, radius, radius);
+                dc.Pop();
+            }
             // Lift graphite faces off the dark front wall without washing out
             // the accent colours or changing the ivory reference key.
             if (lift > 0)
@@ -170,8 +194,14 @@ static class MechanicalKey
             dc.Pop();
             dc.PushOpacity(strength * gloss / 100);
             dc.DrawRoundedRectangle(Lip, null, cap, radius, radius);
-            dc.DrawRoundedRectangle(Reflection, null, cap, radius, radius);
+            dc.DrawRoundedRectangle(options.Details.LeftLight ? ReflectionLeft : Reflection, null, cap, radius, radius);
             dc.Pop();
+            if (options.Details.LeftLight)
+            {
+                dc.PushOpacity(strength);
+                dc.DrawRoundedRectangle(LeftLightBias, null, cap, radius, radius);
+                dc.Pop();
+            }
             double stroke = Math.Clamp(fullHeight * .023, .65, 2.4);
             dc.PushOpacity(strength * (.48 + gloss / 200.0));
             dc.DrawRoundedRectangle(null, new Pen(Rim, stroke), cap, radius, radius);

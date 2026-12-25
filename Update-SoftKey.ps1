@@ -223,10 +223,32 @@ function ConvertTo-KeyFinishBits($finish) {
     }
     return (($digits * 4 + $profile) -shl 18)
 }
+function ConvertTo-KeyDetailsBits($details, [int]$style, [int]$profile) {
+    if ($null -eq $details) { return 0 }
+    # Match SignInThemeSettings.EncodeDetails(details.Validated(style, profile)).
+    $defaultAccentEsc = ($style -ne 2)
+    $defaultHoming = ($style -ne 2)
+    $defaultMatte = ($profile -eq 1 -or $profile -eq 3)
+    $bits = 0
+    if ($details.AccentEsc -is [bool] -and $details.AccentEsc -ne $defaultAccentEsc) {
+        $bits = $bits -bor $(if ($details.AccentEsc) { 2 } else { 1 })
+    }
+    if ($details.HomingMarks -is [bool] -and $details.HomingMarks -ne $defaultHoming) {
+        $bits = $bits -bor ($(if ($details.HomingMarks) { 2 } else { 1 }) -shl 2)
+    }
+    if ($details.MatteTexture -is [bool] -and $details.MatteTexture -ne $defaultMatte) {
+        $bits = $bits -bor ($(if ($details.MatteTexture) { 2 } else { 1 }) -shl 4)
+    }
+    if ($details.BoldLegends -is [bool] -and $details.BoldLegends) { $bits = $bits -bor (1 -shl 6) }
+    if ($details.TopLeftLegends -is [bool] -and $details.TopLeftLegends) { $bits = $bits -bor (1 -shl 7) }
+    if ($details.LeftLight -is [bool] -and $details.LeftLight) { $bits = $bits -bor (1 -shl 8) }
+    return $bits
+}
 function Initialize-SignInTheme {
     $key = $machine.CreateSubKey('SOFTWARE\SoftKey')
     try {
         $installedTheme = $key.GetValue('Theme')
+        $installedDetails = $key.GetValue('ThemeDetails')
         foreach ($path in @($desktopSettingsPath, ($desktopSettingsPath + '.bak'))) {
             $settings = Read-DesktopSettings $path
             if ($null -eq $settings) { continue }
@@ -263,6 +285,20 @@ function Initialize-SignInTheme {
             if ($followWindows) { $encoded = $encoded -bor 0x0100 }
             if ($installedTheme -isnot [int] -or $installedTheme -ne $encoded) {
                 $key.SetValue('Theme', $encoded, [Microsoft.Win32.RegistryValueKind]::DWord)
+            }
+            $profileIndex = if ($null -ne $appearance -and $null -ne $appearance.Finish) {
+                ConvertTo-ThemeEnumIndex $appearance.Finish.Profile @('Standard','Mechanical','Porcelain','Nordic') 3
+            } else { 0 }
+            $detailsBits = if ($null -ne $appearance) {
+                ConvertTo-KeyDetailsBits $appearance.Details $style $profileIndex
+            } else { 0 }
+            if ($detailsBits -ne 0) {
+                if ($installedDetails -isnot [int] -or $installedDetails -ne $detailsBits) {
+                    $key.SetValue('ThemeDetails', $detailsBits, [Microsoft.Win32.RegistryValueKind]::DWord)
+                }
+            }
+            elseif ($null -ne $installedDetails) {
+                $key.DeleteValue('ThemeDetails', $false)
             }
             if ($followWindows) {
                 $liveKey = $machine.CreateSubKey('SOFTWARE\SoftKey\LiveTheme')

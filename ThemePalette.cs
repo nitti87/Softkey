@@ -7,13 +7,13 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     internal static ThemeChoice From(Settings settings) => new(settings.DarkTheme, settings.Appearance.Validated());
 
     internal static ThemeChoice From(SignInThemeSettings theme) =>
-        new(theme.Dark, new ThemeOptions(false, theme.Accent, theme.Contrast, theme.Feedback, theme.Style, theme.Depth3D, theme.Finish).Validated());
+        new(theme.Dark, new ThemeOptions(false, theme.Accent, theme.Contrast, theme.Feedback, theme.Style, theme.Depth3D, theme.Finish, theme.Details).Validated());
 
     internal SignInThemeSettings ToSignIn()
     {
         var resolved = Resolve();
         var options = resolved.Options.Validated();
-        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback, options.FollowWindows, options.Style, options.Depth3D, options.Finish);
+        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback, options.FollowWindows, options.Style, options.Depth3D, options.Finish, options.Details);
     }
 
     internal void CopyTo(Settings settings)
