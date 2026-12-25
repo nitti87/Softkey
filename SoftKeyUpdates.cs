@@ -447,7 +447,22 @@ static class SoftKeyUpdates
             || !string.Equals(packagePath, Path.Combine(Cache, PackageName(preview.BuildNumber)), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Använd den installerade versionen av SoftKey för att uppdatera.");
 
-        string themeArgument = SoftKeyUpdateInstaller.ThemeArgument(SoftKeyTheme.Current.ToSignIn());
+        static string TryBuildThemeArgument()
+        {
+            try
+            {
+                var signIn = SoftKeyTheme.Current.ToSignIn();
+                if (SignInThemeSettings.Decode(signIn.Encode()) != null)
+                    return SoftKeyUpdateInstaller.ThemeArgument(signIn);
+            }
+            catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+            {
+                Trace.TraceWarning("SoftKey update skipped full theme argument ({0}).", ex.GetType().Name);
+            }
+            return SoftKeyTheme.Dark ? SoftKeyUpdateInstaller.DarkArgument : null;
+        }
+
+        string themeArgument = TryBuildThemeArgument();
         await Task.Run(() =>
         {
             string root = AppContext.BaseDirectory;
@@ -463,7 +478,7 @@ static class SoftKeyUpdates
             string arguments = FormattableString.Invariant(
                 $"{SoftKeyUpdateInstaller.ApplyArgument} {preview.BuildNumber} {preview.Commit} {installedBuild} {desktop.Id} {desktop.StartTime.ToUniversalTime().Ticks} {left:R} {top:R} {width:R}");
 
-            arguments += " " + themeArgument;
+            if (!string.IsNullOrEmpty(themeArgument)) arguments += " " + themeArgument;
             var start = new ProcessStartInfo(startupExe, arguments)
             {
                 UseShellExecute = true,

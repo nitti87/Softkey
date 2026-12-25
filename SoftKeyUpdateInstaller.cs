@@ -107,8 +107,17 @@ static class SoftKeyUpdateInstaller
 
     internal static (Window Window, SoftKeyUpdateProgressView Progress) CreateProgressWindow(InstallRequest request)
     {
-        // The elevated runner can belong to a different account. Only pass the palette choice.
-        SoftKeyTheme.Apply(request.Theme is { } theme ? ThemeChoice.From(theme) : new ThemeChoice(request.Dark));
+        // The elevated runner can belong to a different account. Only pass the palette choice,
+        // and fall back cleanly to the default light palette if a theme cannot be applied.
+        try
+        {
+            SoftKeyTheme.Apply(request.Theme is { } theme ? ThemeChoice.From(theme) : new ThemeChoice(request.Dark));
+        }
+        catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+        {
+            Trace.TraceWarning("SoftKey updater fell back to the default theme ({0}).", ex.GetType().Name);
+            SoftKeyTheme.Apply(false);
+        }
         var progressView = new SoftKeyUpdateProgressView();
         progressView.Show(new SoftKeyUpdates.Progress(60, "Förbereder installationen", "Kontrollerar det signerade paketet."));
         double width = Math.Clamp(request.Width, 280, SoftKeySettingsDesign.Width);
@@ -569,12 +578,30 @@ static class SoftKeyUpdateInstaller
         if (args.Length == count + 1 && !dark)
         {
             string flag = args[^1];
-            if (flag == null || !flag.StartsWith(ThemePrefix, StringComparison.Ordinal)
-                || !uint.TryParse(flag.AsSpan(ThemePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out uint encoded)
-                || SignInThemeSettings.Decode(unchecked((int)encoded)) is not { } parsed || flag != ThemeArgument(parsed))
+            if (flag == null || !flag.StartsWith(ThemePrefix, StringComparison.Ordinal))
                 return false;
-            theme = parsed;
-            dark = parsed.Dark;
+            var payload = flag.AsSpan(ThemePrefix.Length);
+            if (uint.TryParse(payload, NumberStyles.None, CultureInfo.InvariantCulture, out uint encoded)
+                && SignInThemeSettings.Decode(unchecked((int)encoded)) is { } parsed
+                && flag == ThemeArgument(parsed))
+            {
+                theme = parsed;
+                dark = parsed.Dark;
+            }
+            else if (int.TryParse(payload, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int signedEncoded)
+                && SignInThemeSettings.Decode(signedEncoded) is { } legacyParsed
+                && flag == ThemePrefix + signedEncoded.ToString(CultureInfo.InvariantCulture))
+            {
+                theme = legacyParsed;
+                dark = legacyParsed.Dark;
+            }
+            else
+            {
+                // A malformed or future-version cosmetic theme flag must never block an update.
+                Trace.TraceWarning("SoftKey updater ignored an unrecognized theme argument and used the default theme.");
+                theme = null;
+                dark = false;
+            }
         }
         if (!long.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out long build) || build < 1
             || !CommitPattern.IsMatch(args[2])

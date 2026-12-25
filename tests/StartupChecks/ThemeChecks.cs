@@ -158,16 +158,51 @@ static partial class StartupChecks
             Style: KeyboardStyle.Obsidian, Depth3D: 50,
             Finish: new KeyFinish(KeyProfile.Mechanical, Shadow: 100, Rounding: 60, Dish: 100));
         string highBitFlag = SoftKeyUpdateInstaller.ThemeArgument(highBit);
+        string legacySignedFlag = "--theme=" + highBit.Encode().ToString(System.Globalization.CultureInfo.InvariantCulture);
         Check(highBit.Encode() < 0 && !highBitFlag.StartsWith("--theme=-", StringComparison.Ordinal)
             && SoftKeyUpdateInstaller.TryParseRequest([.. main, highBitFlag], false, out var hb1)
             && hb1.Theme == highBit
             && SoftKeyUpdateInstaller.TryParseRequest([.. staged, SoftKeyUpdateInstaller.ThemeArgument(hb1.Theme.Value)], true, out var hb2)
-            && hb2.Theme == highBit,
-            "both update stages accept high-bit Finish values such as Dish=100");
+            && hb2.Theme == highBit
+            && SoftKeyUpdateInstaller.TryParseRequest([.. main, legacySignedFlag], false, out var legacyHb)
+            && legacyHb.Theme == highBit,
+            "both update stages accept unsigned and legacy signed high-bit Finish values such as Dish=100");
         Check(new[] { "--theme=0", "--theme=4110", "--theme=8192", "--theme=-1", "--theme=04096", "--theme=4096x" }
-            .All(bad => !SoftKeyUpdateInstaller.TryParseRequest([.. staged, bad], true, out _))
+            .All(bad => SoftKeyUpdateInstaller.TryParseRequest([.. staged, bad], true, out var fallback)
+                && fallback.Theme == null && !fallback.Dark && fallback.CacheDirectory == "test-cache")
             && !SoftKeyUpdateInstaller.TryParseRequest([.. main, dark, flag], false, out _),
-            "invalid and conflicting update appearance arguments are rejected");
+            "unrecognized theme payloads fall back to default appearance while conflicting flags are still rejected");
+        foreach (bool darkMode in new[] { false, true })
+        foreach (var style in Enum.GetValues<KeyboardStyle>())
+        foreach (var profile in Enum.GetValues<KeyProfile>())
+        foreach (int depth in new[] { 0, 60, 100 })
+        foreach (var finish in new[]
+        {
+            new KeyFinish(profile),
+            new KeyFinish(profile, 0, 0, 0, 0).Validated(),
+            new KeyFinish(profile, 100, 100, 100, 100).Validated()
+        })
+        {
+            var combo = new SignInThemeSettings(darkMode, ThemeAccent.Copper, KeyContrast.Strong, KeyFeedback.Clear,
+                Style: style, Depth3D: depth == 60 ? null : depth, Finish: finish);
+            string comboFlag = SoftKeyUpdateInstaller.ThemeArgument(combo);
+            Check(SoftKeyUpdateInstaller.TryParseRequest([.. main, comboFlag], false, out var r1) && r1.Theme == combo
+                && SoftKeyUpdateInstaller.TryParseRequest([.. staged, SoftKeyUpdateInstaller.ThemeArgument(r1.Theme.Value)], true, out var r2)
+                && r2.Theme == combo,
+                $"updater round-trips extreme theme {style}/{profile}/dark={darkMode}/depth={depth}/{finish}");
+        }
+        if (SoftKeyUpdateInstaller.TryParseRequest([.. staged, "--theme=invalid"], true, out var fallbackReq))
+        {
+            var (fallbackWindow, fallbackProgress) = SoftKeyUpdateInstaller.CreateProgressWindow(fallbackReq);
+            try
+            {
+                ShowOffscreen(fallbackWindow);
+                Pump();
+                Check(!SoftKeyTheme.Dark && ((SolidColorBrush)fallbackProgress.Content.Background).Color == SoftKeyTheme.Rgb(0xFFFEFB),
+                    "fallback progress window renders safely with the default light theme");
+            }
+            finally { fallbackWindow.Close(); }
+        }
         foreach (string option in new[] { dark, flag, "" })
         {
             bool useDark = option.Length > 0;
