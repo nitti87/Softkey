@@ -428,8 +428,9 @@ sealed partial class ThemeWindow
     {
         var choice = resolved with { Options = resolved.Options with { Style = style } };
         bool classic = style == KeyboardStyle.Classic;
-        var metrics = Key3DMetrics.FromPercent(resolved.Options.EffectiveDepth3D);
+        var metrics = Key3DMetrics.For(resolved.Options);
         int thumbBase = metrics.BasePx == 0 ? 0 : Math.Max(1, (int)Math.Round(metrics.BasePx * 0.65));
+        thumbBase = (int)Math.Round(MechanicalKey.Depth(resolved.Options, 24, thumbBase));
         double latchShift = thumbBase == 0 ? 0 : Math.Max(0.5, thumbBase * 0.45);
         Brush Sample(Brush brush) => SoftKeyTheme.Sample(brush, choice);
         UIElement MiniCap(string label, double width, Brush face, Brush skirt, Brush edge, Brush ink,
@@ -457,19 +458,17 @@ sealed partial class ThemeWindow
                     Margin = new Thickness(0, 0, 0, 2.5)
                 });
             }
-            var baseWall = new Border
+            var baseWall = new KeyCapBorder(resolved.Options, true, 4)
             {
                 Background = skirt, BorderBrush = Sample(SoftKeyKeyDesign.KeyBaseRim),
                 BorderThickness = thumbBase >= 2 ? new Thickness(1, 0, 1, 1) : new Thickness(0),
-                CornerRadius = new CornerRadius(4),
-                Margin = new Thickness(0, thumbBase >= 2 ? 1.5 : 0.5, 0, 0),
+                Margin = new Thickness(0, MechanicalKey.Active(resolved.Options) ? 0 : thumbBase >= 2 ? 1.5 : 0.5, 0, 0),
                 Visibility = thumbBase > 0 ? Visibility.Visible : Visibility.Collapsed,
                 IsHitTestVisible = false
             };
-            var top = new Border
+            var top = new KeyCapBorder(resolved.Options, false, 4)
             {
                 Background = face, BorderBrush = edge, BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(4),
                 Margin = latched
                     ? new Thickness(0, latchShift, 0, Math.Max(0, thumbBase - latchShift))
                     : new Thickness(0, 0, 0, thumbBase),
@@ -542,6 +541,7 @@ sealed partial class ThemeWindow
                 radio.IsChecked = resolved.Options.Style == style;
                 repaint(false);
             }
+            RefreshFinish(resolved.Options.Finish);
             int depth = resolved.Options.EffectiveDepth3D;
             depth3DSlider.Value = depth;
             if (depth3DValueText != null)
@@ -587,16 +587,10 @@ sealed partial class ThemeWindow
                 check
             }
         };
-        var desc = new TextBlock
-        {
-            Text = detail, FontSize = 11, Foreground = SoftKeyPopupDesign.SecondaryText,
-            TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-            Margin = new Thickness(1, 3, 1, 0)
-        };
         var inner = new StackPanel
         {
             Margin = new Thickness(8),
-            Children = { thumbHost, titleRow, desc }
+            Children = { thumbHost, titleRow }
         };
         var face = new Border
         {
@@ -607,7 +601,7 @@ sealed partial class ThemeWindow
         var radio = new RadioButton
         {
             GroupName = nameof(KeyboardStyle), Template = OptionTemplate, Content = face,
-            Tag = style, IsChecked = pending.Options.Style == style, MinHeight = 136,
+            Tag = style, IsChecked = pending.Options.Style == style, MinHeight = 104,
             Margin = new Thickness(style == KeyboardStyle.Classic ? 0 : 4, 0, style == KeyboardStyle.Retro ? 0 : 4, 0),
             Foreground = SoftKeyPopupDesign.PrimaryText,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
@@ -646,9 +640,9 @@ sealed partial class ThemeWindow
         grid.Children.Add(StyleCard(KeyboardStyle.Classic, "Klassisk", "SoftKeys ursprungliga utseende utan röd Esc."));
         grid.Children.Add(StyleCard(KeyboardStyle.Obsidian, "Obsidian", "Tvåtonad kontrast med mörkt chassi."));
         grid.Children.Add(StyleCard(KeyboardStyle.Retro, "Retro", "Varm skandinavisk sten och terrakotta-Esc."));
-        var styleCard = SoftKeySettingsDesign.Card(new StackPanel
+        styles = SoftKeySettingsDesign.Card(new StackPanel
         {
-            Children = { SectionCardHeader("Tangentbordsstil", "Välj utseende på tangenterna"), grid }
+            Children = { SectionCardHeader("Tangentbordsstil", "Färger och kontrast"), grid }
         });
 
         int initialDepth = pending.Options.EffectiveDepth3D;
@@ -718,7 +712,9 @@ sealed partial class ThemeWindow
         });
         depthCard.Margin = new Thickness(0, 10, 0, 0);
 
-        return new StackPanel { Children = { styleCard, depthCard } };
+        tuningCard = SoftKeySettingsDesign.Card(fineTuning);
+        tuningCard.Visibility = Visibility.Hidden;
+        return new StackPanel { Children = { new Grid { Children = { styles, tuningCard } }, depthCard } };
     }
 
     static RadioButton Level<T>(string title, string detail, T value, T selected, UIElement glyph, Action choose,

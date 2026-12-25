@@ -1389,7 +1389,7 @@ partial class KeyboardWindow : Window
         {
             RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
         };
-        var border = new FrameworkElementFactory(typeof(Border), "KeyFace");
+        var border = new FrameworkElementFactory(tactile3D ? typeof(KeyCapBorder) : typeof(Border), "KeyFace");
         border.SetValue(Border.CornerRadiusProperty, tactile3D ? new CornerRadius(7) : raised ? SoftKeyKeyDesign.Radius : new CornerRadius(cornerRadius));
         border.SetValue(Border.SnapsToDevicePixelsProperty, true);
         border.SetBinding(Border.BackgroundProperty, TemplateBinding("Background"));

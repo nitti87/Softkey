@@ -339,8 +339,126 @@ static partial class StartupChecks
         SoftKeyTheme.Apply(false);
     }
 
+    static void CheckMechanicalPreview(string output)
+    {
+        var sample = new ThemeSamples();
+        var options = new ThemeOptions(false, ThemeAccent.Copper, KeyContrast.Standard, KeyFeedback.Subtle,
+            Depth3D: 70, Finish: new KeyFinish(KeyProfile.Mechanical));
+        var cfg = new Settings();
+        foreach (bool dark in new[] { false, true })
+        {
+            sample.Show(1, new ThemeChoice(dark, options), cfg);
+            sample.Stop();
+            sample.Measure(new Size(519, 130));
+            sample.Arrange(new Rect(0, 0, 519, 130));
+            Check(Descendants<TextBlock>(sample).Select(t => t.Text).SequenceEqual(new[] { "k", "l", "ö", "ä", "Enter" }),
+                $"mechanical preview matches the Swedish sample row, dark={dark}");
+            if (output != null) Render(sample, Path.Combine(output, dark ? "mekanisk-mork.png" : "mekanisk-ljus.png"));
+        }
+        Check(MechanicalKey.Inset(options, 80, 96) == MechanicalKey.Inset(options, 174, 96)
+            && Math.Abs(MechanicalKey.Depth(options, 96, 4) - 21) < 1
+            && !MechanicalKey.Active(options with { Depth3D = 0 }), "reference bevel uses equal sides and a proportional front wall");
+    }
+
+    static void CheckMechanicalLayout()
+    {
+        var saved = SoftKeyTheme.Current;
+        var folder = Directory.CreateTempSubdirectory("SoftKey-mechanical-");
+        var storage = new JsonFileStorage(folder.FullName);
+        var settings = new Settings
+        {
+            AlwaysOnTop = false, AutoClick = false, WindowWidth = 1, WindowHeight = 1,
+            KeyFontSizePercent = Settings.MaxKeyFontSizePercent,
+            HorizontalKeyGap = Settings.MaxKeyGap, VerticalKeyGap = Settings.MaxKeyGap,
+            DragKeyPlacement = DragKeyPlacement.Top
+        };
+        File.WriteAllText(Path.Combine(folder.FullName, "settings.json"), System.Text.Json.JsonSerializer.Serialize(settings));
+        var keyboard = new KeyboardWindow(storage);
+        try
+        {
+            ShowOffscreen(keyboard);
+            Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
+            Pump(180);
+            var keys = Field<Dictionary<KeyDef, Button>>(keyboard, "btn").Where(k => k.Value.IsVisible).ToArray();
+            Button Key(string label) => keys.Single(k => k.Key.Label == label).Value;
+            Rect Hit(Button b) => new Rect(b.TranslatePoint(default, keyboard), b.RenderSize);
+            var options = new ThemeOptions(false, ThemeAccent.Copper, KeyContrast.Standard, KeyFeedback.Subtle,
+                Finish: new KeyFinish(KeyProfile.Mechanical));
+            void Apply(bool dark, int depth)
+            {
+                SoftKeyTheme.Apply(new ThemeChoice(dark, options with { Depth3D = depth }));
+                keyboard.UpdateLayout();
+            }
+            // Supply the Swedish symbols even when the runner uses an English layout.
+            var symbols = new[] { (Key("2"), "@"), (Key("5"), "€"), (Key("e"), "€"), (Key("m"), "µ") };
+            foreach (var (key, alt) in symbols)
+            {
+                string shift = key == Key("2") ? "\"" : key == Key("5") ? "%" : null;
+                key.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, shift);
+                key.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, alt);
+                key.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, shift == null ? 3 : 4);
+                KeyboardWindow.SetKeyLegendSize(key, 13, 125, maxKeyHeight: key.ActualHeight);
+            }
+            foreach (bool dark in new[] { true, false })
+            {
+                Apply(dark, 70);
+                var hits = keys.Select(k => Hit(k.Value)).ToArray();
+                for (int depth = 0; depth <= 100; depth += 10)
+                {
+                    Apply(dark, depth);
+                    Check(keys.Select(k => Hit(k.Value)).SequenceEqual(hits),
+                        $"all compact key hit targets remain stable at {depth}%, dark={dark}");
+                    foreach (var (key, alt) in symbols)
+                    {
+                        Rect Box(string name)
+                        {
+                            var part = (FrameworkElement)key.Template.FindName(name, key);
+                            return part.TransformToAncestor(key).TransformBounds(new Rect(part.RenderSize));
+                        }
+                        var main = Box("KeyLegendContent");
+                        var right = Box("BottomRightLegend");
+                        bool clear = right.Width > 0 && main.Width > 0 && right.Left > main.Right
+                            && new Rect(key.RenderSize).Contains(right);
+                        if (key.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty) is string)
+                        {
+                            var top = Box("TopLeftLegend");
+                            // Exclude the blank leading shared by adjacent lines.
+                            clear &= top.Height > 0 && top.Bottom <= main.Top + 2.1 && top.Right < right.Left;
+                        }
+                        Check(clear, $"separate {key.Content} and {alt} at {depth}%, dark={dark}");
+                    }
+                }
+            }
+            keyboard.Width = 1100;
+            keyboard.Height = 472;
+            Pump(150);
+            var k = Key("k");
+            var cap = (Border)k.Template.FindName("KeyFace", k);
+            var skirt = (Border)k.Template.FindName("KeyEdge", k);
+            var surface = (KeyboardKeySurface)k.Template.FindName("KeySurface", k);
+            foreach (int depth in new[] { 60, 70, 80, 90, 70, 60 })
+            {
+                Apply(true, depth);
+                double front = skirt.ActualHeight - cap.ActualHeight;
+                surface.InvalidateArrange();
+                keyboard.UpdateLayout();
+                Check(front == skirt.ActualHeight - cap.ActualHeight
+                    && Math.Abs(front - MechanicalKey.Depth(options with { Depth3D = depth }, skirt.ActualHeight, 0)) <= 1,
+                    $"mechanical depth {depth}% takes effect immediately without resizing");
+            }
+        }
+        finally
+        {
+            keyboard.EnablePreviewClose();
+            keyboard.Close();
+            SoftKeyTheme.Apply(saved);
+            folder.Delete(true);
+        }
+    }
+
     static void ThemeChecks(string output)
     {
+        CheckMechanicalPreview(output);
         CheckInstallPalette(output);
         CheckSignInSync(output);
         var dir = Directory.CreateTempSubdirectory("SoftKey-theme-");
@@ -461,6 +579,7 @@ static partial class StartupChecks
         }
         try
         {
+            CheckMechanicalLayout();
             ShowOffscreen(keyboard);
             Field<DispatcherTimer>(keyboard, "dwellTimer").Stop();
             var size = keyboard.RenderSize;
@@ -907,7 +1026,12 @@ static partial class StartupChecks
             {
                 Click(Field<Button>(dialog, name));
                 for (int i = 0; dialog.Saving && i < 250; i++) Pump(20);
-                Check(!dialog.Saving && !pulse.IsEnabled, "saving completes without a hidden preview timer");
+                var currentSample = Field<ThemeSamples>(dialog, "sample");
+                var currentTimer = Field<DispatcherTimer>(currentSample, "timer");
+                bool animate = currentSample.IsVisible && SystemParameters.ClientAreaAnimation
+                    && Field<TabControl>(dialog, "tabs").SelectedIndex is 1 or 3;
+                Check(!dialog.Saving && currentTimer.IsEnabled == animate,
+                    "saving resumes animation only for a visible animated preview");
             }
             Field<RadioButton>(dialog, "dark").IsChecked = true;
             Pick(ThemeAccent.Petrol);
@@ -947,6 +1071,30 @@ static partial class StartupChecks
             Pump(220);
             Check(badge.Text.Contains("Obsidian"), "switching back to Obsidian updates the style preview pill");
             Capture(dialog, "stil-obsidian");
+            Pick(KeyProfile.Mechanical);
+            Click(Field<Button>(dialog, "finishToggle"));
+            Pump(180);
+            var tuning = Field<StackPanel>(dialog, "fineTuning");
+            var controls = Descendants<Slider>(tuning).ToArray();
+            Check(tuning.IsVisible && dialog.RenderSize == initialSize && controls.Select(s => s.Value).SequenceEqual(new double[] { 20, 80, 40, 80 })
+                && badge.Text.Contains("Mekanisk"), "mechanical preset expands to four matching controls");
+            for (int i = 0; i < controls.Length; i++) controls[i].Value = 100;
+            Pump(150);
+            var tuned = Field<ThemeChoice>(dialog, "pending");
+            Check(tuned.Options.Finish.Values == (100, 100, 100, 100) && badge.Text.Contains("Anpassad")
+                && cfg.Appearance == default && !SoftKeyTheme.Dark, "tuning updates only the pending surface and preview");
+            Capture(dialog, "profil-anpassad");
+            Click(Field<Button>(dialog, "resetFinish"));
+            Check(Field<ThemeChoice>(dialog, "pending").Options.Finish == new KeyFinish(KeyProfile.Mechanical)
+                && depthSlider.Value == 60, "reset restores the selected preset without changing key depth");
+            Pick(KeyProfile.Porcelain);
+            Check(controls[0].Value == 80 && controls[2].Value == 100, "porcelain loads rounded gloss settings");
+            Pick(KeyProfile.Nordic);
+            Check(controls[0].Value == 0 && controls[3].Value == 0, "Nordic profile has a low flat surface");
+            Click(Field<Button>(dialog, "finishToggle"));
+            Pick(KeyProfile.Standard);
+            Check(!tuning.IsVisible && Field<ThemeChoice>(dialog, "pending").Options.Finish == default,
+                "original key surface remains available");
             themeTabs.SelectedIndex = 2;
             Pick(KeyContrast.Strong);
             Pump(220);
@@ -984,6 +1132,19 @@ static partial class StartupChecks
             themeTabs.SelectedIndex = 3;
             Pump(220);
             Capture(dialog, "aterkoppling");
+            themeTabs.SelectedIndex = 1;
+            Pick(KeyProfile.Mechanical);
+            Click(Field<Button>(dialog, "finishToggle"));
+            controls[0].Value = 40;
+            Commit("apply");
+            Pump(200);
+            Capture(dialog, "profil-finjustering-mork");
+            Check(dialog.IsVisible && Field<Button>(dialog, "finishToggle").IsEnabled
+                && storage.Load("settings.json", new Settings()).Appearance.Finish == new KeyFinish(KeyProfile.Mechanical, Gloss: 40)
+                && cfg.Appearance == SoftKeyTheme.Current.Options, "Apply persists the tuned finish and keeps controls active");
+            Pick(KeyProfile.Standard);
+            Commit("apply");
+            themeTabs.SelectedIndex = 3;
             Pick(KeyFeedback.Subtle);
             Click(Field<Button>(dialog, "cancel"));
             Pump();
@@ -1017,6 +1178,24 @@ static partial class StartupChecks
             Capture(keyboard, "tangentbord-petrol");
             Call(keyboard, "UpdateKeyVisual", customLetter.Key, false, false);
             var prevTheme = SoftKeyTheme.Current;
+            foreach (var profile in Enum.GetValues<KeyProfile>())
+            foreach (bool night in new[] { true, false })
+            {
+                var opt = new ThemeOptions(false, ThemeAccent.Copper, KeyContrast.Standard, KeyFeedback.Subtle,
+                    Depth3D: 70, Finish: new KeyFinish(profile));
+                SoftKeyTheme.Apply(new ThemeChoice(night, opt));
+                Pump(170);
+                Check(letterFace.CornerRadius.TopLeft == KeyCapBorder.Radius(opt, 7)
+                    && letterFace.Margin.Bottom == Key3DMetrics.For(opt).BasePx
+                    && new Rect(customLetter.Value.TranslatePoint(default, keyboard), customLetter.Value.RenderSize) == letterHitBefore,
+                    $"profile {profile} applies with stable targets, dark={night}");
+                var pauseKey = customKeys.Single(k => k.Key.Label == "Pse").Value;
+                var pauseFace = (Border)pauseKey.Template.FindName("KeyFace", pauseKey);
+                Check(pauseFace.Padding.Left == (profile == KeyProfile.Mechanical ? 3 : 0)
+                    && pauseFace.Padding.Right == pauseFace.Padding.Left,
+                    $"long legends clear the bevel and restore their padding, {profile}, dark={night}");
+                Capture(keyboard, $"profil-{profile}-{(night ? "mork" : "ljus")}");
+            }
             foreach (var (style, darkMode, capName) in new[]
             {
                 (KeyboardStyle.Classic, true, "tangentbord-klassisk-mork"),
@@ -1132,6 +1311,23 @@ static partial class StartupChecks
             }
             finally { petrolEmoji.Close(); }
             var encodedTheme = new SignInThemeSettings(true, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, Style: KeyboardStyle.Retro, Depth3D: 100);
+            foreach (var profile in Enum.GetValues<KeyProfile>())
+            {
+                var finish = new KeyFinish(profile, 0, 40, 80, 100).Validated();
+                var testChoice = tuned with { Options = tuned.Options with { Finish = finish, Depth3D = 70 } };
+                var signIn = testChoice.ToSignIn();
+                var profileSettings = new Settings();
+                testChoice.CopyTo(profileSettings);
+                var backupJson = System.Text.Json.JsonSerializer.Serialize(KeyboardBackupSection.From(profileSettings));
+                var fromBackup = new Settings();
+                System.Text.Json.JsonSerializer.Deserialize<KeyboardBackupSection>(backupJson).ApplyTo(fromBackup);
+                Check(ThemeChoice.From(fromBackup) == testChoice && SignInThemeSettings.Decode(signIn.Encode()) == signIn
+                    && ThemeChoice.From(signIn) == testChoice && !signIn.IsSyncedWith(signIn with { Finish = default }, null, null),
+                    $"custom {profile} survives backup and sign-in including high DWORD bits");
+            }
+            Check(SignInThemeSettings.Decode(0x1000) == SignInThemeSettings.Default
+                && SignInThemeSettings.Decode(0x1000 | (-1 << 18)) == null
+                && new KeyFinish((KeyProfile)99).Validated() == default, "legacy snapshots and invalid surface data are handled safely");
             var encodedClassic = new SignInThemeSettings(false, ThemeAccent.Slate, KeyContrast.Standard, KeyFeedback.Standard, Style: KeyboardStyle.Classic, Depth3D: 0);
             var encodedFollow = new SignInThemeSettings(false, ThemeAccent.Petrol, KeyContrast.Strong, KeyFeedback.Clear, FollowWindows: true, Style: KeyboardStyle.Retro, Depth3D: null);
             string[] followMain = ["9", new string('a', 40), "8", "17", "123", "50", "60", "488"];
@@ -1171,7 +1367,7 @@ static partial class StartupChecks
                 && SignInThemeSettings.MapWindowsAccent(0xE3, 0x00, 0x8C) == ThemeAccent.Burgundy,
                 "MapWindowsAccent maps representative Windows colors to the closest SoftKey palette");
             var signInSettings = new Settings { AutoClick = false, AlwaysOnTop = false };
-            encodedTheme.ApplyTo(signInSettings);
+            (encodedTheme with { Finish = new KeyFinish(KeyProfile.Porcelain) }).ApplyTo(signInSettings);
             var signInKeyboard = new KeyboardWindow(null, true, signInSettings);
             try
             {
@@ -1189,6 +1385,7 @@ static partial class StartupChecks
                     && ((SolidColorBrush)SoftKeyKeyDesign.WindowSurface).Color == SoftKeyTheme.Rgb(0x191D23)
                     && ((SolidColorBrush)signInEnter.Background).Color != SoftKeyTheme.Rgb(0x23659A)
                     && ((Border)signInA.Template.FindName("KeyFace", signInA)).Margin.Bottom == 6
+                    && ((Border)signInA.Template.FindName("KeyFace", signInA)).CornerRadius.TopLeft == 10.5
                     && ((Border)signInF.Template.FindName("HomingBar", signInF)).Visibility == Visibility.Visible
                     && ((SolidColorBrush)signInEsc.Background).Color == ((SolidColorBrush)SoftKeyKeyDesign.EscFace).Color,
                     "sign-in keyboard applies the dark theme, frame color, accent, style and 3D depth on startup");
@@ -1241,13 +1438,15 @@ static partial class StartupChecks
             Check(invalid.Appearance == default, "invalid saved options fall back to the original palette");
             CheckSymbolAccents(output);
             int combinations = 0;
+            foreach (var profile in Enum.GetValues<KeyProfile>())
             foreach (var style in Enum.GetValues<KeyboardStyle>())
             foreach (bool night in new[] { false, true })
             foreach (var color in Enum.GetValues<ThemeAccent>())
             foreach (var contrast in Enum.GetValues<KeyContrast>())
             foreach (var feedback in Enum.GetValues<KeyFeedback>())
             {
-                var choice = new ThemeChoice(night, new ThemeOptions(false, color, contrast, feedback, style));
+                var choice = new ThemeChoice(night, new ThemeOptions(false, color, contrast, feedback, style,
+                    Finish: new KeyFinish(profile)));
                 Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, choice);
                 if (Ratio(Ink(SoftKeyKeyDesign.KeyHoverText), Ink(SoftKeyKeyDesign.KeyHover)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.KeyPressedText), Ink(SoftKeyKeyDesign.KeyFlash)) < 4.5
@@ -1259,6 +1458,7 @@ static partial class StartupChecks
                     || Ratio(Brushes.White, Ink(SoftKeyPopupDesign.PrimaryAccent)) < 4.5
                     || Ratio(Ink(SoftKeyPopupDesign.SecondaryAccent), Ink(SoftKeyPopupDesign.CardSurface)) < 3
                     || Ratio(Ink(SoftKeyPopupDesign.ActionText), Ink(SoftKeyPopupDesign.ActionSurface)) < 4.5
+                    || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.EnterFace)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterHover)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterPressed)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.EscFace)) < 4.5
@@ -1275,7 +1475,7 @@ static partial class StartupChecks
                     throw new Exception($"Low text contrast in {choice}");
                 combinations++;
             }
-            Check(combinations == 270, "all three styles, both palettes, five accents and all contrast/feedback combinations maintain readable key text");
+            Check(combinations == 1080, "all four profiles, three styles, both palettes, five accents and all contrast/feedback combinations maintain readable key text");
             SoftKeyTheme.Apply(false);
             var lightEmoji = EmojiRenderer.Render("😊", 24, 1.0, color: false);
             if (lightEmoji != null)

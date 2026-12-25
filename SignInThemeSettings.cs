@@ -8,7 +8,7 @@ using Microsoft.Win32;
 // Protected sign-in theme snapshot written under HKLM so SYSTEM/logon can apply the
 // user's resolved light/dark choice, accent, contrast, feedback and style without reading HKCU.
 readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback,
-    bool FollowWindows = false, KeyboardStyle Style = KeyboardStyle.Obsidian, int? Depth3D = null)
+    bool FollowWindows = false, KeyboardStyle Style = KeyboardStyle.Obsidian, int? Depth3D = null, KeyFinish Finish = default)
 {
     internal const string RegistryPath = @"SOFTWARE\SoftKey";
     internal const string RegistryValue = "Theme";
@@ -28,7 +28,17 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
     const int StyleMask = 0x0600;
     const int DepthShift = 14;
     const int DepthMask = 0x3C000;
-    const int KnownMask = PresentFlag | DarkFlag | AccentMask | ContrastMask | FeedbackMask | FollowWindowsFlag | StyleMask | DepthMask;
+    const int FinishShift = 18;
+    const int KnownMask = PresentFlag | DarkFlag | AccentMask | ContrastMask | FeedbackMask | FollowWindowsFlag | StyleMask | DepthMask | (-1 << FinishShift);
+
+    // Keep the theme atomic in one DWORD. Two profile bits and four base-7 digits
+    // (inherit, 0, 20, 40, 60, 80, 100). A legacy DWORD has all high bits clear.
+    static int EncodeFinish(KeyFinish finish)
+    {
+        static int Digit(int? n) => n.HasValue ? 1 + n.Value / KeyFinish.Step : 0;
+        int digits = ((Digit(finish.Dish) * 7 + Digit(finish.Rounding)) * 7 + Digit(finish.Shadow)) * 7 + Digit(finish.Gloss);
+        return ((digits << 2) | (int)finish.Profile) << FinishShift;
+    }
     static readonly bool ProcessIsSystem = CheckIsSystem();
 
     static bool CheckIsSystem()
@@ -49,10 +59,11 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
     public void ApplyTo(Settings settings)
     {
         settings.DarkTheme = Dark;
-        settings.Appearance = new ThemeOptions(false, Accent, Contrast, Feedback, Style, ThemeOptions.NormalizeDepth3D(Depth3D)).Validated();
+        settings.Appearance = new ThemeOptions(false, Accent, Contrast, Feedback, Style, Depth3D, Finish).Validated();
     }
 
     internal bool IsValid => Enum.IsDefined(Accent) && Enum.IsDefined(Contrast) && Enum.IsDefined(Feedback) && Enum.IsDefined(Style)
+        && Finish == Finish.Validated()
         && (!Depth3D.HasValue || (Depth3D.Value is >= ThemeOptions.MinDepth3D and <= ThemeOptions.MaxDepth3D
             && Depth3D.Value % ThemeOptions.Depth3DStep == 0));
 
@@ -66,6 +77,7 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
             | (((int)Feedback << FeedbackShift) & FeedbackMask)
             | (FollowWindows ? FollowWindowsFlag : 0)
             | (((int)Style << StyleShift) & StyleMask)
+            | EncodeFinish(Finish.Validated())
             | (normDepth.HasValue ? (((normDepth.Value / ThemeOptions.Depth3DStep + 1) << DepthShift) & DepthMask) : 0);
     }
 
@@ -81,7 +93,17 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         if (!Enum.IsDefined(accent) || !Enum.IsDefined(contrast) || !Enum.IsDefined(feedback) || !Enum.IsDefined(style) || rawDepth > 11)
             return null;
         int? depth = rawDepth == 0 ? null : ThemeOptions.NormalizeDepth3D((rawDepth - 1) * ThemeOptions.Depth3DStep);
-        return new SignInThemeSettings((bits & DarkFlag) != 0, accent, contrast, feedback, (bits & FollowWindowsFlag) != 0, style, depth);
+        int packed = bits >>> FinishShift;
+        int digits = packed >> 2;
+        if (digits >= 7 * 7 * 7 * 7) return null;
+        int? Next()
+        {
+            int digit = digits % 7;
+            digits /= 7;
+            return digit == 0 ? null : (digit - 1) * KeyFinish.Step;
+        }
+        var finish = new KeyFinish((KeyProfile)(packed & 3), Next(), Next(), Next(), Next());
+        return new SignInThemeSettings((bits & DarkFlag) != 0, accent, contrast, feedback, (bits & FollowWindowsFlag) != 0, style, depth, finish.Validated());
     }
 
     internal static bool? ReadWindowsAppsDark()
@@ -227,7 +249,7 @@ readonly record struct SignInThemeSettings(bool Dark, ThemeAccent Accent, KeyCon
         if (!FollowWindows)
             return (current with { Depth3D = currentDepth }) == (this with { Depth3D = targetDepth });
         return current.FollowWindows && current.Contrast == Contrast && current.Feedback == Feedback
-            && current.Style == Style && currentDepth == targetDepth
+            && current.Style == Style && currentDepth == targetDepth && current.Finish == Finish
             && liveDark == Dark && liveAccent == Accent;
     }
 

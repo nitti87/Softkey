@@ -97,10 +97,12 @@ sealed partial class ThemeWindow : Window
         previewHeader.Children.Add(previewTitle);
         previewHeader.Children.Add(badgePill);
 
-        var preview = SoftKeySettingsDesign.Card(new StackPanel
+        profileSelector = ProfileSelector();
+        var stage = new Viewbox
         {
-            Children = { previewHeader, sample }
-        });
+            Child = new StackPanel { Width = 480, Height = 208, Children = { sample, profileSelector } }
+        };
+        var preview = SoftKeySettingsDesign.Card(new StackPanel { Children = { previewHeader, stage } });
 
         light = Mode("Ljust", ThemeThumbKind.Light);
         dark = Mode("Mörkt", ThemeThumbKind.Dark);
@@ -259,6 +261,7 @@ sealed partial class ThemeWindow : Window
     void RefreshPreview()
     {
         int page = tabs.SelectedIndex;
+        profileSelector.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
         for (int i = 0; i < choices.Children.Count; i++)
             choices.Children[i].Visibility = i == page ? Visibility.Visible : Visibility.Hidden;
 
@@ -272,7 +275,9 @@ sealed partial class ThemeWindow : Window
         }
         else if (page == 1)
         {
-            previewBadge.Text = $"{ThemePalette.StyleName(resolved.Options.Style)} · 3D {resolved.Options.EffectiveDepth3D} %";
+            var finish = resolved.Options.Finish;
+            string profile = finish.Custom ? "Anpassad" : ProfileName(finish.Profile);
+            previewBadge.Text = $"{ThemePalette.StyleName(resolved.Options.Style)} · {profile} · 3D {resolved.Options.EffectiveDepth3D} %";
         }
         else if (page == 2)
         {
@@ -362,6 +367,7 @@ sealed partial class ThemeWindow : Window
         bool desktopSaved = false;
         string signInWarning = null;
         tabs.IsEnabled = choices.IsEnabled = cancel.IsEnabled = apply.IsEnabled = ok.IsEnabled = false;
+        profileSelector.IsEnabled = false;
         cancel.Opacity = ok.Opacity = apply.Opacity = 0.45;
         choices.Visibility = Visibility.Hidden;
         syncHint.Visibility = Visibility.Collapsed;
@@ -412,6 +418,7 @@ sealed partial class ThemeWindow : Window
                 loading.Visibility = Visibility.Collapsed;
                 choices.Visibility = Visibility.Visible;
                 tabs.IsEnabled = choices.IsEnabled = cancel.IsEnabled = ok.IsEnabled = true;
+                profileSelector.IsEnabled = true;
                 cancel.Opacity = ok.Opacity = 1;
                 RefreshPreview();
                 if (!saved)

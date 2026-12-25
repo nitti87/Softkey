@@ -5,10 +5,47 @@ enum ThemeAccent { Slate, Lavender, Petrol, Copper, Burgundy }
 enum KeyContrast { Standard, Soft, Strong }
 enum KeyFeedback { Standard, Subtle, Clear }
 enum KeyboardStyle { Obsidian = 0, Retro = 1, Classic = 2 }
+enum KeyProfile { Standard, Mechanical, Porcelain, Nordic }
+
+// Missing fields inherit the selected surface. The all-zero record is the original keyboard.
+readonly record struct KeyFinish(KeyProfile Profile, int? Gloss = null, int? Shadow = null,
+    int? Rounding = null, int? Dish = null)
+{
+    internal const int Step = 20;
+    internal bool Custom => Gloss.HasValue || Shadow.HasValue || Rounding.HasValue || Dish.HasValue;
+    internal (int Gloss, int Shadow, int Rounding, int Dish) Values
+    {
+        get
+        {
+            var (g, s, r, d) = Profile switch
+            {
+                KeyProfile.Mechanical => (20, 80, 40, 80),
+                KeyProfile.Porcelain => (80, 60, 100, 20),
+                KeyProfile.Nordic => (0, 20, 20, 0),
+                _ => (20, 0, 60, 0)
+            };
+            return (Gloss ?? g, Shadow ?? s, Rounding ?? r, Dish ?? d);
+        }
+    }
+
+    internal KeyFinish Validated()
+    {
+        if (!Enum.IsDefined(Profile)) return default;
+        static int? Snap(int? x, int preset)
+        {
+            if (!x.HasValue) return null;
+            int value = (Math.Clamp(x.Value, 0, 100) + Step / 2) / Step * Step;
+            return value == preset ? null : value;
+        }
+        var defaults = new KeyFinish(Profile).Values;
+        return new(Profile, Snap(Gloss, defaults.Gloss), Snap(Shadow, defaults.Shadow),
+            Snap(Rounding, defaults.Rounding), Snap(Dish, defaults.Dish));
+    }
+}
 
 // Zero values preserve the appearance of profiles saved before these options existed.
 readonly record struct ThemeOptions(bool FollowWindows, ThemeAccent Accent, KeyContrast Contrast, KeyFeedback Feedback,
-    KeyboardStyle Style = KeyboardStyle.Obsidian, int? Depth3D = null)
+    KeyboardStyle Style = KeyboardStyle.Obsidian, int? Depth3D = null, KeyFinish Finish = default)
 {
     public const int MinDepth3D = 0, DefaultDepth3D = 60, MaxDepth3D = 100, Depth3DStep = 10;
 
@@ -27,7 +64,7 @@ readonly record struct ThemeOptions(bool FollowWindows, ThemeAccent Accent, KeyC
         Enum.IsDefined(Contrast) ? Contrast : KeyContrast.Standard,
         Enum.IsDefined(Feedback) ? Feedback : KeyFeedback.Standard,
         Enum.IsDefined(Style) ? Style : KeyboardStyle.Obsidian,
-        NormalizeDepth3D(Depth3D));
+        NormalizeDepth3D(Depth3D), Finish.Validated());
 }
 
 enum DwellMotionFilter { Standard = 0, Gentle = 1, Off = 2, Custom = 3 }

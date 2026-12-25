@@ -208,6 +208,21 @@ function ConvertTo-WindowsThemeAccent {
     }
     return $best
 }
+function ConvertTo-KeyFinishBits($finish) {
+    if ($null -eq $finish) { return 0 }
+    # Match SignInThemeSettings.EncodeFinish. Missing controls inherit the profile.
+    $profile = ConvertTo-ThemeEnumIndex $finish.Profile @('Standard','Mechanical','Porcelain','Nordic') 3
+    $digits = 0
+    foreach ($name in @('Dish','Rounding','Shadow','Gloss')) {
+        $digits *= 7
+        $value = $finish.$name
+        if ($value -is [int] -or $value -is [long] -or $value -is [double]) {
+            $bounded = [Math]::Max(0.0, [Math]::Min(100.0, [double]$value))
+            $digits += 1 + [int][Math]::Round($bounded / 20.0, [MidpointRounding]::AwayFromZero)
+        }
+    }
+    return (($digits * 4 + $profile) -shl 18)
+}
 function Initialize-SignInTheme {
     $key = $machine.CreateSubKey('SOFTWARE\SoftKey')
     try {
@@ -244,6 +259,7 @@ function Initialize-SignInTheme {
                 }
             }
             $encoded = 0x1000 -bor ([int]$dark) -bor ($accent -shl 1) -bor ($contrast -shl 4) -bor ($feedback -shl 6) -bor ($style -shl 9) -bor $depthBits
+            $encoded = $encoded -bor (ConvertTo-KeyFinishBits $appearance.Finish)
             if ($followWindows) { $encoded = $encoded -bor 0x0100 }
             if ($installedTheme -isnot [int] -or $installedTheme -ne $encoded) {
                 $key.SetValue('Theme', $encoded, [Microsoft.Win32.RegistryValueKind]::DWord)

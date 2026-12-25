@@ -37,9 +37,9 @@ static class ThemePreview
         var cornerAltGr = Ink(SoftKeyKeyDesign.LetterCornerLegendAltGrStandard);
         bool lightLetters = ThemePalette.HasLightLetterKeys(choice);
         bool classic = choice.Options.Style == KeyboardStyle.Classic;
-        var depth = Key3DMetrics.FromPercent(choice.Options.EffectiveDepth3D);
-        double baseH = depth.BasePx;
-        double baseTop = Math.Min(2, baseH);
+        var depth = Key3DMetrics.For(choice.Options);
+        double baseH = MechanicalKey.Depth(choice.Options, 38, depth.BasePx);
+        double baseTop = MechanicalKey.Active(choice.Options) ? 0 : Math.Min(2, baseH);
         var dishLight = SoftKeyKeyDesign.KeyFaceDishLight;
         var dishDark = SoftKeyKeyDesign.KeyFaceDishDark;
         var text = Ink(SoftKeyKeyDesign.PrimaryText);
@@ -57,6 +57,18 @@ static class ThemePreview
         {
             void Box(Brush fill, Rect r, double radius, Pen outline = null)
                 => dc.DrawRoundedRectangle(fill, outline, r, radius, radius);
+            void KeyBox(Brush fill, Rect r, double radius, Pen outline, bool wall = false)
+            {
+                if (MechanicalKey.Active(choice.Options))
+                {
+                    MechanicalKey.Draw(dc, r, choice.Options, wall, fill, outline?.Brush);
+                    return;
+                }
+                radius = KeyCapBorder.Radius(choice.Options, radius);
+                Box(fill, r, radius, outline);
+                KeyCapBorder.Paint(dc, r, radius, choice.Options, wall);
+            }
+            double sheen = KeyCapBorder.Sheen(choice.Options);
             void Label(string value, Rect r, double size, Brush ink, bool bold = false)
             {
                 var type = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal,
@@ -108,18 +120,18 @@ static class ThemePreview
                     bool letter = KeyboardLayout.IsPrintable(key) || key.Label == "Space";
                     var r = new Rect(x, y, unit * key.W - 5, 38);
                     if (baseH > 0)
-                        Box(primary ? enterSkirt : esc ? escSkirt : letter ? keySkirt : modSkirt,
-                            new Rect(r.X, r.Y + baseTop, r.Width, r.Height - baseTop), 6, baseH >= 2 ? baseRim : null);
+                        KeyBox(primary ? enterSkirt : esc ? escSkirt : letter ? keySkirt : modSkirt,
+                            new Rect(r.X, r.Y + baseTop, r.Width, r.Height - baseTop), 6, baseH >= 2 ? baseRim : null, wall: true);
                     double travel = shift ? depth.LatchTravelY : pressDemo ? depth.PressTravelY : 0;
                     var capRect = new Rect(r.X, r.Y + travel, r.Width, r.Height - baseH);
                     var capFill = primary ? enter : esc ? escFace : shift ? selected
                         : pressDemo ? letterPress : hoverDemo ? letterHover
                         : letter ? letterKey : key.Mod ? modifierKey : functionKey;
                     var capPen = shift ? active : esc ? null : pressDemo ? letterPressLine : letter ? keyLine : modKeyLine;
-                    Box(capFill, capRect, 5.5, capPen);
-                    if (depth.SheenOpacity > 0 && !pressDemo)
+                    KeyBox(capFill, capRect, 5.5, capPen);
+                    if (sheen > 0 && !pressDemo)
                     {
-                        dc.PushOpacity(depth.SheenOpacity);
+                        dc.PushOpacity(sheen);
                         Box(primary || esc || (!letter && choice.Dark) || (letter && !lightLetters) ? dishDark : dishLight, capRect, 5);
                         dc.Pop();
                     }
@@ -150,12 +162,12 @@ static class ThemePreview
                 }
                 var nav = new Rect(865, y, 56, 38);
                 if (baseH > 0)
-                    Box(modSkirt, new Rect(nav.X, nav.Y + baseTop, nav.Width, nav.Height - baseTop), 6, baseH >= 2 ? baseRim : null);
+                    KeyBox(modSkirt, new Rect(nav.X, nav.Y + baseTop, nav.Width, nav.Height - baseTop), 6, baseH >= 2 ? baseRim : null, wall: true);
                 var navCap = new Rect(nav.X, nav.Y, nav.Width, nav.Height - baseH);
-                Box(functionKey, navCap, 5.5, modKeyLine);
-                if (depth.SheenOpacity > 0)
+                KeyBox(functionKey, navCap, 5.5, modKeyLine);
+                if (sheen > 0)
                 {
-                    dc.PushOpacity(depth.SheenOpacity);
+                    dc.PushOpacity(sheen);
                     Box(choice.Dark ? dishDark : dishLight, navCap, 5);
                     dc.Pop();
                 }

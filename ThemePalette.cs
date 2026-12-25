@@ -7,13 +7,13 @@ readonly record struct ThemeChoice(bool Dark, ThemeOptions Options = default)
     internal static ThemeChoice From(Settings settings) => new(settings.DarkTheme, settings.Appearance.Validated());
 
     internal static ThemeChoice From(SignInThemeSettings theme) =>
-        new(theme.Dark, new ThemeOptions(false, theme.Accent, theme.Contrast, theme.Feedback, theme.Style, theme.Depth3D).Validated());
+        new(theme.Dark, new ThemeOptions(false, theme.Accent, theme.Contrast, theme.Feedback, theme.Style, theme.Depth3D, theme.Finish).Validated());
 
     internal SignInThemeSettings ToSignIn()
     {
         var resolved = Resolve();
         var options = resolved.Options.Validated();
-        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback, options.FollowWindows, options.Style, options.Depth3D);
+        return new(resolved.Dark, options.Accent, options.Contrast, options.Feedback, options.FollowWindows, options.Style, options.Depth3D, options.Finish);
     }
 
     internal void CopyTo(Settings settings)
@@ -44,7 +44,7 @@ enum ThemeInk
     LetterCornerAltGrHighContrast, LetterCornerMonoStandard,
     Chassis, KeyWell, KeyWellEdge, KeySkirt, KeyModSkirt, KeyBaseRim,
     SuggestionFace, SuggestionBorder,
-    EscFace, EscSkirt, EscEdge, HomingMark, KeyPressedCavity
+    EscFace, EscSkirt, EscEdge, HomingMark, KeyPressedCavity, EnterFace, EnterSkirt
 }
 
 // Only explicitly marked brushes change. Warnings, status dots and drag indicators
@@ -99,6 +99,20 @@ static class ThemePalette
         bool classic = options.Style == KeyboardStyle.Classic;
         bool retro = options.Style == KeyboardStyle.Retro;
         bool lightLetters = HasLightLetterKeys(theme);
+        if (MechanicalKey.Active(options))
+        {
+            if (lightLetters && !retro && ink == ThemeInk.KeySkirt) return SoftKeyTheme.Rgb(0xCECBC8);
+            if (ink == ThemeInk.KeyWell && !classic && !retro) return Pair(0x8B909B, 0x0D1015);
+            if (ink == ThemeInk.LetterText && lightLetters && !retro) return SoftKeyTheme.Rgb(0x191819);
+            if (lightLetters && !retro && ink == ThemeInk.Letter && options.Contrast == KeyContrast.Standard)
+                return SoftKeyTheme.Rgb(0xFAF7F1);
+            if (options.Accent == ThemeAccent.Copper)
+            {
+                if (ink == ThemeInk.EnterSkirt) return SoftKeyTheme.Rgb(0x622709);
+                if (ink == ThemeInk.EnterFace && !classic && options.Contrast == KeyContrast.Standard)
+                    return SoftKeyTheme.Rgb(0xAC592E);
+            }
+        }
         if (ink == ThemeInk.Chassis) return classic ? Pair(0xF4F3EF, 0x191D23) : retro ? Pair(0xEAE5DC, 0x25211D) : Pair(0xECEFF3, 0x232830);
         if (ink == ThemeInk.KeyWell) return classic ? Pair(0xDFDED8, 0x101318) : retro ? Pair(0xC2BAB0, 0x12100E) : Pair(0xCFD5DF, 0x0D1015);
         if (ink == ThemeInk.KeyWellEdge) return classic ? Pair(0xD9D7D0, 0x39424D) : retro ? Pair(0xAFA79B, 0x38322B) : Pair(0xBCC3CF, 0x333A46);

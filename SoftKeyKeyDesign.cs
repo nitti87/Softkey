@@ -45,7 +45,15 @@ internal readonly record struct Key3DMetrics(
         return new(basePx, edgeTop, pressY, latchY, sheen);
     }
 
-    internal static Key3DMetrics Current => FromPercent(SoftKeyTheme.Current.Options.EffectiveDepth3D);
+    internal static Key3DMetrics For(ThemeOptions options)
+    {
+        var m = FromPercent(options.EffectiveDepth3D);
+        if (m.BasePx == 0 || options.Finish.Profile != KeyProfile.Nordic) return m;
+        int height = Math.Max(1, m.BasePx / 2);
+        return m with { BasePx = height, EdgeTopMargin = 1, PressTravelY = height * 0.8, LatchTravelY = height * 0.4 };
+    }
+
+    internal static Key3DMetrics Current => For(SoftKeyTheme.Current.Options);
 }
 
 static class SoftKeyKeyDesign
@@ -104,7 +112,7 @@ static class SoftKeyKeyDesign
     public static readonly Brush FunctionFace = SoftKeyTheme.Paint(0xEFEDE9, 0x1E232B);
     public static readonly Brush ModifierFace = SoftKeyTheme.Paint(0xEBEAE5, 0x212730);
     public static readonly Brush AccentFace = SoftKeyTheme.Paint(0xE0EDF7, 0x213E58, ThemeInk.SecondarySurface);
-    public static readonly Brush EnterFace = SoftKeyTheme.Paint(0x204D70, 0x23659A, ThemeInk.Accent);
+    public static readonly Brush EnterFace = SoftKeyTheme.Paint(0x204D70, 0x23659A, ThemeInk.EnterFace);
     // Primary dialog actions share the accent, but key feedback is independent.
     public static readonly Brush DesktopEnterHover = SoftKeyTheme.Paint(0x173F60, 0x2777B3, ThemeInk.EnterHover);
     public static readonly Brush DesktopEnterPressed = SoftKeyTheme.Paint(0x12334E, 0x16456C, ThemeInk.EnterPress);
@@ -144,7 +152,7 @@ static class SoftKeyKeyDesign
     public static readonly Brush MutedDivider = SoftKeyTheme.Paint(0xD9D7D0, 0x39424D);
     public static readonly Brush HoverBorder = SoftKeyTheme.Paint(0x5D85A8, 0x8394AB, ThemeInk.HoverEdge);
     public static readonly Brush HoverShadow = SoftKeyTheme.Paint(0x7C9BB5, 0x0A0E13, ThemeInk.Accent);
-    public static readonly Brush EnterShadow = SoftKeyTheme.Paint(0x19344C, 0x0D2539, ThemeInk.Accent);
+    public static readonly Brush EnterShadow = SoftKeyTheme.Paint(0x19344C, 0x0D2539, ThemeInk.EnterSkirt);
     public static readonly Brush PressedShadow = SoftKeyTheme.Paint(0x6E94B4, 0x06111B, ThemeInk.Accent);
     public static readonly Brush DockCapsuleSurface = SoftKeyTheme.Paint(0xE4E3DE, 0x1A1F26);
     public static readonly Brush DockCapsuleBorder = SoftKeyTheme.Paint(0xD4D3CE, 0x363F4B);
@@ -301,7 +309,7 @@ static class SoftKeyKeyDesign
     public static FrameworkElementFactory RaisedTactile(FrameworkElementFactory cap, FrameworkElementFactory surface)
     {
         surface.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
-        var skirt = new FrameworkElementFactory(typeof(Border), "KeyEdge");
+        var skirt = new FrameworkElementFactory(typeof(KeyCapBorder), "KeyEdge");
         skirt.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(EdgeBrushProperty));
         skirt.SetValue(Border.BorderBrushProperty, KeyBaseRim);
         skirt.SetValue(Border.BorderThicknessProperty, new Thickness(1, 0, 1, 1));
@@ -390,14 +398,34 @@ sealed class KeyboardKeySurface : Panel
         set => SetValue(Tactile3DProperty, value);
     }
 
+    ThemeOptions appliedOptions;
+
     internal void ApplyDepth3D(int depthPercent)
     {
         if (!Tactile3D) return;
-        var m = Key3DMetrics.FromPercent(depthPercent);
+        var options = SoftKeyTheme.Current.Options with { Depth3D = depthPercent };
+        // Adjacent slider positions can share a base margin but use different slopes.
+        if (appliedOptions.Finish.Profile != options.Finish.Profile
+            || appliedOptions.EffectiveDepth3D != options.EffectiveDepth3D)
+        {
+            InvalidateMeasure();
+        }
+        appliedOptions = options;
+        var m = Key3DMetrics.For(options);
+        if (InternalChildren.Count > 0 && InternalChildren[0] is KeyCapBorder wall)
+            wall.SetFinish(options, true);
+        if (InternalChildren.Count > 1 && InternalChildren[1] is KeyCapBorder cap)
+        {
+            cap.SetFinish(options, false);
+            // Reserve the slope inside long labels without changing the button's hit area.
+            double pad = MechanicalKey.Active(options) && TemplatedParent is Button { Content: string { Length: > 1 } }
+                ? Math.Min(3, m.BasePx) : 0;
+            cap.Padding = new Thickness(pad, 0, pad, 0);
+        }
         if (InternalChildren.Count > 0 && InternalChildren[0] is Border skirt)
         {
             skirt.Visibility = m.BasePx > 0 ? Visibility.Visible : Visibility.Collapsed;
-            skirt.Margin = new Thickness(0, m.EdgeTopMargin, 0, 0);
+            skirt.Margin = new Thickness(0, MechanicalKey.Active(options) ? 0 : m.EdgeTopMargin, 0, 0);
             skirt.BorderThickness = m.BasePx >= 2 ? new Thickness(1, 0, 1, 1) : new Thickness(0);
         }
         if (InternalChildren.Count > 1 && InternalChildren[1] is Border face)
@@ -405,7 +433,8 @@ sealed class KeyboardKeySurface : Panel
         if (InternalChildren.Count > 2 && InternalChildren[2] is Border sheen)
         {
             sheen.Margin = new Thickness(1, 1, 1, m.BasePx + 1);
-            sheen.Opacity = m.SheenOpacity;
+            sheen.Opacity = KeyCapBorder.Sheen(options);
+            sheen.CornerRadius = new CornerRadius(Math.Max(0, KeyCapBorder.Radius(options, 7) - 1));
         }
         if (InternalChildren.Count > 3 && InternalChildren[3] is Grid legendsOverlay)
             legendsOverlay.Margin = new Thickness(1, 1, 1, m.BasePx + 1);
@@ -484,14 +513,29 @@ sealed class KeyboardKeySurface : Panel
         }
     }
 
+    double ExtraDepth(double height)
+    {
+        if (!Tactile3D || !double.IsFinite(height) || !MechanicalKey.Active(appliedOptions)) return 0;
+        int basePx = Key3DMetrics.For(appliedOptions).BasePx;
+        return Math.Max(0, Math.Min(height - 20, MechanicalKey.Depth(appliedOptions, height, basePx)) - basePx);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         var desired = new Size();
+        var capSize = new Size(availableSize.Width, availableSize.Height - ExtraDepth(availableSize.Height));
         foreach (UIElement part in InternalChildren)
         {
-            part.Measure(availableSize);
+            part.Measure(part == InternalChildren[0] ? availableSize : capSize);
             desired.Width = Math.Max(desired.Width, part.DesiredSize.Width);
             desired.Height = Math.Max(desired.Height, part.DesiredSize.Height);
+        }
+        // The keyboard grid allocates each key by weight. A changing skirt or legend
+        // must never become a minimum row/column size and move adjacent hit targets.
+        if (Tactile3D)
+        {
+            if (double.IsFinite(availableSize.Width)) desired.Width = 0;
+            if (double.IsFinite(availableSize.Height)) desired.Height = 0;
         }
         return desired;
     }
@@ -509,6 +553,7 @@ sealed class KeyboardKeySurface : Panel
             // Preserve the legend's full-size fit and a pixel of clearance when shrinking the face.
             Thickness border = face.BorderThickness, padding = legend.Margin, shadow = face.Margin;
             double width = legend.NaturalTextSize.Width + border.Left + border.Right + padding.Left + padding.Right
+                + face.Padding.Left + face.Padding.Right
                 + shadow.Left + shadow.Right;
             double height = legend.NaturalTextSize.Height + border.Top + border.Bottom + padding.Top + padding.Bottom
                 + shadow.Top + shadow.Bottom;
@@ -530,18 +575,96 @@ sealed class KeyboardKeySurface : Panel
             insetY = Math.Floor(Math.Min(requested.Height, safeInset) * scale) / scale;
         }
         var faceBounds = new Rect(insetX, insetY, finalSize.Width - 2 * insetX, finalSize.Height - 2 * insetY);
+        var options = appliedOptions;
+        bool mechanical = Tactile3D && options.Finish.Profile == KeyProfile.Mechanical;
+        double extra = ExtraDepth(faceBounds.Height);
         foreach (UIElement part in InternalChildren)
         {
             var bounds = faceBounds;
+            if (mechanical && part != InternalChildren[0]) bounds.Height -= extra;
             // A wide AltGr glyph can run into the main label on narrow keys. Lift it only
             // when their measured widths no longer fit side by side. Keep the hit area intact.
-            if (part is Grid { Children: [TextBlock, TextBlock { Visibility: Visibility.Visible, Text.Length: > 0 } altGrLegend] } overlay
+            if (!mechanical && part is Grid { Children: [TextBlock, TextBlock { Visibility: Visibility.Visible, Text.Length: > 0 } altGrLegend] } overlay
                 && InternalChildren.Count > 1 && InternalChildren[1] is Border { Child: KeyboardKeyLegend primary }
                 && primary.HorizontalAlignment == HorizontalAlignment.Left
                 && primary.DesiredSize.Width + altGrLegend.DesiredSize.Width + overlay.Margin.Right > bounds.Width)
                 bounds.Height = Math.Min(bounds.Height, overlay.DesiredSize.Height);
             part.Arrange(bounds);
         }
+        if (Tactile3D && legendsOverlay != null && InternalChildren[1] is Border { Child: KeyboardKeyLegend main })
+            FitMechanicalLegends(main, legendsOverlay, topLeft, altGr, mechanical, faceBounds);
         return finalSize;
+    }
+
+    // Use the available face, excluding the slopes. Shift and the main digit share
+    // the left column on three-symbol keys. AltGr has its own column even on M.
+    // The local transforms sit inside the moving cap, independent of press travel.
+    bool fittedLegends;
+
+    void FitMechanicalLegends(KeyboardKeyLegend main, Grid overlay, TextBlock shift,
+        TextBlock alt, bool mechanical, Rect face)
+    {
+        bool hasShift = shift is { Visibility: Visibility.Visible, Text.Length: > 0 };
+        bool hasAlt = alt is { Visibility: Visibility.Visible, Text.Length: > 0 };
+        if (!mechanical || (!hasShift && !hasAlt))
+        {
+            // Restore the template triggers (including the normal AltGr offset).
+            if (!fittedLegends) return;
+            main.ClearValue(RenderTransformProperty);
+            shift?.ClearValue(RenderTransformProperty);
+            alt?.ClearValue(RenderTransformProperty);
+            fittedLegends = false;
+            return;
+        }
+
+        double width = overlay.RenderSize.Width, height = overlay.RenderSize.Height;
+        if (width < 4 || height < 4) return;
+        fittedLegends = true;
+        double edge = Math.Min(width * .12, Math.Max(1, MechanicalKey.Inset(appliedOptions, face.Width, face.Height)));
+        double usable = width - 2 * edge;
+        double gap = Math.Min(2, usable * .07);
+        double right = width - edge;
+        if (hasAlt)
+        {
+            double column = Math.Min(alt.RenderSize.Width, usable * .50);
+            Place(alt, new Rect(right - column, 0, column, height), 1, 1);
+            right -= column + gap;
+        }
+        double left = edge, top = 0;
+        if (hasShift)
+        {
+            if (hasAlt)
+            {
+                // Text line boxes include leading. Leave the leading at the
+                // shared boundary so both glyphs stay legible on short keys.
+                double row = Math.Min(shift.RenderSize.Height, height * .48);
+                Place(shift, new Rect(left, 0, right - left, row), .5, 0);
+                top = row - Math.Min(2, row * .22);
+            }
+            else
+            {
+                double column = Math.Min(shift.RenderSize.Width, usable * .45);
+                Place(shift, new Rect(left, 0, column, height), 0, 0);
+                left += column + gap;
+                // Preserve centering for a lone Shift symbol whenever it fits.
+                right = Math.Min(right, Math.Max(width - left, left + main.RenderSize.Width));
+            }
+        }
+        // The overlay has a one-unit border, whereas the primary is relative to the face.
+        var offset = VisualTreeHelper.GetOffset(overlay) - VisualTreeHelper.GetOffset((Visual)VisualTreeHelper.GetParent(main));
+        Place(main, new Rect(left + offset.X, top + offset.Y, right - left, height - top), .5, hasShift ? 1 : .5);
+
+        static void Place(FrameworkElement element, Rect slot, double alignX, double alignY)
+        {
+            var size = element.RenderSize;
+            if (size.Width <= 0 || size.Height <= 0) return;
+            double scale = Math.Min(1, Math.Min(slot.Width / size.Width, slot.Height / size.Height));
+            var origin = VisualTreeHelper.GetOffset(element);
+            double x = slot.X + (slot.Width - size.Width * scale) * alignX - origin.X;
+            double y = slot.Y + (slot.Height - size.Height * scale) * alignY - origin.Y;
+            if (element.RenderTransform is not MatrixTransform { IsFrozen: false } transform)
+                element.RenderTransform = transform = new MatrixTransform();
+            transform.Matrix = new Matrix(scale, 0, 0, scale, x, y);
+        }
     }
 }
