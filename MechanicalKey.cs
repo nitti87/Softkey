@@ -38,6 +38,8 @@ static class MechanicalKey
         (.94, 0x16000000), (1, 0x6B000000));
     static readonly Brush Falloff = Gradient(true, (0, 0x34000000), (.14, 0x0CFFFFFF),
         (.42, 0x1BFFFFFF), (.78, 0x02000000), (1, 0x55000000));
+    static readonly Brush Bounce = Gradient(false, (.68, 0x00FFFFFF), (.82, 0x10FFFFFF),
+        (.92, 0x12FFFFFF), (1, 0x00FFFFFF));
     static readonly Brush Left = Gradient(true, (0, 0x38000000), (.32, 0x32FFFFFF), (1, 0x85FFFFFF));
     static readonly Brush Right = Gradient(true, (0, 0x45FFFFFF), (.7, 0x08000000), (1, 0x54000000));
     static readonly Brush Slope = Gradient(false, (0, 0xABFFFFFF), (.28, 0x46FFFFFF), (.75, 0x0CFFFFFF), (1, 0x52000000));
@@ -54,8 +56,7 @@ static class MechanicalKey
         return spot;
     }
     static readonly Brush Dish = Gradient(false, (0, 0x18000000), (.40, 0x0A000000), (.80, 0x00FFFFFF), (1, 0x26FFFFFF));
-    static readonly Brush TintedDish = Gradient(false, (0, 0x09000000), (.5, 0x00FFFFFF), (1, 0x09FFFFFF));
-    static readonly Brush Bronze = Gradient(false, (0, 0x54FFFFFF), (.06, 0x0FFFFFFF), (.44, 0x00000000), (1, 0x94000000));
+    static readonly Brush Diffuse = Gradient(false, (0, 0x12FFFFFF), (.42, 0x15FFFFFF), (.92, 0x1BFFFFFF), (1, 0x25FFFFFF));
     static readonly Brush Rim = Gradient(false, (0, 0xE0FFFFFF), (.35, 0x80FFFFFF), (.88, 0x12FFFFFF), (1, 0x59000000));
     static readonly Brush Contact = Gradient(false, (0, 0x00000000), (.94, 0x00000000), (1, 0x99000000));
 
@@ -104,7 +105,12 @@ static class MechanicalKey
         var (gloss, shadow, rounding, dish) = options.Finish.Values;
         double w = rect.Width, h = rect.Height;
         double strength = Math.Min(1, Amount(options));
-        bool light = fill is SolidColorBrush { Color: { R: > 164, G: > 164, B: > 164 } };
+        // Keep the light source and bevel identical across colours. Scale the
+        // reflections continuously so a hover colour cannot switch materials.
+        var color = fill is SolidColorBrush solid ? solid.Color : Colors.Gray;
+        double luma = .2126 * color.R + .7152 * color.G + .0722 * color.B;
+        double light = Math.Clamp((luma - 32) / 160, 0, 1);
+        double lift = Math.Clamp((95 - luma) / 45, 0, 1);
         double round = .035 + .00175 * rounding;
         dc.PushTransform(new TranslateTransform(rect.X, rect.Y));
         if (wall)
@@ -115,22 +121,31 @@ static class MechanicalKey
             var shape = Shell(w, h, cut, corner);
             dc.DrawGeometry(fill, null, shape);
             dc.PushOpacity(strength * shadow / 100);
+            dc.PushOpacity(.35 + .65 * light);
             dc.DrawGeometry(Front, null, shape);
             dc.DrawGeometry(Falloff, null, shape);
+            dc.Pop();
+            // Reflected light separates the lower wall from the keyboard well.
+            if (lift > 0)
+            {
+                dc.PushOpacity(lift);
+                dc.DrawGeometry(Bounce, null, shape);
+                dc.Pop();
+            }
             double bottom = h - Depth(options, h, 0) - h * round * .40;
             var left = Flank(0, side * 1.45, cut, 0, bottom, h);
             var right = Flank(w, w - side * 1.45, cut, 0, bottom, h);
             dc.PushClip(shape);
-            dc.PushOpacity(light ? 1 : .25);
+            dc.PushOpacity(.58 + .42 * light);
             dc.DrawGeometry(Left, null, left);
             dc.DrawGeometry(Right, null, right);
+            dc.DrawGeometry(Slope, null, left);
+            dc.DrawGeometry(Slope, null, right);
             dc.Pop();
-            dc.DrawGeometry(light ? Slope : Bronze, null, left);
-            dc.DrawGeometry(light ? Slope : Bronze, null, right);
             dc.Pop();
             dc.DrawGeometry(Contact, null, shape);
             dc.Pop();
-            dc.PushOpacity(strength * (light ? .66 + gloss / 300.0 : .10 + gloss / 250.0));
+            dc.PushOpacity(strength * (.34 + .32 * light + gloss / 300.0));
             dc.DrawGeometry(Lip, null, shape);
             dc.Pop();
         }
@@ -142,8 +157,16 @@ static class MechanicalKey
             double radius = Math.Min(w * .22, fullHeight * round * 1.12);
             var cap = new Rect(inset, top, w - 2 * inset, h - top);
             dc.DrawRoundedRectangle(fill, null, cap, radius, radius);
-            dc.PushOpacity(strength * dish / 100);
-            dc.DrawRoundedRectangle(light ? Dish : TintedDish, null, cap, radius, radius);
+            // Lift graphite faces off the dark front wall without washing out
+            // the accent colours or changing the ivory reference key.
+            if (lift > 0)
+            {
+                dc.PushOpacity(strength * lift);
+                dc.DrawRoundedRectangle(Diffuse, null, cap, radius, radius);
+                dc.Pop();
+            }
+            dc.PushOpacity(strength * dish / 100 * (.45 + .55 * light));
+            dc.DrawRoundedRectangle(Dish, null, cap, radius, radius);
             dc.Pop();
             dc.PushOpacity(strength * gloss / 100);
             dc.DrawRoundedRectangle(Lip, null, cap, radius, radius);

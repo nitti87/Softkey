@@ -580,7 +580,7 @@ sealed partial class ThemeWindow
         var titleRow = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 8, 0, 0),
+            Margin = new Thickness(0, 6, 0, 0),
             Children =
             {
                 new TextBlock { Text = title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center },
@@ -589,7 +589,7 @@ sealed partial class ThemeWindow
         };
         var inner = new StackPanel
         {
-            Margin = new Thickness(8),
+            Margin = new Thickness(7),
             Children = { thumbHost, titleRow }
         };
         var face = new Border
@@ -601,7 +601,7 @@ sealed partial class ThemeWindow
         var radio = new RadioButton
         {
             GroupName = nameof(KeyboardStyle), Template = OptionTemplate, Content = face,
-            Tag = style, IsChecked = pending.Options.Style == style, MinHeight = 104,
+            Tag = style, IsChecked = pending.Options.Style == style, MinHeight = 92,
             Margin = new Thickness(style == KeyboardStyle.Classic ? 0 : 4, 0, style == KeyboardStyle.Retro ? 0 : 4, 0),
             Foreground = SoftKeyPopupDesign.PrimaryText,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch
@@ -642,7 +642,7 @@ sealed partial class ThemeWindow
         grid.Children.Add(StyleCard(KeyboardStyle.Retro, "Retro", "Varm skandinavisk sten och terrakotta-Esc."));
         styles = SoftKeySettingsDesign.Card(new StackPanel
         {
-            Children = { SectionCardHeader("Tangentbordsstil", "Färger och kontrast"), grid }
+            Children = { SectionCardHeader("Tangentbordsstil", "Färger och chassi"), grid }
         });
 
         int initialDepth = pending.Options.EffectiveDepth3D;
@@ -658,10 +658,10 @@ sealed partial class ThemeWindow
             BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center,
             Child = depth3DValueText
         };
-        var sliderHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 8), LastChildFill = false };
+        var sliderHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 5), LastChildFill = false };
         var sliderTitle = new TextBlock
         {
-            Text = "3D-effekt på tangenterna", FontSize = 13.5, FontWeight = FontWeights.SemiBold,
+            Text = "3D-effekt", FontSize = 13, FontWeight = FontWeights.SemiBold,
             Foreground = SoftKeyPopupDesign.PrimaryText, VerticalAlignment = VerticalAlignment.Center
         };
         DockPanel.SetDock(sliderTitle, Dock.Left);
@@ -689,32 +689,9 @@ sealed partial class ThemeWindow
         rail.Children.Add(depth3DUp);
         rail.Children.Add(depth3DSlider);
 
-        var scaleLabels = new Grid { Margin = new Thickness(44, 2, 44, 0) };
-        scaleLabels.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        scaleLabels.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        scaleLabels.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        TextBlock ScaleCaption(string text, HorizontalAlignment align) => new()
-        {
-            Text = text, FontSize = 10.5, Foreground = SoftKeyPopupDesign.SecondaryText, HorizontalAlignment = align
-        };
-        var leftLabel = ScaleCaption("Platt (0 %)", HorizontalAlignment.Left);
-        var midLabel = ScaleCaption("Standard (60 %)", HorizontalAlignment.Center);
-        var rightLabel = ScaleCaption("Kraftig (100 %)", HorizontalAlignment.Right);
-        Grid.SetColumn(midLabel, 1);
-        Grid.SetColumn(rightLabel, 2);
-        scaleLabels.Children.Add(leftLabel);
-        scaleLabels.Children.Add(midLabel);
-        scaleLabels.Children.Add(rightLabel);
-
-        var depthCard = SoftKeySettingsDesign.Card(new StackPanel
-        {
-            Children = { sliderHeader, rail, scaleLabels }
-        });
-        depthCard.Margin = new Thickness(0, 10, 0, 0);
-
-        tuningCard = SoftKeySettingsDesign.Card(fineTuning);
-        tuningCard.Visibility = Visibility.Hidden;
-        return new StackPanel { Children = { new Grid { Children = { styles, tuningCard } }, depthCard } };
+        var depthSection = new StackPanel { Children = { sliderHeader, rail } };
+        var surfaceCard = BuildSurfaceCard(depthSection);
+        return new StackPanel { Children = { styles, surfaceCard } };
     }
 
     static RadioButton Level<T>(string title, string detail, T value, T selected, UIElement glyph, Action choose,

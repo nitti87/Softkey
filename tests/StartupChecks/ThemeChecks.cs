@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Input;
 using System.Windows.Threading;
 
@@ -358,6 +359,56 @@ static partial class StartupChecks
         Check(MechanicalKey.Inset(options, 80, 96) == MechanicalKey.Inset(options, 174, 96)
             && Math.Abs(MechanicalKey.Depth(options, 96, 4) - 21) < 1
             && !MechanicalKey.Active(options with { Depth3D = 0 }), "reference bevel uses equal sides and a proportional front wall");
+        CheckMechanicalLighting(options);
+    }
+
+    static void CheckMechanicalLighting(ThemeOptions options)
+    {
+        // Sample actual composited pixels at the compact Tab size, without legend ink.
+        const int width = 49, height = 30;
+        byte[] Draw(Brush wall, Brush face)
+        {
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                MechanicalKey.Draw(dc, new Rect(0, 0, width, height), options, true, wall, null);
+                double front = Math.Round(MechanicalKey.Depth(options, height, 0));
+                MechanicalKey.Draw(dc, new Rect(0, 0, width, height - front), options, false, face, null);
+            }
+            var target = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            target.Render(visual);
+            var pixels = new byte[width * height * 4];
+            target.CopyPixels(pixels, width * 4, 0);
+            return pixels;
+        }
+
+        foreach (bool dark in new[] { true, false })
+        {
+            var theme = new ThemeChoice(dark, options);
+            Brush Ink(Brush brush) => SoftKeyTheme.Sample(brush, theme);
+            foreach (var (label, wall, face) in new[]
+            {
+                ("Tab", SoftKeyKeyDesign.KeyModSkirt, SoftKeyKeyDesign.ModifierKey),
+                ("Q", SoftKeyKeyDesign.KeySkirt, SoftKeyKeyDesign.LetterKey),
+                ("Enter", SoftKeyKeyDesign.EnterShadow, SoftKeyKeyDesign.EnterFace),
+                ("Esc", SoftKeyKeyDesign.EscSkirt, SoftKeyKeyDesign.EscFace)
+            })
+            {
+                var pixels = Draw(Ink(wall), Ink(face));
+                double Luma(int x, int y)
+                {
+                    int i = 4 * (y * width + x);
+                    return .2126 * pixels[i+2] + .7152 * pixels[i+1] + .0722 * pixels[i];
+                }
+                Check(Luma(24, 20) > Luma(24, 25) + 10 && Luma(1, 12) > Luma(47, 12) + 5,
+                    $"{label} has a distinct front and consistent side lighting, dark={dark}");
+            }
+        }
+        // A one-step colour change used to toggle the entire shading model.
+        var a = new SolidColorBrush(Color.FromRgb(164, 164, 164));
+        var b = new SolidColorBrush(Color.FromRgb(165, 165, 165));
+        Check(Draw(a, a).Zip(Draw(b, b), (x, y) => Math.Abs(x - y)).Max() <= 5,
+            "small colour changes preserve the mechanical bevel and dish");
     }
 
     static void CheckMechanicalLayout()
@@ -1072,12 +1123,16 @@ static partial class StartupChecks
             Check(badge.Text.Contains("Obsidian"), "switching back to Obsidian updates the style preview pill");
             Capture(dialog, "stil-obsidian");
             Pick(KeyProfile.Mechanical);
+            var okOrigin = Field<Button>(dialog, "ok").PointToScreen(default);
+            var stylesCard = Field<Border>(dialog, "styles");
             Click(Field<Button>(dialog, "finishToggle"));
             Pump(180);
             var tuning = Field<StackPanel>(dialog, "fineTuning");
             var controls = Descendants<Slider>(tuning).ToArray();
-            Check(tuning.IsVisible && dialog.RenderSize == initialSize && controls.Select(s => s.Value).SequenceEqual(new double[] { 20, 80, 40, 80 })
-                && badge.Text.Contains("Mekanisk"), "mechanical preset expands to four matching controls");
+            Check(tuning.IsVisible && stylesCard.IsVisible && dialog.RenderSize == initialSize
+                && Field<Button>(dialog, "ok").PointToScreen(default) == okOrigin
+                && controls.Select(s => s.Value).SequenceEqual(new double[] { 20, 80, 40, 80 })
+                && badge.Text.Contains("Mekanisk"), "mechanical preset switches to four matching controls while keeping styles visible and footer stationary");
             for (int i = 0; i < controls.Length; i++) controls[i].Value = 100;
             Pump(150);
             var tuned = Field<ThemeChoice>(dialog, "pending");
@@ -1091,10 +1146,13 @@ static partial class StartupChecks
             Check(controls[0].Value == 80 && controls[2].Value == 100, "porcelain loads rounded gloss settings");
             Pick(KeyProfile.Nordic);
             Check(controls[0].Value == 0 && controls[3].Value == 0, "Nordic profile has a low flat surface");
-            Click(Field<Button>(dialog, "finishToggle"));
+            Click(Field<Button>(dialog, "profilesModeButton"));
+            Pump(150);
             Pick(KeyProfile.Standard);
-            Check(!tuning.IsVisible && Field<ThemeChoice>(dialog, "pending").Options.Finish == default,
-                "original key surface remains available");
+            Check(!tuning.IsVisible && stylesCard.IsVisible && dialog.RenderSize == initialSize
+                && Field<Button>(dialog, "ok").PointToScreen(default) == okOrigin
+                && Field<ThemeChoice>(dialog, "pending").Options.Finish == default,
+                "original key surface remains available without moving the footer");
             themeTabs.SelectedIndex = 2;
             Pick(KeyContrast.Strong);
             Pump(220);

@@ -385,6 +385,9 @@ sealed class KeyboardKeyLegend : Viewbox
 
 sealed class KeyboardKeySurface : Panel
 {
+    // Reserve the same strip at rest and during travel. The cap border already
+    // supplies the bottom inset, and corner legends share the same lower edge.
+    const double IndicatorSpace = 2, BottomInset = 1;
     public static readonly DependencyProperty InsetProperty = DependencyProperty.RegisterAttached(
         "Inset", typeof(Size), typeof(KeyboardKeySurface),
         new FrameworkPropertyMetadata(new Size(), FrameworkPropertyMetadataOptions.AffectsArrange));
@@ -420,7 +423,7 @@ sealed class KeyboardKeySurface : Panel
             // Reserve the slope inside long labels without changing the button's hit area.
             double pad = MechanicalKey.Active(options) && TemplatedParent is Button { Content: string { Length: > 1 } }
                 ? Math.Min(3, m.BasePx) : 0;
-            cap.Padding = new Thickness(pad, 0, pad, 0);
+            cap.Padding = new Thickness(pad, 0, pad, IndicatorSpace - BottomInset);
         }
         if (InternalChildren.Count > 0 && InternalChildren[0] is Border skirt)
         {
@@ -437,11 +440,7 @@ sealed class KeyboardKeySurface : Panel
             sheen.CornerRadius = new CornerRadius(Math.Max(0, KeyCapBorder.Radius(options, 7) - 1));
         }
         if (InternalChildren.Count > 3 && InternalChildren[3] is Grid legendsOverlay)
-            legendsOverlay.Margin = new Thickness(1, 1, 1, m.BasePx + 1);
-        if (InternalChildren.Count > 4 && InternalChildren[4] is Border indicator)
-            indicator.Margin = new Thickness(0, 0, 0, m.BasePx + 2);
-        if (InternalChildren.Count > 5 && InternalChildren[5] is Border homing)
-            homing.Margin = new Thickness(0, 0, 0, m.BasePx + 2);
+            legendsOverlay.Margin = new Thickness(1, 1, 1, m.BasePx + BottomInset + IndicatorSpace);
     }
 
     internal void Update3DTravel(Button button)
@@ -567,10 +566,13 @@ sealed class KeyboardKeySurface : Panel
                 else
                     width = Math.Max(width, legend.NaturalTextSize.Width + altWidth + border.Left + border.Right + shadow.Left + shadow.Right);
             }
-            double room = Math.Min(finalSize.Width - width, finalSize.Height - height);
             var dpi = VisualTreeHelper.GetDpi(this);
             double scale = Math.Min(dpi.DpiScaleX, dpi.DpiScaleY);
-            double safeInset = Math.Max(0, room / 2 - 1 / scale);
+            // The indicator strip already supplies vertical clearance. Counting
+            // both would shrink the user's chosen key gaps at small text sizes.
+            double roomX = finalSize.Width - width - 2 / scale;
+            double roomY = finalSize.Height - height - Math.Max(2 / scale, face.Padding.Top + face.Padding.Bottom);
+            double safeInset = Math.Max(0, Math.Min(roomX, roomY) / 2);
             insetX = Math.Floor(Math.Min(requested.Width, safeInset) * scale) / scale;
             insetY = Math.Floor(Math.Min(requested.Height, safeInset) * scale) / scale;
         }
@@ -578,10 +580,13 @@ sealed class KeyboardKeySurface : Panel
         var options = appliedOptions;
         bool mechanical = Tactile3D && options.Finish.Profile == KeyProfile.Mechanical;
         double extra = ExtraDepth(faceBounds.Height);
-        foreach (UIElement part in InternalChildren)
+        for (int i = 0; i < InternalChildren.Count; i++)
         {
+            var part = InternalChildren[i];
             var bounds = faceBounds;
-            if (mechanical && part != InternalChildren[0]) bounds.Height -= extra;
+            if (mechanical && i != 0) bounds.Height -= extra;
+            if (Tactile3D && i is 4 or 5 && part.Visibility == Visibility.Visible)
+                bounds = MarkBounds(bounds);
             // A wide AltGr glyph can run into the main label on narrow keys. Lift it only
             // when their measured widths no longer fit side by side. Keep the hit area intact.
             if (!mechanical && part is Grid { Children: [TextBlock, TextBlock { Visibility: Visibility.Visible, Text.Length: > 0 } altGrLegend] } overlay
@@ -590,10 +595,26 @@ sealed class KeyboardKeySurface : Panel
                 && primary.DesiredSize.Width + altGrLegend.DesiredSize.Width + overlay.Margin.Right > bounds.Width)
                 bounds.Height = Math.Min(bounds.Height, overlay.DesiredSize.Height);
             part.Arrange(bounds);
+            if (Tactile3D && part == legendsOverlay && InternalChildren[1] is Border { Child: KeyboardKeyLegend main })
+                FitMechanicalLegends(main, legendsOverlay, topLeft, altGr, mechanical, faceBounds);
         }
-        if (Tactile3D && legendsOverlay != null && InternalChildren[1] is Border { Child: KeyboardKeyLegend main })
-            FitMechanicalLegends(main, legendsOverlay, topLeft, altGr, mechanical, faceBounds);
         return finalSize;
+    }
+
+    // Both layers travel with the face. Work in its local coordinates so the
+    // animation cannot be counted twice. On very short keys use the remaining
+    // pixels at the bottom instead of shrinking the text or painting over it.
+    Rect MarkBounds(Rect bounds)
+    {
+        var face = (Border)InternalChildren[1];
+        var legend = (KeyboardKeyLegend)face.Child;
+        var text = legend.RenderTransform.TransformBounds(new Rect(legend.RenderSize));
+        double textBottom = VisualTreeHelper.GetOffset(legend).Y + text.Bottom;
+        double bottom = Math.Min(face.ActualHeight, bounds.Height - face.Margin.Bottom);
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        double line = Math.Round(1.5 * dpi) / dpi;
+        double top = Math.Max(textBottom, bottom - BottomInset - line);
+        return new Rect(bounds.X, bounds.Y + top, bounds.Width, Math.Clamp(bottom - top, 0, line));
     }
 
     // Use the available face, excluding the slopes. Shift and the main digit share

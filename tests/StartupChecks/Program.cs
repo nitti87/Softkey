@@ -160,6 +160,7 @@ static partial class StartupChecks
                 DwellPause();
                 HeadMouseCalibration();
                 KeyIndicators();
+                KeyIndicatorClearance();
                 DwellKeyboardLayoutChange();
                 app.Shutdown();
                 Console.WriteLine($"All {checks} Autoclick checks passed.");
@@ -3781,6 +3782,68 @@ static partial class StartupChecks
                 "switching Caps Lock off restores the normal key face and dim indicator");
         }
         finally { keyboard.Close(); }
+    }
+
+    static void KeyIndicatorClearance()
+    {
+        var saved = SoftKeyTheme.Current;
+        try
+        {
+            foreach (var profile in Enum.GetValues<KeyProfile>())
+            foreach (bool dark in new[] { false, true })
+            foreach (int depth in new[] { 0, 70, 100 })
+            {
+                var options = new ThemeOptions(false, ThemeAccent.Copper, KeyContrast.Standard,
+                    KeyFeedback.Subtle, Depth3D: depth, Finish: new KeyFinish(profile));
+                SoftKeyTheme.Apply(new ThemeChoice(dark, options));
+                foreach (var label in new[] { "g", "y", "j", "f", "2", "m", "Enter", "PgD", "↓" })
+                {
+                    var def = KeyboardLayout.Rows.SelectMany(row => row).Concat(KeyboardLayout.NavigationKeys)
+                        .First(k => k.Label == label);
+                    var key = KeyboardWindow.CreatePreviewKey(def);
+                    key.UseLayoutRounding = true;
+                    if (label is "2" or "m")
+                    {
+                        if (label == "2") key.SetValue(SoftKeyKeyDesign.TopLeftLegendProperty, "\"");
+                        key.SetValue(SoftKeyKeyDesign.BottomRightLegendProperty, label == "2" ? "@" : "µ");
+                        key.SetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty, label == "2" ? 4 : 3);
+                    }
+                    var size = label switch
+                    {
+                        "PgD" => new Size(48, 18),
+                        "Enter" => new Size(102, 30),
+                        _ => new Size(27, 29)
+                    };
+                    KeyboardWindow.SetKeyLegendSize(key, 13, 125, maxKeyHeight: size.Height);
+                    void Layout()
+                    {
+                        key.Measure(size);
+                        key.Arrange(new Rect(size));
+                        key.UpdateLayout();
+                    }
+                    FrameworkElement Part(string name) => (FrameworkElement)key.Template.FindName(name, key);
+                    Rect Box(string name)
+                    {
+                        var element = Part(name);
+                        return element.TransformToAncestor(key).TransformBounds(new Rect(element.RenderSize));
+                    }
+                    Layout();
+                    var resting = Box("KeyLegendContent");
+                    key.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, Brushes.White);
+                    key.SetValue(SoftKeyKeyDesign.KeyPressedProperty, true);
+                    Layout();
+                    var bar = Box("KeyIndicator");
+                    var main = Box("KeyLegendContent");
+                    bool clear = main.Bottom <= bar.Top + .01 && bar.Bottom <= size.Height + .01
+                        && bar.Height > 0 && main.Size == resting.Size && Part("HomingBar").Visibility != Visibility.Visible;
+                    foreach (string corner in new[] { "TopLeftLegend", "BottomRightLegend" })
+                        if (Part(corner).Visibility == Visibility.Visible) clear &= Box(corner).Bottom <= bar.Top + .01;
+                    if (!clear) throw new Exception($"{profile} {depth}% dark={dark} {label}: text={main}, indicator={bar}");
+                }
+                Check(true, $"click strips stay below key legends at {depth}% in {profile}, dark={dark}");
+            }
+        }
+        finally { SoftKeyTheme.Apply(saved); }
     }
 
     static void DwellPause()
@@ -9525,8 +9588,14 @@ static partial class StartupChecks
                     $"the page counter starts on page 1 ({PageText()})");
 
                 var previewSubtitleText = Field<TextBlock>(pickerWin, "previewSubtitleText");
+                Rect TileBounds(FrameworkElement element) =>
+                    element.TransformToAncestor(pickerWin).TransformBounds(new Rect(element.RenderSize));
+                var firstIcon = (FrameworkElement)Field<ContentControl[]>(pickerGrid, "tileIconHosts")[0].Content;
+                var initialIcon = TileBounds(firstIcon);
                 pageOneFirst.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
                 Pump();
+                Check(initialIcon.Width > 0 && TileBounds(firstIcon) == initialIcon,
+                    "hover keeps the emoji at its original position and size");
                 Check(previewNameText.Text == pageOneFirstEntry.Name
                     && previewSubtitleText.Visibility == Visibility.Visible
                     && Math.Abs(frame.ActualHeight - restFrameHeight) <= 0.5,
@@ -9628,6 +9697,16 @@ static partial class StartupChecks
                 if (!string.IsNullOrWhiteSpace(previewDir)) Render(pickerWin, Path.Combine(previewDir, "emoji-favorites.png"));
                 Check(pageOneFirst.Tag is EmojiEntry { Symbol: "😘" } && badges[0].Visibility == Visibility.Visible && inserted.Count == 0,
                     "pinning a favorite shows a star badge and leaves the foreground document untouched");
+                var favoriteIcon = (FrameworkElement)Field<ContentControl[]>(pickerGrid, "tileIconHosts")[0].Content;
+                var favoritePosition = TileBounds(favoriteIcon);
+                var badgePosition = TileBounds(badges[0]);
+                foreach (var hoverEvent in new[] { UIElement.MouseEnterEvent, UIElement.MouseLeaveEvent })
+                {
+                    pageOneFirst.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = hoverEvent });
+                    pickerWin.UpdateLayout();
+                    Check(TileBounds(favoriteIcon) == favoritePosition && TileBounds(badges[0]) == badgePosition,
+                        $"favorite and star stay put on {hoverEvent.Name}");
+                }
                 Category("Lossa");
                 Pump(200);
                 Check(footerBar.Background == SoftKeyPopupDesign.ErrorSurface

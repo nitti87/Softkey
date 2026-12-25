@@ -45,6 +45,8 @@ sealed partial class ThemeWindow : Window
     readonly Border[] savingStepChips = new Border[3];
     readonly TextBlock[] savingStepIcons = new TextBlock[3];
     readonly TextBlock[] savingStepLabels = new TextBlock[3];
+    readonly DockPanel previewHeader = new() { Margin = new Thickness(0, 0, 0, 8), LastChildFill = false };
+    readonly Grid bodyGrid = new();
     readonly Grid choices = new();
     readonly Border loading;
     readonly TextBlock error = new()
@@ -79,7 +81,6 @@ sealed partial class ThemeWindow : Window
         this.settings = settings;
         applied = pending = ThemeChoice.From(settings);
 
-        var previewHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 8), LastChildFill = false };
         var previewTitle = new TextBlock
         {
             Text = "Förhandsvisning", FontSize = 14, FontWeight = FontWeights.SemiBold,
@@ -97,12 +98,7 @@ sealed partial class ThemeWindow : Window
         previewHeader.Children.Add(previewTitle);
         previewHeader.Children.Add(badgePill);
 
-        profileSelector = ProfileSelector();
-        var stage = new Viewbox
-        {
-            Child = new StackPanel { Width = 480, Height = 208, Children = { sample, profileSelector } }
-        };
-        var preview = SoftKeySettingsDesign.Card(new StackPanel { Children = { previewHeader, stage } });
+        var preview = SoftKeySettingsDesign.Card(new StackPanel { Children = { previewHeader, sample } });
 
         light = Mode("Ljust", ThemeThumbKind.Light);
         dark = Mode("Mörkt", ThemeThumbKind.Dark);
@@ -131,14 +127,21 @@ sealed partial class ThemeWindow : Window
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
         AutomationProperties.SetName(progress, "Temabyte");
 
-        var contentGrid = new Grid { Margin = new Thickness(0, 12, 0, 0), Children = { choices, loading } };
+        var contentGrid = new Grid { Margin = new Thickness(0, 10, 0, 0), Children = { choices, loading } };
+        bodyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(contentGrid, 1);
+        bodyGrid.Children.Add(preview);
+        bodyGrid.Children.Add(contentGrid);
+        LockBodyHeight(552);
         var body = new StackPanel
         {
-            Children = { preview, contentGrid, syncHint, error }
+            Children = { bodyGrid, syncHint, error }
         };
         scroll.Content = body;
         var panel = SoftKeyPopupDesign.Sections(552, new StackPanel { Children = { tabs, scroll } },
             SoftKeyButtonDesign.Row(cancel, apply, ok));
+        panel.SizeChanged += (_, e) => { if (e.WidthChanged && e.NewSize.Width > 0) LockBodyHeight(e.NewSize.Width); };
         Content = SoftKeyPopupDesign.Frame(Title, panel, Close, () => { if (!Saving) DragMove(); },
             SoftKeyPopupDesign.TitleIcon(KeyboardWindow.ThemeIcon));
         SoftKeySettingsDesign.FitDialog(this, panel, scroll, 205, cancel, apply, ok);
@@ -258,12 +261,33 @@ sealed partial class ThemeWindow : Window
         RefreshPreview();
     }
 
+    void LockBodyHeight(double panelWidth)
+    {
+        double contentWidth = Math.Max(248, panelWidth - 32);
+        double previewInnerWidth = Math.Max(200, contentWidth - 26);
+        previewHeader.Measure(new Size(previewInnerWidth, double.PositiveInfinity));
+        double headerHeight = previewHeader.DesiredSize.Height;
+        double maxHeight = 0;
+        for (int i = 0; i < choices.Children.Count; i++)
+        {
+            var child = choices.Children[i];
+            var previous = child.Visibility;
+            if (previous == Visibility.Collapsed) child.Visibility = Visibility.Hidden;
+            child.Measure(new Size(contentWidth, double.PositiveInfinity));
+            double pageHeight = child.DesiredSize.Height;
+            if (previous == Visibility.Collapsed) child.Visibility = previous;
+            double stageHeight = (i == 1 ? 120.0 : 208.0) * (previewInnerWidth / 480.0);
+            double previewHeight = 22.0 + headerHeight + stageHeight;
+            maxHeight = Math.Max(maxHeight, previewHeight + 10.0 + pageHeight);
+        }
+        bodyGrid.MinHeight = Math.Ceiling(maxHeight);
+    }
+
     void RefreshPreview()
     {
         int page = tabs.SelectedIndex;
-        profileSelector.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
         for (int i = 0; i < choices.Children.Count; i++)
-            choices.Children[i].Visibility = i == page ? Visibility.Visible : Visibility.Hidden;
+            choices.Children[i].Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
 
         var resolved = pending.Resolve();
         if (page == 0)
@@ -367,7 +391,6 @@ sealed partial class ThemeWindow : Window
         bool desktopSaved = false;
         string signInWarning = null;
         tabs.IsEnabled = choices.IsEnabled = cancel.IsEnabled = apply.IsEnabled = ok.IsEnabled = false;
-        profileSelector.IsEnabled = false;
         cancel.Opacity = ok.Opacity = apply.Opacity = 0.45;
         choices.Visibility = Visibility.Hidden;
         syncHint.Visibility = Visibility.Collapsed;
@@ -418,7 +441,6 @@ sealed partial class ThemeWindow : Window
                 loading.Visibility = Visibility.Collapsed;
                 choices.Visibility = Visibility.Visible;
                 tabs.IsEnabled = choices.IsEnabled = cancel.IsEnabled = ok.IsEnabled = true;
-                profileSelector.IsEnabled = true;
                 cancel.Opacity = ok.Opacity = 1;
                 RefreshPreview();
                 if (!saved)

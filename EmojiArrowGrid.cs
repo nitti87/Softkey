@@ -154,8 +154,9 @@ sealed class EmojiArrowGrid : Grid
                 tileFavoriteBadges[i] = badge;
                 tile.Content = new Grid
                 {
-                    Width = cellWidth,
-                    Height = cellSize,
+                    // The button template reserves one unit on each side for its border.
+                    Width = cellWidth - 2,
+                    Height = cellSize - 2,
                     IsHitTestVisible = false,
                     Children = { iconHost, badge }
                 };
@@ -583,15 +584,15 @@ sealed class EmojiArrowGrid : Grid
         bool selected = !string.IsNullOrEmpty(selectedSymbol)
             && string.Equals(entry.Symbol, selectedSymbol, StringComparison.Ordinal);
 
+        // Keep the content rectangle fixed, including at fractional display scales.
+        // Only the brushes change on hover, selection and click feedback.
         if (selected)
         {
             button.Background = SoftKeyPopupDesign.FieldSelected;
             button.BorderBrush = SoftKeyPopupDesign.Accent;
-            button.BorderThickness = new Thickness(1.5);
         }
         else
         {
-            button.BorderThickness = new Thickness(hovered ? 1.5 : 1);
             SoftKeyHoverTransition.Apply(button, Control.BackgroundProperty,
                 hovered ? (wide ? SoftKeyPopupDesign.FieldSelected : SoftKeyPopupDesign.CardHoverSurface) : SoftKeyPopupDesign.CardSurface, animate: IsLoaded);
             SoftKeyHoverTransition.Apply(button, Control.BorderBrushProperty,

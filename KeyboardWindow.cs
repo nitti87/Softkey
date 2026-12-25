@@ -1456,34 +1456,33 @@ partial class KeyboardWindow : Window
             raisedSurface.AppendChild(legendsOverlay);
             var indicator = new FrameworkElementFactory(typeof(Border), "KeyIndicator");
             indicator.SetValue(WidthProperty, 12.0);
-            indicator.SetValue(HeightProperty, tactile3D ? 1.5 : 2.0);
             indicator.SetValue(Border.CornerRadiusProperty, new CornerRadius(0.75));
             indicator.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
             indicator.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            indicator.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
-            indicator.SetValue(MarginProperty, tactile3D ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 0, 2.5));
+            if (!tactile3D)
+            {
+                indicator.SetValue(HeightProperty, 2.0);
+                indicator.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
+                indicator.SetValue(MarginProperty, new Thickness(0, 0, 0, 2.5));
+            }
             indicator.SetValue(IsHitTestVisibleProperty, false);
             raisedSurface.AppendChild(indicator);
             if (tactile3D)
             {
                 var homing = new FrameworkElementFactory(typeof(Border), "HomingBar");
                 homing.SetValue(WidthProperty, 10.0);
-                homing.SetValue(HeightProperty, 1.5);
                 homing.SetValue(Border.CornerRadiusProperty, new CornerRadius(0.75));
                 homing.SetValue(Border.BackgroundProperty, SoftKeyKeyDesign.HomingMark);
                 homing.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-                homing.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
-                homing.SetValue(MarginProperty, new Thickness(0, 0, 0, 6));
                 homing.SetValue(VisibilityProperty, Visibility.Collapsed);
                 homing.SetValue(IsHitTestVisibleProperty, false);
                 raisedSurface.AppendChild(homing);
-                var showHoming = new Trigger { Property = SoftKeyKeyDesign.HomingKeyProperty, Value = true };
+                // F/J share the indicator strip. Their resting mark must not cover the click feedback.
+                var showHoming = new MultiTrigger();
+                showHoming.Conditions.Add(new(SoftKeyKeyDesign.HomingKeyProperty, true));
+                showHoming.Conditions.Add(new(SoftKeyKeyDesign.IndicatorBrushProperty, null));
                 showHoming.Setters.Add(new Setter(VisibilityProperty, Visibility.Visible, "HomingBar"));
-                showHoming.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 0, 3.5), "KeyLegendContent"));
                 template.Triggers.Add(showHoming);
-                var liftCaps = new Trigger { Property = ContentProperty, Value = "Caps" };
-                liftCaps.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 0, 3.5), "KeyLegendContent"));
-                template.Triggers.Add(liftCaps);
             }
             var noTopLeft = new Trigger { Property = SoftKeyKeyDesign.TopLeftLegendProperty, Value = null };
             noTopLeft.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed, "TopLeftLegend"));
