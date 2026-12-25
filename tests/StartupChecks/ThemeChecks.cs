@@ -154,6 +154,16 @@ static partial class StartupChecks
             && SoftKeyUpdateInstaller.TryParseRequest([.. staged, SoftKeyUpdateInstaller.ThemeArgument(firstStage.Theme.Value)], true, out var secondStage)
             && secondStage.Theme == copper && secondStage.CacheDirectory == "test-cache",
             "both update stages retain the desktop theme without reading an administrator profile");
+        var highBit = new SignInThemeSettings(true, ThemeAccent.Copper, KeyContrast.Standard, KeyFeedback.Subtle,
+            Style: KeyboardStyle.Obsidian, Depth3D: 50,
+            Finish: new KeyFinish(KeyProfile.Mechanical, Shadow: 100, Rounding: 60, Dish: 100));
+        string highBitFlag = SoftKeyUpdateInstaller.ThemeArgument(highBit);
+        Check(highBit.Encode() < 0 && !highBitFlag.StartsWith("--theme=-", StringComparison.Ordinal)
+            && SoftKeyUpdateInstaller.TryParseRequest([.. main, highBitFlag], false, out var hb1)
+            && hb1.Theme == highBit
+            && SoftKeyUpdateInstaller.TryParseRequest([.. staged, SoftKeyUpdateInstaller.ThemeArgument(hb1.Theme.Value)], true, out var hb2)
+            && hb2.Theme == highBit,
+            "both update stages accept high-bit Finish values such as Dish=100");
         Check(new[] { "--theme=0", "--theme=4110", "--theme=8192", "--theme=-1", "--theme=04096", "--theme=4096x" }
             .All(bad => !SoftKeyUpdateInstaller.TryParseRequest([.. staged, bad], true, out _))
             && !SoftKeyUpdateInstaller.TryParseRequest([.. main, dark, flag], false, out _),

@@ -22,7 +22,7 @@ static class SoftKeyUpdateInstaller
     internal const string DarkArgument = "--dark";
     const string ThemePrefix = "--theme=";
     internal static string ThemeArgument(SignInThemeSettings value) =>
-        ThemePrefix + value.Encode().ToString(CultureInfo.InvariantCulture);
+        ThemePrefix + unchecked((uint)value.Encode()).ToString(CultureInfo.InvariantCulture);
     public const string ApplyArgument = "--apply-update";
     public const string StagedArgument = "--apply-update-staged";
     internal const string RecoveryArgument = "--recover-update";
@@ -570,8 +570,8 @@ static class SoftKeyUpdateInstaller
         {
             string flag = args[^1];
             if (flag == null || !flag.StartsWith(ThemePrefix, StringComparison.Ordinal)
-                || !int.TryParse(flag.AsSpan(ThemePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int encoded)
-                || SignInThemeSettings.Decode(encoded) is not { } parsed || flag != ThemeArgument(parsed))
+                || !uint.TryParse(flag.AsSpan(ThemePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out uint encoded)
+                || SignInThemeSettings.Decode(unchecked((int)encoded)) is not { } parsed || flag != ThemeArgument(parsed))
                 return false;
             theme = parsed;
             dark = parsed.Dark;
