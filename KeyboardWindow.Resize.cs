@@ -1,6 +1,8 @@
 using System;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 partial class KeyboardWindow
 {
@@ -10,6 +12,52 @@ partial class KeyboardWindow
     Size dragKeyReferenceSize;
     double dragKeyScale = 1;
     bool keyboardTextResizePending;
+    readonly ResizePreview resizePreview = new();
+
+    // Keep the live deck (including hit testing) at its measured size while
+    // dragging. The menu, suggestions and dock still lay out independently.
+    sealed class ResizePreview : Decorator
+    {
+        Size original;
+        ScaleTransform scale;
+
+        public void Begin()
+        {
+            if (scale != null || Child is not { IsVisible: true } deck ||
+                deck.RenderSize.Width <= 0 || deck.RenderSize.Height <= 0) return;
+            original = deck.RenderSize;
+            scale = new ScaleTransform();
+        }
+
+        public void End()
+        {
+            if (scale == null) return;
+            bool scaled = Child.RenderTransform == scale;
+            scale = null;
+            if (!scaled) return;
+            Child.ClearValue(RenderTransformProperty);
+            InvalidateMeasure();
+            // Finish before the caller persists the keyboard area.
+            UpdateLayout();
+        }
+
+        protected override Size MeasureOverride(Size constraint)
+        {
+            if (scale == null) return base.MeasureOverride(constraint);
+            Child.Measure(original);
+            return new Size(Math.Min(original.Width, constraint.Width), Math.Min(original.Height, constraint.Height));
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            if (scale == null) return base.ArrangeOverride(size);
+            Child.Arrange(new Rect(original));
+            scale.ScaleX = size.Width / original.Width;
+            scale.ScaleY = size.Height / original.Height;
+            if (Child.RenderTransform != scale) Child.RenderTransform = scale;
+            return size;
+        }
+    }
 
     void RestoreDragKeyResizeReference()
     {
@@ -33,6 +81,7 @@ partial class KeyboardWindow
 
     void CompleteKeyboardTextResize()
     {
+        if (!nativeWindowMove && windowResizeEdges == WindowResizeEdges.None) resizePreview.End();
         if (keyboardTextResizePending) UpdateKeyboardTextForSize();
     }
 
@@ -40,6 +89,7 @@ partial class KeyboardWindow
     {
         if (WindowResizeGeometry.Target(edges) == DwellTarget.None || !BeginWindowDragCore(this, point, resizing: true)) return false;
         windowResizeEdges = edges;
+        resizePreview.Begin();
         var transform = PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice;
         Vector minimum = transform.Transform(new Vector(MinWidth, MinHeight));
         windowResizeMinimum = new Size(Math.Ceiling(minimum.X), Math.Ceiling(minimum.Y));

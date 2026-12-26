@@ -417,17 +417,22 @@ partial class KeyboardWindow
 
     static void SetSuggestionLabel(TextBlock label, string word, string prefix)
     {
+        int highlighted = !string.IsNullOrEmpty(prefix) && prefix.Length < word.Length
+            && word.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase) ? prefix.Length : 0;
+        // A resize can change the row dimensions without changing the displayed
+        // word. Keep the existing runs, but still update the button and dwell target.
+        if (label.Text == word && (label.Tag as int? ?? 0) == highlighted) return;
+        label.Tag = highlighted;
         label.Inlines.Clear();
-        if (string.IsNullOrEmpty(word)) return;
-        if (!string.IsNullOrEmpty(prefix) && prefix.Length < word.Length
-            && word.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
+        if (word.Length == 0) return;
+        if (highlighted > 0)
         {
-            label.Inlines.Add(new Run(word[..prefix.Length])
+            label.Inlines.Add(new Run(word[..highlighted])
             {
                 FontWeight = FontWeights.Bold,
                 Foreground = SoftKeyKeyDesign.SlateAccentText
             });
-            label.Inlines.Add(new Run(word[prefix.Length..]));
+            label.Inlines.Add(new Run(word[highlighted..]));
         }
         else
         {
@@ -501,6 +506,7 @@ partial class KeyboardWindow
             {
                 var button = sugg[i];
                 var label = (TextBlock)button.Content;
+                if (top + minimumRowPixels / scale > height + 0.000001) roomLeft = false;
                 string word = roomLeft && i < suggestionCandidates.Length ? suggestionCandidates[i] : "";
                 label.LineHeight = email ? double.NaN : wordLineHeight;
                 label.LineStackingStrategy = email ? LineStackingStrategy.MaxHeight : LineStackingStrategy.BlockLineHeight;

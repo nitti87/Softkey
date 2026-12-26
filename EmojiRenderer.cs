@@ -1,6 +1,8 @@
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -21,7 +23,7 @@ static class EmojiRenderer
     const uint D2D1DrawTextOptionsEnableColorFont = 4;
 
     static readonly object RenderLock = new();
-    static readonly Dictionary<(string Symbol, int PixelSize, bool Color, bool Dark), BitmapSource> Cache = new();
+    static readonly ConcurrentDictionary<(string Symbol, int PixelSize, bool Color, bool Dark), BitmapSource> Cache = new();
 
     static Guid ClsidWicImagingFactory = new("cacaf262-9370-4615-a13b-9f5539da4c0a");
     static Guid IidWicImagingFactory = new("ec5ec8a9-c395-4314-9c77-54d7a935ff70");
@@ -147,17 +149,46 @@ static class EmojiRenderer
     }
 
     public static BitmapSource Render(string symbol, double dipSize, double dpiScale, bool color, bool? darkSurface = null)
+        => RenderSymbol(symbol, dipSize, dpiScale, color, darkSurface ?? SoftKeyTheme.Dark, CancellationToken.None);
+
+    internal static async Task PreparePageAsync(string[] symbols, double dipSize, double dpiScale,
+        bool color, bool dark, CancellationToken token)
+    {
+        try
+        {
+            // Let rapid searches and page turns settle. Only immutable values
+            // cross to the worker, and RenderCore freezes the resulting bitmaps.
+            await Task.Delay(60, token).ConfigureAwait(false);
+            foreach (string symbol in symbols)
+            {
+                if (token.IsCancellationRequested || Cache.Count >= MaxCacheEntries) break;
+                RenderSymbol(symbol, dipSize, dpiScale, color, dark, token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (!SoftKeyResilience.IsFatal(ex))
+        {
+            // A cache miss is safe: the visible page retains its normal rendering fallback.
+            System.Diagnostics.Trace.WriteLine($"Emoji preview skipped: {ex.GetType().Name}");
+        }
+    }
+
+    static BitmapSource RenderSymbol(string symbol, double dipSize, double dpiScale, bool color,
+        bool darkSurface, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(symbol)) return null;
         double safeDpi = double.IsFinite(dpiScale) && dpiScale > 0 ? dpiScale : 1.0;
         double safeDip = double.IsFinite(dipSize) && dipSize > 0 ? dipSize : 20.0;
         int pixelSize = Math.Clamp((int)Math.Round(safeDip * safeDpi * Supersample), 32, 256);
-        bool dark = !color && (darkSurface ?? SoftKeyTheme.Dark);
+        bool dark = !color && darkSurface;
         var key = (symbol, pixelSize, color, dark);
 
+        // A visible, cached tile never waits for the native renderer.
+        if (Cache.TryGetValue(key, out var cached)) return cached;
         lock (RenderLock)
         {
-            if (Cache.TryGetValue(key, out var cached)) return cached;
+            if (Cache.TryGetValue(key, out cached)) return cached;
+            if (token.IsCancellationRequested || (token.CanBeCanceled && Cache.Count >= MaxCacheEntries)) return null;
             var bitmap = RenderCore(symbol, pixelSize, safeDpi, color, dark);
             if (bitmap != null)
             {

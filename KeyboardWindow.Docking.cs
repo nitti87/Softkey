@@ -52,9 +52,10 @@ partial class KeyboardWindow
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(keyboard, 1);
-        Grid.SetColumn(keyboard, 1);
-        layout.Children.Add(keyboard);
+        resizePreview.Child = keyboard;
+        Grid.SetRow(resizePreview, 1);
+        Grid.SetColumn(resizePreview, 1);
+        layout.Children.Add(resizePreview);
         dragKeyDockHost = new Border { Visibility = Visibility.Collapsed };
         layout.Children.Add(dragKeyDockHost);
         dragKeyDockPreview = new DragKeyDockPreview(secureMode);

@@ -460,6 +460,7 @@ partial class KeyboardWindow : Window
         var secondary = SecondaryKeyLegendsSettings.From(cfg);
         if (!layoutChanged && displayedKeyboardLayer == layer && displayedKeyboardAccent == accent
             && displayedSecondaryLegends == secondary) return;
+        bool altGrChanged = displayedKeyboardLayer < 0 || ((displayedKeyboardLayer ^ layer) & 2) != 0;
         displayedKeyboardLayer = layer;
         displayedKeyboardLayout = keyboardLayout;
         displayedKeyboardAccent = accent;
@@ -476,28 +477,27 @@ partial class KeyboardWindow : Window
             if (key.Label == "Cap") { UpdateKeyVisual(key); continue; }
             if (key.Mod || !KeyboardLayout.IsPrintable(key)) continue;
             string value = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, shift, altGr, caps);
-            string ordinaryValue = null;
-            if (altGr)
-            {
-                ordinaryValue = Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, shift, false, caps);
-                btn[key].Content = !string.IsNullOrEmpty(value)
-                    && !string.Equals(value, ordinaryValue, StringComparison.Ordinal)
-                    ? value
-                    : "";
-            }
-            else
-            {
-                btn[key].Content = string.IsNullOrEmpty(value) ? key.Label : value;
-            }
-            int previousMode = (int)btn[key].GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty);
-            string previousTopLeft = (string)btn[key].GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
-            string previousBottomRight = (string)btn[key].GetValue(SoftKeyKeyDesign.BottomRightLegendProperty);
-            ApplyCornerLegends(btn[key], keyboardLayout, key, value, ordinaryValue, shift, altGr, secondary, tlBrush, brBrush);
-            if ((int)btn[key].GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) != previousMode
-                || CornerSizeTriggerChanged(previousTopLeft, (string)btn[key].GetValue(SoftKeyKeyDesign.TopLeftLegendProperty))
-                || CornerSizeTriggerChanged(previousBottomRight, (string)btn[key].GetValue(SoftKeyKeyDesign.BottomRightLegendProperty)))
+            var button = btn[key];
+            string ordinaryValue = altGr ? Native.TranslateKey(keyboardLayout, key.Scan, key.Ext, shift, false, caps) : null;
+            string legend = altGr
+                ? (!string.IsNullOrEmpty(value) && value != ordinaryValue ? value : "")
+                : (string.IsNullOrEmpty(value) ? key.Label : value);
+            string previous = button.Content as string;
+            if (previous != legend) button.Content = legend;
+            int previousMode = (int)button.GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty);
+            string previousTopLeft = (string)button.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
+            string previousBottomRight = (string)button.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty);
+            ApplyCornerLegends(button, keyboardLayout, key, value, ordinaryValue, shift, altGr, secondary, tlBrush, brBrush);
+            string topLeft = (string)button.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
+            if ((int)button.GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) != previousMode
+                || CornerSizeTriggerChanged(previousTopLeft, topLeft)
+                || CornerSizeTriggerChanged(previousBottomRight, (string)button.GetValue(SoftKeyKeyDesign.BottomRightLegendProperty)))
                 cornerPresenceChanged = true;
-            UpdateKeyVisual(key);
+            // Shift and Caps often change only the letter. AltGr also changes
+            // the ink; label length and corner presence affect face alignment.
+            if (altGrChanged || layoutChanged || previous?.Length != legend.Length
+                || string.IsNullOrEmpty(previousTopLeft) != string.IsNullOrEmpty(topLeft))
+                UpdateKeyVisual(key);
         }
         if (cornerPresenceChanged && keyboardKeyGrid?.ActualHeight > 0 && keyboardKeyGrid.ActualWidth > 0)
             ScaleText(keyboardKeyGrid);
@@ -693,7 +693,11 @@ partial class KeyboardWindow : Window
             handled = true;
             return new IntPtr(1);
         }
-        if (message == 0x0231) nativeWindowMove = true; // WM_ENTERSIZEMOVE
+        if (message == 0x0231) // WM_ENTERSIZEMOVE
+        {
+            nativeWindowMove = true;
+            resizePreview.Begin();
+        }
         if (message == 0x0232)
         {
             nativeWindowMove = false; // WM_EXITSIZEMOVE

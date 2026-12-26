@@ -185,9 +185,9 @@ static class SoftKeyKeyDesign
             && button.Template.FindName("KeySurface", button) is KeyboardKeySurface surface
             && surface.Tactile3D)
         {
-            surface.ApplyDepth3D(SoftKeyTheme.Current.Options.EffectiveDepth3D);
-            surface.Update3DTravel(button);
-            surface.UpdateOutlineState(button);
+            // Press, latch and hover have their own property callbacks. Changing
+            // a legend must not restart travel on an otherwise unchanged key.
+            if (surface.ApplyDepth3D(button)) surface.Update3DTravel(button);
         }
     }
 
@@ -417,11 +417,18 @@ sealed class KeyboardKeySurface : Panel
     }
 
     ThemeOptions appliedOptions;
+    bool appliedLongLabel, appliedTopLeft;
 
-    internal void ApplyDepth3D(int depthPercent)
+    internal bool ApplyDepth3D(Button button, bool rebuilding = false)
     {
-        if (!Tactile3D) return;
-        var options = SoftKeyTheme.Current.Options with { Depth3D = depthPercent };
+        var options = SoftKeyTheme.Current.Options;
+        bool longLabel = button.Content is string { Length: > 1 };
+        bool topLeft = button.HorizontalContentAlignment == HorizontalAlignment.Left
+            && button.VerticalContentAlignment == VerticalAlignment.Top;
+        if (!rebuilding && appliedOptions == options && appliedLongLabel == longLabel
+            && appliedTopLeft == topLeft) return false;
+        appliedLongLabel = longLabel;
+        appliedTopLeft = topLeft;
         // Adjacent slider positions can share a base margin but use different slopes.
         if (appliedOptions.Finish.Profile != options.Finish.Profile
             || appliedOptions.EffectiveDepth3D != options.EffectiveDepth3D
@@ -436,13 +443,9 @@ sealed class KeyboardKeySurface : Panel
         if (InternalChildren.Count > 1 && InternalChildren[1] is KeyCapBorder cap)
         {
             cap.SetFinish(options, false);
-            UpdateOutlineState(TemplatedParent as Button);
+            UpdateOutlineState(button);
             // Reserve the slope inside long labels without changing the button's hit area.
-            double pad = MechanicalKey.Active(options) && TemplatedParent is Button { Content: string { Length: > 1 } }
-                ? Math.Min(3, m.BasePx) : 0;
-            bool topLeft = TemplatedParent is Button b
-                && b.HorizontalContentAlignment == HorizontalAlignment.Left
-                && b.VerticalContentAlignment == VerticalAlignment.Top;
+            double pad = MechanicalKey.Active(options) && longLabel ? Math.Min(3, m.BasePx) : 0;
             // DragKey places its mark on the fixed base, outside the icon's face.
             cap.Padding = TemplatedParent is DragKeyButton ? default : topLeft
                 ? new Thickness(Math.Max(pad, MechanicalKey.Active(options) ? 7 : 6), MechanicalKey.Active(options) ? 4 : 3, pad, IndicatorSpace - BottomInset)
@@ -464,6 +467,7 @@ sealed class KeyboardKeySurface : Panel
         }
         if (InternalChildren.Count > 3 && InternalChildren[3] is Grid legendsOverlay)
             legendsOverlay.Margin = new Thickness(1, 1, 1, m.BasePx + BottomInset + IndicatorSpace);
+        return true;
     }
 
     internal void UpdateOutlineState(Button button)
@@ -542,7 +546,7 @@ sealed class KeyboardKeySurface : Panel
         base.OnVisualChildrenChanged(visualAdded, visualRemoved);
         if (Tactile3D && TemplatedParent is Button button)
         {
-            ApplyDepth3D(SoftKeyTheme.Current.Options.EffectiveDepth3D);
+            ApplyDepth3D(button, rebuilding: true);
             Update3DTravel(button);
         }
     }

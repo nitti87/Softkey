@@ -3493,16 +3493,24 @@ static partial class StartupChecks
         keyboard.UpdateLayout();
         var handle = new WindowInteropHelper(keyboard).Handle;
         double startSize = key.FontSize;
+        var host = (FrameworkElement)grid.Parent;
+        bool PreviewFits() => grid.RenderTransform is ScaleTransform
+            && Math.Abs(grid.RenderSize.Width * grid.RenderTransform.Value.M11 - host.ActualWidth) < 1
+            && Math.Abs(grid.RenderSize.Height * grid.RenderTransform.Value.M22 - host.ActualHeight) < 1;
+        var startArea = grid.RenderSize;
 
         Call(keyboard, "FilterMainWindowCommands", handle, 0x0231, IntPtr.Zero, IntPtr.Zero, false);
         keyboard.Width = keyboard.MinWidth;
         keyboard.Height = keyboard.MinHeight;
         keyboard.UpdateLayout();
-        Check(key.FontSize == startSize && ExpectedSize() < startSize && ClippedKeyLegends(keyboard).Count == 0,
-            $"{mode}: text still fits during native resize and defers updating its shared base size");
+        Check(key.FontSize == startSize && grid.RenderSize == startArea && PreviewFits()
+            && grid.RenderTransform.Value.M11 < 1 && grid.RenderTransform.Value.M22 < 1
+            && ClippedKeyLegends(keyboard).Count == 0,
+            $"{mode}: native resize scales the live deck without reflowing its labels");
         Call(keyboard, "FilterMainWindowCommands", handle, 0x0232, IntPtr.Zero, IntPtr.Zero, false);
         keyboard.UpdateLayout();
-        Check(Math.Abs(key.FontSize - ExpectedSize()) < 0.01 && key.FontSize < startSize,
+        Check(grid.RenderTransform.Value.IsIdentity && grid.RenderSize == host.RenderSize
+            && Math.Abs(key.FontSize - ExpectedSize()) < 0.01 && key.FontSize < startSize,
             $"{mode}: completing native resize applies the standard size at the final dimensions");
 
         settings.AutoClick = true;
@@ -3511,17 +3519,20 @@ static partial class StartupChecks
         Check(Native.GetWindowRect(handle, out var bounds), $"{mode}: dwell resize starts with real window bounds");
         var start = new Native.POINT { X = bounds.Right - 1, Y = bounds.Bottom - 1 };
         startSize = key.FontSize;
+        startArea = grid.RenderSize;
         Check((bool)Call(keyboard, "BeginWindowResize", WindowResizeEdges.Right | WindowResizeEdges.Bottom, start),
             $"{mode}: dwell resize starts");
         var end = new Native.POINT { X = start.X + 180, Y = start.Y + 90 };
         Check((bool)Call(keyboard, "UpdateWindowDrag", end), $"{mode}: dwell resize changes window dimensions");
         keyboard.UpdateLayout();
-        Check(key.FontSize == startSize && ExpectedSize() > startSize,
-            $"{mode}: dwell resize also defers the shared base size during movement");
+        Check(key.FontSize == startSize && grid.RenderSize == startArea && PreviewFits()
+            && grid.RenderTransform.Value.M11 > 1 && grid.RenderTransform.Value.M22 > 1,
+            $"{mode}: dwell resize scales the live deck without reflowing its labels");
         Check((bool)Call(keyboard, mode == "desktop" ? "FinishWindowDrag" : "CancelMouseAction"),
             $"{mode}: dwell resize releases its gesture");
         keyboard.UpdateLayout();
-        Check(Math.Abs(key.FontSize - ExpectedSize()) < 0.01 && key.FontSize > startSize,
+        Check(grid.RenderTransform.Value.IsIdentity && grid.RenderSize == host.RenderSize
+            && Math.Abs(key.FontSize - ExpectedSize()) < 0.01 && key.FontSize > startSize,
             $"{mode}: ending dwell resize applies the standard size at the final dimensions");
     }
 
@@ -9446,8 +9457,47 @@ static partial class StartupChecks
         }
     }
 
+    static void EmojiPagePreparation()
+    {
+        var grid = new EmojiArrowGrid(2, 1, 53, 7, 8, false, _ => { }, wide: true);
+        var window = new Window { Content = grid, Width = 380, Height = 220, ShowActivated = false, ShowInTaskbar = false };
+        var entries = EmojiCatalog.All.TakeLast(5).ToArray();
+        CancellationToken Preparation() => Field<CancellationTokenSource>(grid, "pagePreparation").Token;
+        try
+        {
+            ShowOffscreen(window);
+            grid.SetItems(entries, "");
+            var old = Preparation();
+            grid.SetColorEnabled(false);
+            Check(old.IsCancellationRequested, "changing emoji color cancels the previous page preparation");
+            var cache = (System.Collections.Concurrent.ConcurrentDictionary<(string Symbol, int Size, bool Color, bool Dark), BitmapSource>)
+                typeof(EmojiRenderer).GetField("Cache", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+            int px = Math.Clamp((int)Math.Round(35 * VisualTreeHelper.GetDpi(grid).DpiScaleX * 2), 32, 256);
+            bool Prepared() => entries.Skip(2).Take(2).All(entry =>
+                cache.TryGetValue((entry.Symbol, px, false, SoftKeyTheme.Dark), out var bitmap) && bitmap.IsFrozen);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!Prepared() && timer.ElapsedMilliseconds < 5000) Pump(20);
+            var cells = Field<Button[]>(grid, "cells");
+            Check(Prepared() && Equals(cells[0].Tag, entries[0]), "next emoji page is ready without replacing a visible tile");
+            grid.StepPage(1);
+            grid.StepPage(1);
+            Check(Equals(cells[0].Tag, entries[4]) && cells[1].Visibility == Visibility.Hidden && cells[1].Tag == null,
+                "rapid paging handles a final page with only one emoji");
+            var stale = Preparation();
+            grid.SetItems(entries.Take(1).ToArray(), "");
+            Check(stale.IsCancellationRequested && Field<CancellationTokenSource>(grid, "pagePreparation") == null,
+                "filtering down to one page cancels queued emoji work");
+            grid.SetItems(entries, "");
+            var pending = Preparation();
+            window.Hide();
+            Check(pending.IsCancellationRequested, "hiding the picker stops speculative rendering");
+        }
+        finally { window.Close(); }
+    }
+
     static void EmojiFeatureChecks()
     {
+        EmojiPagePreparation();
         var profile = Directory.CreateTempSubdirectory("SoftKey-emoji-checks-");
         var storage = new JsonFileStorage(profile.FullName);
         storage.Save("settings.json", new Settings { AutoClick = false, AlwaysOnTop = false });
@@ -10046,6 +10096,19 @@ static partial class StartupChecks
             Point Rel(FrameworkElement element, double x = 0, double y = 0) => element.TranslatePoint(new Point(x, y), desktop);
             Button[] Visible() => buttons.Where(b => b.Visibility == Visibility.Visible).ToArray();
 
+            var first = (TextBlock)buttons[0].Content;
+            var prefix = first.Inlines.FirstInline;
+            Call(desktop, "RefreshSuggestionButtons");
+            Check(prefix is Run { Text: "b" } && first.Inlines.FirstInline == prefix,
+                "an unchanged suggestion retains its formatted prefix on layout");
+            typeof(KeyboardWindow).GetField("currentWord", Fields).SetValue(desktop, "br");
+            Call(desktop, "RefreshWordFeedback");
+            Check(first.Text == "bra" && first.Inlines.FirstInline is Run { Text: "br" }
+                && Equals(buttons[0].DataContext, "bra"), "a longer prefix reformats the same word and keeps its target");
+            typeof(KeyboardWindow).GetField("currentWord", Fields).SetValue(desktop, "b");
+            Call(desktop, "RefreshWordFeedback");
+            desktop.UpdateLayout();
+
             double sideMinWidth = desktop.MinWidth;
             Check(Rel(suggestionArea).X + suggestionArea.ActualWidth <= Rel(keyGrid).X + 2,
                 "default Left placement puts word suggestions to the left of the keyboard deck");
@@ -10298,6 +10361,35 @@ static partial class StartupChecks
             var lessThanKey = KeyByScan(0x56); // '<' on Swedish/ISO, may lack AltGr on en-US runners
             var letterE = KeyByScan(0x12);  // 'e' (AltGr-only '€' / 'é' on sv-SE / en-GB)
             var plainLetter = KeyByScan(0x21); // 'f' has no Shift/AltGr corners across sv-SE, en-US, and en-GB
+            // Exercise the real modifier layers without sending any input to Windows.
+            var modifiers = Field<HashSet<KeyDef>>(desktop, "held");
+            var shiftKey = keyButtons.Keys.First(k => k.Label == "Sft");
+            var altGrKey = keyButtons.Keys.First(k => k.Label == "AltGr");
+            var layout = Field<IntPtr>(desktop, "displayedKeyboardLayout");
+            var normalLetter = plainLetter.Content;
+            var normalInk = plainLetter.Foreground;
+            var normalSize = plainLetter.RenderSize;
+            void RefreshLayer()
+            {
+                Call(desktop, "ApplyKeyboardLabels", layout);
+                desktop.UpdateLayout();
+            }
+            modifiers.Add(shiftKey);
+            RefreshLayer();
+            string shifted = Native.TranslateKey(layout, 0x21, false, true, false, Field<bool>(desktop, "capsLockOn"));
+            Check((string.IsNullOrEmpty(shifted) || Equals(plainLetter.Content, shifted))
+                && plainLetter.Foreground == normalInk && plainLetter.RenderSize == normalSize,
+                "Shift updates the letter while preserving the key's size and ink");
+            modifiers.Remove(shiftKey);
+            modifiers.Add(altGrKey);
+            RefreshLayer();
+            Check(plainLetter.Foreground == SoftKeyKeyDesign.LetterAltGrValue
+                && digitTwo.Foreground == SoftKeyKeyDesign.LetterAltGrValue,
+                "AltGr refreshes the ink of letters and symbols");
+            modifiers.Remove(altGrKey);
+            RefreshLayer();
+            Check(Equals(plainLetter.Content, normalLetter) && plainLetter.Foreground == normalInk
+                && plainLetter.RenderSize == normalSize, "releasing AltGr restores the original letter, ink and size");
             string twoTl = (string)digitTwo.GetValue(SoftKeyKeyDesign.TopLeftLegendProperty);
             bool synthesizedIsoLessThan = !Equals(lessThanKey.Content, "<")
                 || (int)lessThanKey.GetValue(SoftKeyKeyDesign.CornerLegendLayoutModeProperty) != 4;

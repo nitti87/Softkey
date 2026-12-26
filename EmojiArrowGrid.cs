@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -52,6 +53,8 @@ sealed class EmojiArrowGrid : Grid
     double renderedDpiScale = 1.0;
     int currentPage;
     int totalPages = 1;
+    CancellationTokenSource pagePreparation;
+    int pageDirection = 1;
 
     public event Action RangeChanged;
     public event Action<EmojiEntry> HoveredEntryChanged;
@@ -226,7 +229,10 @@ sealed class EmojiArrowGrid : Grid
         {
             double dpi = CurrentDpiScale();
             if (Math.Abs(dpi - renderedDpiScale) > 0.01) RenderVisibleSlice(slideDirection: 0);
+            else PrepareAdjacentPage();
         };
+        Unloaded += (_, _) => CancelPagePreparation();
+        IsVisibleChanged += (_, _) => PrepareAdjacentPage();
 
         prevButton = CreatePagerButton("Föregående sida", "M 9.5,3.5 L 5,8 L 9.5,12.5", () => StepPage(-1));
         nextButton = CreatePagerButton("Nästa sida", "M 5.5,3.5 L 10,8 L 5.5,12.5", () => StepPage(1));
@@ -352,7 +358,10 @@ sealed class EmojiArrowGrid : Grid
         totalPages = Math.Max(1, (items.Count + PageSize - 1) / PageSize);
 
         if (resetPosition)
+        {
             currentPage = FindSelectedPageOrZero();
+            pageDirection = 1;
+        }
         currentPage = Math.Clamp(currentPage, 0, totalPages - 1);
 
         RenderVisibleSlice(slideDirection: 0);
@@ -393,6 +402,8 @@ sealed class EmojiArrowGrid : Grid
 
     void RenderVisibleSlice(int slideDirection)
     {
+        CancelPagePreparation();
+        if (slideDirection != 0) pageDirection = slideDirection;
         bool animate = slideDirection != 0 && IsLoaded && SystemParameters.ClientAreaAnimation;
         if (wide)
         {
@@ -414,7 +425,7 @@ sealed class EmojiArrowGrid : Grid
         emptyLabel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
 
         renderedDpiScale = CurrentDpiScale();
-        double iconDip = Math.Round(cellSize * (wide ? 0.66 : 0.60));
+        double iconDip = IconSize;
         int startIndex = currentPage * PageSize;
         EmojiEntry hoveredEntry = null;
         for (int i = 0; i < cells.Length; i++)
@@ -494,6 +505,30 @@ sealed class EmojiArrowGrid : Grid
 
         HoveredEntryChanged?.Invoke(pageSlide == null ? hoveredEntry : null);
         RangeChanged?.Invoke();
+        PrepareAdjacentPage();
+    }
+
+    double IconSize => Math.Round(cellSize * (wide ? 0.66 : 0.60));
+
+    void CancelPagePreparation()
+    {
+        pagePreparation?.Cancel();
+        pagePreparation?.Dispose();
+        pagePreparation = null;
+    }
+
+    void PrepareAdjacentPage()
+    {
+        CancelPagePreparation();
+        if (!IsLoaded || !IsVisible || totalPages < 2) return;
+        int next = currentPage + pageDirection;
+        if (next < 0 || next >= totalPages) next = currentPage - pageDirection;
+        int start = next * PageSize;
+        var symbols = new string[Math.Min(PageSize, items.Count - start)];
+        for (int i = 0; i < symbols.Length; i++) symbols[i] = items[start + i].Symbol;
+        pagePreparation = new CancellationTokenSource();
+        _ = EmojiRenderer.PreparePageAsync(symbols, IconSize, renderedDpiScale, colorEnabled,
+            SoftKeyTheme.Dark, pagePreparation.Token);
     }
 
     BitmapSource CapturePage()
