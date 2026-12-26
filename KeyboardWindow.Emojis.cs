@@ -121,9 +121,11 @@ partial class KeyboardWindow
             : KeyFace;
         Brush border = open ? SoftKeyKeyDesign.KeyHeldBorder
             : isDepressed ? SoftKeyKeyDesign.LetterKeyPressedBorder
+            : hovered ? SoftKeyKeyDesign.LetterKeyHoverBorder
             : KeyBorder;
         Brush edge = open ? SoftKeyKeyDesign.HoverShadow
             : isDepressed ? SoftKeyKeyDesign.LetterKeyPressedShadow
+            : hovered ? SoftKeyKeyDesign.LetterKeyHoverShadow
             : SoftKeyKeyDesign.KeySkirt;
 
         emojiKey.Background = background;

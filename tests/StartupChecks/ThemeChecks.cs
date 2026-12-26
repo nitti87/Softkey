@@ -644,35 +644,33 @@ static partial class StartupChecks
             Pump();
             return Field<ThemeWindow>(keyboard, "themeWindow");
         }
-        List<int> Switch(ThemeWindow dialog, bool dark, string button)
+        void Switch(ThemeWindow dialog, bool dark, string button)
         {
-            var values = new List<int>();
             Field<RadioButton>(dialog, dark ? "dark" : "light").IsChecked = true;
             Pump(200);
             if (button == "apply" && dark) Capture(dialog, "tema");
-            var bar = Field<ProgressBar>(dialog, "progress");
-            bar.ValueChanged += (_, e) => values.Add((int)e.NewValue);
+            var choices = Field<Grid>(dialog, "choices");
             Click(Field<Button>(dialog, button));
-            Check(dialog.Saving && bar.IsVisible && bar.Value == 0, "progress is visible before a change");
+            var cover = keyboard.OwnedWindows.OfType<KeyboardSettingsProgressWindow>().SingleOrDefault();
+            var keyboardContent = (UIElement)keyboard.Content;
+            Check(dialog.Saving && choices.IsVisible && cover != null && cover.IsVisible
+                && cover.Title == "Sparar tema…" && cover.Owner == keyboard,
+                "saving covers the keyboard with the theme progress window while keeping dialog choices visible");
             dialog.Close();
             Check(dialog.IsVisible && !Field<Button>(dialog, "ok").IsEnabled, "closing and double submission are blocked during a switch");
             bool captured = false;
             for (int i = 0; dialog.Saving && i < 250; i++)
             {
-                Pump(20);
-                if (dark && !captured && bar.Value == 67)
+                if (dark && !captured && cover != null && cover.IsVisible)
                 {
-                    if (output != null) Pump(145);
-                    var percentText = Field<TextBlock>(dialog, "progressPercentText");
-                    var chips = Field<Border[]>(dialog, "savingStepChips");
-                    Check(percentText.Text == "67 %" && chips.Length == 3 && chips.All(c => c.IsVisible),
-                        "saving status card displays the percentage pill and all three step chips");
-                    Capture(dialog, "temabyte");
+                    Capture(cover, "temabyte");
                     captured = true;
                 }
+                Pump(20);
             }
-            Check(!dialog.Saving, "the theme change has finished");
-            return values;
+            Check(!dialog.Saving && !keyboard.OwnedWindows.OfType<KeyboardSettingsProgressWindow>().Any()
+                && keyboardContent.Opacity == 1,
+                "the theme change has finished and restored the keyboard");
         }
         try
         {
@@ -697,9 +695,9 @@ static partial class StartupChecks
             Pump();
             Check(!dialog.IsVisible && !storage.Load("settings.json", new Settings()).DarkTheme, "cancel preserves the theme");
             dialog = Open();
-            var stages = Switch(dialog, true, "apply");
-            Check(stages.SequenceEqual(new[] { 33, 67, 100 }) && dialog.IsVisible && !Field<Button>(dialog, "apply").IsEnabled,
-                "Apply reaches 100 percent and keeps the dialog open");
+            Switch(dialog, true, "apply");
+            Check(dialog.IsVisible && !Field<Button>(dialog, "apply").IsEnabled,
+                "Apply keeps the dialog open and disables Apply once synced");
             var persisted = storage.Load("settings.json", new Settings());
             Check(cfg.DarkTheme && persisted.DarkTheme && persisted.DwellMs == 800 && surface.Color == SoftKeyTheme.Rgb(0x191D23),
                 "the live window and saved profile use the new palette and retain dwell time");
@@ -771,10 +769,11 @@ static partial class StartupChecks
                 var hoveredEnter = EnterStyle(true, false);
                 var pressedEnter = EnterStyle(true, true);
                 Check(((SolidColorBrush)hoveredEnter.Fill).Color != ((SolidColorBrush)normal.Fill).Color
-                    && ((SolidColorBrush)hoveredEnter.Edge).Color == ((SolidColorBrush)normal.Edge).Color
+                    && ((SolidColorBrush)hoveredEnter.Edge).Color != ((SolidColorBrush)normal.Edge).Color
                     && ((SolidColorBrush)pressedEnter.Edge).Color != ((SolidColorBrush)normal.Edge).Color
+                    && ((SolidColorBrush)pressedEnter.Edge).Color != ((SolidColorBrush)hoveredEnter.Edge).Color
                     && ((SolidColorBrush)EnterStyle(false, false).Edge).Color == ((SolidColorBrush)normal.Edge).Color,
-                    $"Enter hover changes only the face while click updates the border, dark={night}");
+                    $"Enter hover updates both face and border distinctly from rest and click, dark={night}");
                 var destructive = SoftKeyButtonDesign.Destructive("Test");
                 var original = ((SolidColorBrush)destructive.BorderBrush).Color;
                 destructive.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
@@ -801,7 +800,7 @@ static partial class StartupChecks
                     var button = key.Value;
                     double text = Ratio(button.Foreground, button.Background);
                     double border = Ratio(button.BorderBrush, button.Background);
-                    Check(text >= 4.5 && (!state.Item2 || border >= 3),
+                    Check(text >= 4.5 && (!(state.Item1 || state.Item2) || border >= 3),
                         $"dark {key.Key.Label}, hover={state.Item1}, pressed={state.Item2}: text {text:F2}, outline {border:F2}");
                     if (key.Key == symbol.Key)
                     {
@@ -815,11 +814,12 @@ static partial class StartupChecks
             var lockedSet = Field<HashSet<KeyDef>>(keyboard, "lockedModifiers");
             var keyTab = keys.Single(p => p.Key.Label == "Tab");
             Call(keyboard, "UpdateKeyVisual", keyTab.Key, true, false);
-            Check(((SolidColorBrush)keyTab.Value.Background).Color == SoftKeyTheme.Rgb(0x38414F)
+            Check(((SolidColorBrush)keyTab.Value.Background).Color == SoftKeyTheme.Rgb(0x31465C)
                 && ((SolidColorBrush)keyTab.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
-                && ((SolidColorBrush)keyTab.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x525D6E)
+                && ((SolidColorBrush)keyTab.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x93C6EE)
+                && keyTab.Value.GetValue(SoftKeyKeyDesign.EdgeBrushProperty) == SoftKeyKeyDesign.HoverShadow
                 && (bool)keyTab.Value.GetValue(SoftKeyKeyDesign.KeyHoveredProperty),
-                "dark mode modifier hover changes only the face to graphite with white text and keeps the resting border");
+                "dark mode modifier hover highlights face, border and skirt with white text");
             Call(keyboard, "UpdateKeyVisual", keyTab.Key, true, true);
             Check(((SolidColorBrush)keyTab.Value.Background).Color == SoftKeyTheme.Rgb(0x225D8E)
                 && ((SolidColorBrush)keyTab.Value.Foreground).Color == SoftKeyTheme.Rgb(0xFFFFFF)
@@ -829,11 +829,12 @@ static partial class StartupChecks
                 "dark mode modifier click uses Alt C blue confirmation with light indicator and press shift");
             Call(keyboard, "UpdateKeyVisual", keyTab.Key, false, false);
             Call(keyboard, "UpdateKeyVisual", keyA.Key, true, false);
-            Check(((SolidColorBrush)keyA.Value.Background).Color == SoftKeyTheme.Rgb(0xE5EFF6)
+            Check(((SolidColorBrush)keyA.Value.Background).Color == SoftKeyTheme.Rgb(0xCEDFF0)
                 && ((SolidColorBrush)keyA.Value.Foreground).Color == SoftKeyTheme.Rgb(0x194965)
-                && ((SolidColorBrush)keyA.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0xD3D2CD)
+                && ((SolidColorBrush)keyA.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0x2E5F85)
+                && keyA.Value.GetValue(SoftKeyKeyDesign.EdgeBrushProperty) == SoftKeyKeyDesign.LetterKeyHoverShadow
                 && (bool)keyA.Value.GetValue(SoftKeyKeyDesign.KeyHoveredProperty),
-                "Obsidian dark PBT letter hover changes only the face and keeps the resting border");
+                "Obsidian dark PBT letter hover highlights face, border and skirt");
             Call(keyboard, "UpdateKeyVisual", keyS.Key, true, true);
             Check(((SolidColorBrush)keyS.Value.Background).Color == SoftKeyTheme.Rgb(0xC3D6E6)
                 && ((SolidColorBrush)keyS.Value.Foreground).Color == SoftKeyTheme.Rgb(0x194965)
@@ -842,10 +843,11 @@ static partial class StartupChecks
                 && (bool)keyS.Value.GetValue(SoftKeyKeyDesign.KeyPressedProperty),
                 "Obsidian dark PBT letter click uses readable dark text/indicator and press shift");
             Call(keyboard, "UpdateKeyVisual", keyEnter.Key, true, false);
-            Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x2777B3),
-                "dark mode Enter hover visibly lifts");
+            Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x144168)
+                && ((SolidColorBrush)keyEnter.Value.BorderBrush).Color == SoftKeyTheme.Rgb(0xBDE2FF),
+                "dark mode Enter hover visibly darkens with bright accent border");
             Call(keyboard, "UpdateKeyVisual", keyEnter.Key, true, true);
-            Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x16456C),
+            Check(((SolidColorBrush)keyEnter.Value.Background).Color == SoftKeyTheme.Rgb(0x0C2B47),
                 "dark mode Enter pressed deepens clearly");
             Call(keyboard, "UpdateKeyVisual", keyEnter.Key, true, false);
             heldSet.Add(heldShift.Key);
@@ -1097,12 +1099,36 @@ static partial class StartupChecks
             finally { emojiPicker.Close(); }
             var failed = Open();
             using (File.Open(Path.Combine(dir.FullName, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.None))
-                stages = Switch(failed, false, "ok");
-            Check(!stages.Contains(100) && failed.IsVisible && Field<TextBlock>(failed, "error").IsVisible &&
+                Switch(failed, false, "ok");
+            Check(failed.IsVisible && Field<TextBlock>(failed, "error").IsVisible &&
                 SoftKeyTheme.Dark && surface.Color == SoftKeyTheme.Rgb(0x191D23) && cfg.DarkTheme &&
-                storage.Load("settings.json", new Settings()).DarkTheme,
+                storage.Load("settings.json", new Settings()).DarkTheme &&
+                ((UIElement)keyboard.Content).Opacity == 1,
                 "a failed write restores the previous palette and never reports success");
             failed.Close();
+            var pendingThemeSave = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var asyncDialog = new ThemeWindow(cfg, _ => pendingThemeSave.Task) { Owner = keyboard };
+            ShowOffscreen(asyncDialog);
+            Pump(150);
+            Field<RadioButton>(asyncDialog, "light").IsChecked = true;
+            Pump();
+            Click(Field<Button>(asyncDialog, "apply"));
+            Pump(80);
+            var themeCover = keyboard.OwnedWindows.OfType<KeyboardSettingsProgressWindow>().Single();
+            var themeCoverBar = Descendants<ProgressBar>(themeCover).Single();
+            Check(asyncDialog.Saving && themeCover.IsVisible && themeCover.Title == "Sparar tema…"
+                && themeCoverBar.IsIndeterminate && ((UIElement)keyboard.Content).Opacity == 0
+                && Field<Grid>(asyncDialog, "choices").IsVisible && !Field<Button>(asyncDialog, "ok").IsEnabled,
+                "an in-flight theme save holds an indeterminate cover over the hidden keyboard while choices stay visible");
+            asyncDialog.Close();
+            Check(asyncDialog.IsVisible && themeCover.IsVisible, "closing is blocked while the theme cover is active");
+            pendingThemeSave.SetResult(true);
+            for (int i = 0; asyncDialog.Saving && i < 250; i++) Pump(20);
+            Check(!asyncDialog.Saving && !keyboard.OwnedWindows.OfType<KeyboardSettingsProgressWindow>().Any()
+                && ((UIElement)keyboard.Content).Opacity == 1 && !SoftKeyTheme.Dark,
+                "completing a delayed theme save dismisses the cover and reveals the updated keyboard");
+            asyncDialog.Close();
+            SoftKeyTheme.Apply(true);
             dialog = Open();
             Check(Field<RadioButton>(dialog, "dark").IsChecked == true, "the dialog opens on the applied theme");
             Switch(dialog, false, "ok");
@@ -1634,8 +1660,11 @@ static partial class StartupChecks
                     || Ratio(Ink(SoftKeyPopupDesign.ActionText), Ink(SoftKeyPopupDesign.ActionSurface)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.EnterFace)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterHover)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.EnterHoverBorder), Ink(SoftKeyKeyDesign.DesktopEnterHover)) < 3
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.DesktopEnterPressed)) < 4.5
                     || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.EscFace)) < 4.5
+                    || Ratio(Brushes.White, Ink(SoftKeyKeyDesign.EscHover)) < 4.5
+                    || Ratio(Ink(SoftKeyKeyDesign.EscHoverBorder), Ink(SoftKeyKeyDesign.EscHover)) < 3
                     || Ratio(Ink(SoftKeyKeyDesign.LetterKeyText), Ink(SoftKeyKeyDesign.LetterKey)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.ModKeyText), Ink(SoftKeyKeyDesign.FunctionKey)) < 4.5
                     || Ratio(Ink(SoftKeyKeyDesign.ModKeyText), Ink(SoftKeyKeyDesign.ModifierKey)) < 4.5

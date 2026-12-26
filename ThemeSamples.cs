@@ -14,6 +14,7 @@ sealed class ThemeSamples : Viewbox
 {
     readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(780) };
     readonly Border[] states = new Border[3];
+    readonly KeyCapBorder[] stateWalls = new KeyCapBorder[3];
     readonly TextBlock[] stateLabels = new TextBlock[3];
     readonly Border[] stateBars = new Border[3];
     readonly Border[] styleCaps = new Border[2];
@@ -494,7 +495,7 @@ sealed class ThemeSamples : Viewbox
                 }
             };
 
-            var baseWall = new KeyCapBorder(choice.Options, true, 9)
+            var baseWall = stateWalls[i] = new KeyCapBorder(choice.Options, true, 9)
             {
                 Width = 104, Height = 86 - topOffset,
                 Background = Ink(SoftKeyKeyDesign.KeySkirt),
@@ -581,9 +582,13 @@ sealed class ThemeSamples : Viewbox
             bool hovered = (i == 1 && phase != 1) || (i == 2 && phase == 3);
             var key = states[i];
             var fill = pressed ? SoftKeyKeyDesign.LetterKeyFlash : hovered ? SoftKeyKeyDesign.LetterKeyHover : SoftKeyKeyDesign.LetterKey;
-            var edge = pressed ? SoftKeyKeyDesign.LetterKeyPressedBorder : SoftKeyKeyDesign.KeyOutline;
+            var edge = pressed ? SoftKeyKeyDesign.LetterKeyPressedBorder : hovered ? SoftKeyKeyDesign.LetterKeyHoverBorder : SoftKeyKeyDesign.KeyOutline;
+            var skirt = pressed ? SoftKeyKeyDesign.LetterKeyPressedShadow : hovered ? SoftKeyKeyDesign.LetterKeyHoverShadow : SoftKeyKeyDesign.KeySkirt;
             SoftKeyHoverTransition.Apply(key, Border.BackgroundProperty, Ink(fill));
             SoftKeyHoverTransition.Apply(key, Border.BorderBrushProperty, Ink(edge));
+            if (stateWalls[i] != null)
+                SoftKeyHoverTransition.Apply(stateWalls[i], Border.BackgroundProperty, Ink(skirt));
+            ((KeyCapBorder)key).SetEmphasizedOutline(hovered || pressed);
             stateLabels[i].Foreground = Ink(pressed ? SoftKeyKeyDesign.LetterKeyPressedText :
                 hovered ? SoftKeyKeyDesign.LetterKeyHoverText : SoftKeyKeyDesign.LetterKeyText);
             stateBars[i].Visibility = pressed ? Visibility.Visible : Visibility.Hidden;

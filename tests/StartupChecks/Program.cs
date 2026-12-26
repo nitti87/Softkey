@@ -1473,8 +1473,76 @@ static partial class StartupChecks
                 "hiding the keyboard still updates labels and button availability");
             toolbar.Refresh(true, MouseAction.Right, false, true);
             Check(toolbar.StatusText == "Högerklick valt", "a new mouse action still refreshes the status");
+            CheckDragKeyCaps(toolbar);
         }
-        finally { toolbar.Close(); }
+        finally { toolbar.CloseWithApplication(); }
+    }
+
+    static void CheckDragKeyCaps(DragKeyWindow toolbar)
+    {
+        var saved = SoftKeyTheme.Current;
+        var bar = toolbar.Surface;
+        var button = Field<DragKeyButton>(toolbar, "autoClick");
+        var pressed = typeof(Button).GetProperty(nameof(Button.IsPressed));
+        toolbar.SetDragOptions(true, true);
+        toolbar.Refresh(true, MouseAction.Left, false, true);
+        void Layout()
+        {
+            bar.Measure(new Size(bar.Width, bar.Height));
+            bar.Arrange(new Rect(0, 0, bar.Width, bar.Height));
+            bar.UpdateLayout();
+        }
+        try
+        {
+            foreach (bool small in new[] { false, true })
+            {
+                toolbar.SetSmallSize(small);
+                Layout();
+                var target = button.RenderSize;
+                var face = (KeyCapBorder)button.Template.FindName("Frame", button);
+                var wall = (KeyCapBorder)button.Template.FindName("KeyEdge", button);
+                var mark = (Border)button.Template.FindName("ActiveMark", button);
+                var icon = (DragKeyIconImage)((Viewbox)button.Content).Child;
+                Rect Artwork()
+                {
+                    var image = DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: small);
+                    return icon.TransformToAncestor(button).TransformBounds(((DrawingGroup)image.Drawing).Children[1].Bounds);
+                }
+                foreach (bool dark in new[] { false, true })
+                foreach (var profile in Enum.GetValues<KeyProfile>())
+                for (int depth = 0; depth <= ThemeOptions.MaxDepth3D; depth += ThemeOptions.Depth3DStep)
+                {
+                    var options = new ThemeOptions(false, ThemeAccent.Copper, default, default,
+                        Depth3D: depth, Finish: new KeyFinish(profile));
+                    SoftKeyTheme.Apply(new ThemeChoice(dark, options));
+                    Layout();
+                    var metrics = Key3DMetrics.For(options);
+                    var rest = Artwork();
+                    var markAt = mark.TranslatePoint(default, button);
+                    double h = face.ActualHeight;
+                    double actual = depth == 0 ? 0 : wall.ActualHeight + wall.Margin.Top - h;
+                    // The shared layout reserves 20 DIP for the cap before
+                    // adding any mechanical slope beyond the standard base.
+                    double expected = Math.Max(metrics.BasePx, Math.Min(wall.ActualHeight - 20,
+                        MechanicalKey.Depth(options, wall.ActualHeight, metrics.BasePx)));
+                    bool fits = depth == 0 ? wall.Visibility == Visibility.Collapsed
+                        : wall.Visibility == Visibility.Visible && Math.Abs(actual - expected) <= 1;
+                    // This detached panel uses the actual button template without sending input or running animations.
+                    pressed.SetValue(button, true);
+                    Layout();
+                    var down = Artwork();
+                    bool travels = Math.Abs(down.Top - rest.Top - metrics.PressTravelY) < .1
+                        && face.Background == SoftKeyKeyDesign.KeyFlash && down.Bottom <= markAt.Y
+                        && mark.TranslatePoint(default, button) == markAt && button.RenderSize == target;
+                    pressed.SetValue(button, false);
+                    Layout();
+                    Check(fits && travels && Artwork() == rest && face.Background == SoftKeyKeyDesign.FunctionKey,
+                        $"DragKey cap follows {profile} {depth}%, dark={dark}, small={small}, stable target and clear mark " +
+                        $"(depth {actual:F1}, travel {down.Top - rest.Top:F1}, gap {markAt.Y - down.Bottom:F2})");
+                }
+            }
+        }
+        finally { SoftKeyTheme.Apply(saved); }
     }
 
     static void DwellClickState()
@@ -5562,16 +5630,17 @@ static partial class StartupChecks
                 && toolbar.TargetAt(auto.PointToScreen(pointInCellInset)) == DwellTarget.AutoClick
                 && !toolbar.IsMoveAreaAt(auto.PointToScreen(pointInCellInset)) && auto.InputHitTest(pointInCellInset) != null,
                 "the space beside the AutoClick face is part of its button for dwell and mouse input");
-            Check(auto.Background == SoftKeyKeyDesign.LetterFace && auto.Foreground == SoftKeyKeyDesign.SlateAccentText
+            Check(auto.Background == SoftKeyKeyDesign.FunctionKey && auto.Foreground == SoftKeyKeyDesign.SlateAccentText
                 && ((DragKeyIconImage)((Viewbox)auto.Content).Child).Artwork == DragKeySymbols.Image(DragKeySymbol.AutoClick, compact: true)
                 && auto.Template.FindName("ActiveMark", auto) is Border { Height: 2 } activeMark
                 && activeMark.Background == SoftKeyKeyDesign.KeyActiveIndicator
-                && power.Background == SoftKeyKeyDesign.LetterFace
-                && leftIcon.Background == SoftKeyKeyDesign.LetterFace
+                && power.Background == SoftKeyKeyDesign.FunctionKey
+                && leftIcon.Background == SoftKeyKeyDesign.FunctionKey
                 && liveGrid.Children.OfType<DragKeyButton>().Where(button => button.IsVisible).All(button =>
-                    button.Template.FindName("Frame", button) is Border face && face.CornerRadius == DragKeyButton.FaceCornerRadius
-                    && button.Template.FindName("PointerHighlight", button) is Border highlight && highlight.CornerRadius == DragKeyButton.FaceCornerRadius),
-                "the compact toolbar uses dark AutoClick artwork on warm white, with rounded faces and a slate active mark");
+                    button.Template.FindName("Frame", button) is KeyCapBorder face
+                    && face.CornerRadius.TopLeft == KeyCapBorder.Radius(SoftKeyTheme.Current.Options, 7)
+                    && button.Template.FindName("KeyEdge", button) is KeyCapBorder wall && wall.Background == SoftKeyKeyDesign.KeyModSkirt),
+                "the compact toolbar shares the function key finish and keeps its AutoClick artwork and active mark");
             var preview = Field<DragKeyDockPreview>(keyboard, "dragKeyDockPreview");
             preview.SetPlacement(DragKeyPlacement.Right);
             var previewGrid = Field<System.Windows.Controls.Primitives.UniformGrid>(preview, "symbols");
@@ -5763,25 +5832,25 @@ static partial class StartupChecks
     {
         var state = (DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
         var frame = (Border)button.Template.FindName("Frame", button);
-        var highlight = (Border)button.Template.FindName("PointerHighlight", button);
+        var restingFace = frame.Background;
         var restingBorder = frame.BorderBrush;
         var restingSize = button.RenderSize;
         try
         {
             button.SetValue(state, true);
             toolbar.UpdateLayout();
-            Check(frame.BorderBrush == SoftKeyKeyDesign.SlateAccent && highlight.Opacity > 0 && button.RenderSize == restingSize,
+            Check(frame.BorderBrush == SoftKeyKeyDesign.HoverBorder && frame.Background == SoftKeyKeyDesign.KeyHover && button.RenderSize == restingSize,
                 "DragKey hover visibly changes the face and border without resizing the click target");
             Render(toolbar, Path.Combine(output, "dragkey-hover.png"));
             button.IsEnabled = false;
-            Check(highlight.Opacity == 0 && frame.BorderBrush == restingBorder, "disabled DragKey actions do not look actionable on hover");
+            Check(frame.Background == restingFace && frame.BorderBrush == restingBorder, "disabled DragKey actions do not look actionable on hover");
         }
         finally
         {
             button.SetValue(state, false);
             button.IsEnabled = true;
         }
-        Check(highlight.Opacity == 0 && frame.BorderBrush == restingBorder, "leaving the DragKey button restores its normal appearance");
+        Check(frame.Background == restingFace && frame.BorderBrush == restingBorder, "leaving the DragKey button restores its normal appearance");
     }
 
     static void CheckPauseBars()
@@ -5905,8 +5974,9 @@ static partial class StartupChecks
             }
             var ink = icon.TransformToAncestor(face).TransformBounds(artworkGroup.Bounds);
             var safeArea = new Rect(face.RenderSize);
-            double clearance = icon.PreferCompactArtwork ? 2.5 : 3;
-            safeArea.Inflate(-clearance, -clearance);
+            // The moving cap excludes the front wall. Check its shorter vertical
+            // clearance independently while retaining the original artwork size.
+            safeArea.Inflate(icon.PreferCompactArtwork ? -2.5 : -3, -1);
             double span = Math.Max(ink.Width, ink.Height);
             double minSpan = icon.PreferCompactArtwork ? 15.8 : 17.5;
             double maxSpan = icon.PreferCompactArtwork ? 17.4 : 19.2;

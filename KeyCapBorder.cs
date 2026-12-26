@@ -9,6 +9,7 @@ sealed class KeyCapBorder : Border
 {
     ThemeOptions options;
     bool wall;
+    bool emphasizedOutline;
     readonly double baseline = 7;
 
     public KeyCapBorder() { }
@@ -25,6 +26,13 @@ sealed class KeyCapBorder : Border
         options = value;
         wall = isWall;
         CornerRadius = new CornerRadius(Radius(value, baseline));
+        InvalidateVisual();
+    }
+
+    internal void SetEmphasizedOutline(bool value)
+    {
+        if (emphasizedOutline == value) return;
+        emphasizedOutline = value;
         InvalidateVisual();
     }
 
@@ -103,11 +111,21 @@ sealed class KeyCapBorder : Border
     {
         if (MechanicalKey.Active(options))
         {
-            MechanicalKey.Draw(dc, new Rect(RenderSize), options, wall, Background, BorderBrush);
+            MechanicalKey.Draw(dc, new Rect(RenderSize), options, wall, Background, BorderBrush, !wall && emphasizedOutline);
             return;
         }
         base.OnRender(dc);
         Paint(dc, new Rect(RenderSize), CornerRadius.TopLeft, options, wall);
+        if (!wall && emphasizedOutline && BorderBrush != null)
+        {
+            var r = new Rect(RenderSize);
+            if (r.Width > 3 && r.Height > 3)
+            {
+                r.Inflate(-0.75, -0.75);
+                double radius = Math.Max(0, CornerRadius.TopLeft - 0.75);
+                dc.DrawRoundedRectangle(null, new Pen(BorderBrush, 1.5), r, radius, radius);
+            }
+        }
     }
 
     internal static void Paint(DrawingContext dc, Rect rect, double radius, ThemeOptions options, bool wall)

@@ -311,7 +311,7 @@ sealed class DragKeyWindow : Window
         System.Windows.Automation.AutomationProperties.SetItemStatus(autoClick, enabled ? "På" : "Av");
         autoClick.ChangeSymbol(enabled ? DragKeySymbol.AutoClick : DragKeySymbol.AutoClickPaused);
         autoClick.Foreground = SoftKeyKeyDesign.SlateAccentText;
-        autoClick.Background = enabled ? autoClick.RestingFace : SoftKeyKeyDesign.LetterFace;
+        autoClick.Background = !enabled && autoClickOnly ? SoftKeyKeyDesign.LetterFace : autoClick.RestingFace;
         autoClick.BorderBrush = enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateOutline : AccentEdge) : PausedEdge;
         autoClick.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty,
             enabled ? (autoClickOnly ? SoftKeyKeyDesign.SlateAccent : SoftKeyKeyDesign.KeyActiveIndicator) : null);
@@ -481,6 +481,9 @@ sealed class DragKeyWindow : Window
     void OnThemeChanged()
     {
         if (Dispatcher.HasShutdownStarted) return;
+        if (!autoClickOnly)
+            foreach (DragKeyButton button in buttons.Children)
+                SoftKeyKeyDesign.RefreshTactile3D(button);
         SyncShadow();
     }
 
@@ -662,7 +665,7 @@ sealed class DragKeyWindow : Window
         var face = button.IsDragAction ? DragFace : button.IsClickAction ? ClickFace : AccentFace;
         var edge = button.IsDragAction ? DragEdge : button.IsClickAction ? ClickEdge : AccentEdge;
         button.Background = !enabled ? PausedFace : selected ? face : button.RestingFace;
-        button.BorderBrush = !enabled ? PausedEdge : selected ? edge : SoftKeyKeyDesign.Outline;
+        button.BorderBrush = !enabled ? PausedEdge : selected ? edge : SoftKeyKeyDesign.ModKeyOutline;
         button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, selected ? edge : null);
         button.Foreground = enabled ? SoftKeyKeyDesign.PrimaryText : PausedText;
         button.IsEnabled = enabled;

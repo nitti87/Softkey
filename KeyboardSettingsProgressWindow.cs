@@ -13,10 +13,10 @@ sealed class KeyboardSettingsProgressWindow : Window
     double originalOpacity;
     bool closed;
 
-    public KeyboardSettingsProgressWindow(Window settings, bool applyToSignIn)
+    public KeyboardSettingsProgressWindow(Window settings, bool applyToSignIn, string title = "Sparar tangentbordsinställningar…")
     {
         keyboard = settings.Owner ?? settings;
-        Title = "Sparar tangentbordsinställningar…";
+        Title = title;
         Owner = keyboard;
         Topmost = keyboard.Topmost;
         ShowActivated = ShowInTaskbar = Focusable = false;

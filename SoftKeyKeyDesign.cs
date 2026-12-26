@@ -101,7 +101,9 @@ static class SoftKeyKeyDesign
         (0.0, Color.FromArgb(20, 255, 255, 255)),
         (1.0, Color.FromArgb(0, 255, 255, 255)));
     public static readonly Brush EscFace = SoftKeyTheme.Paint(0xC24837, 0xC44A39, ThemeInk.EscFace);
-    public static readonly Brush EscHover = SoftKeyTheme.Paint(0xAD3D2E, 0xD15645);
+    public static readonly Brush EscHover = SoftKeyTheme.Paint(0xA63425, 0xA83526);
+    public static readonly Brush EscHoverBorder = SoftKeyTheme.Paint(0xFFE0D9, 0xFFE0D9);
+    public static readonly Brush EscHoverSkirt = SoftKeyTheme.Paint(0x631D14, 0x5C1B12);
     public static readonly Brush EscPressed = SoftKeyTheme.Paint(0x903123, 0x9E3729);
     public static readonly Brush EscSkirt = SoftKeyTheme.Paint(0x8F3022, 0x7A271B, ThemeInk.EscSkirt);
     public static readonly Brush EscBorder = SoftKeyTheme.Paint(0xD46858, 0xE37A6B, ThemeInk.EscEdge);
@@ -114,12 +116,13 @@ static class SoftKeyKeyDesign
     public static readonly Brush AccentFace = SoftKeyTheme.Paint(0xE0EDF7, 0x213E58, ThemeInk.SecondarySurface);
     public static readonly Brush EnterFace = SoftKeyTheme.Paint(0x204D70, 0x23659A, ThemeInk.EnterFace);
     // Primary dialog actions share the accent, but key feedback is independent.
-    public static readonly Brush DesktopEnterHover = SoftKeyTheme.Paint(0x173F60, 0x2777B3, ThemeInk.EnterHover);
-    public static readonly Brush DesktopEnterPressed = SoftKeyTheme.Paint(0x12334E, 0x16456C, ThemeInk.EnterPress);
+    public static readonly Brush DesktopEnterHover = SoftKeyTheme.Paint(0x102F47, 0x144168, ThemeInk.EnterHover);
+    public static readonly Brush DesktopEnterPressed = SoftKeyTheme.Paint(0x0A2236, 0x0C2B47, ThemeInk.EnterPress);
     public static readonly Brush EnterHover = SoftKeyTheme.Paint(0x173F60, 0x2777B3, ThemeInk.Accent);
     public static readonly Brush EnterPressed = SoftKeyTheme.Paint(0x12334E, 0x16456C, ThemeInk.Accent);
     public static readonly Brush EnterBorder = SoftKeyTheme.Paint(0x224665, 0x5094C7, ThemeInk.Accent);
-    public static readonly Brush EnterHoverBorder = SoftKeyTheme.Paint(0x8EC2E7, 0xAFDCFF, ThemeInk.Accent);
+    public static readonly Brush EnterHoverBorder = SoftKeyTheme.Paint(0xBDE2FF, 0xBDE2FF, ThemeInk.EnterHoverEdge);
+    public static readonly Brush EnterHoverShadow = SoftKeyTheme.Paint(0x091D2E, 0x092036, ThemeInk.EnterHoverSkirt);
     public static readonly Brush EnterPressedBorder = SoftKeyTheme.Paint(0x6799BE, 0x6CB6F0, ThemeInk.Accent);
     public static readonly Brush Outline = SoftKeyTheme.Paint(0xB0B3B2, 0x404957);
     public static readonly Brush Shadow = SoftKeyTheme.Paint(0x9C9E9B, 0x080B0F);
@@ -128,15 +131,15 @@ static class SoftKeyKeyDesign
     public static readonly Brush SlateAccent = SoftKeyTheme.Paint(0x285879, 0x4385BD, ThemeInk.Accent);
     public static readonly Brush SlateOutline = SoftKeyTheme.Paint(0x5B87A7, 0x6BAFE5, ThemeInk.Secondary);
     public static readonly Brush SlateAccentText = SoftKeyTheme.Paint(0x194965, 0x96D3FF, ThemeInk.Accent);
-    public static readonly Brush KeyHover = SoftKeyTheme.Paint(0xE5EFF6, 0x38414F, ThemeInk.Hover);
+    public static readonly Brush KeyHover = SoftKeyTheme.Paint(0xCEDFF0, 0x31465C, ThemeInk.Hover);
     public static readonly Brush KeyFlash = SoftKeyTheme.Paint(0xC3D6E6, 0x225D8E, ThemeInk.Press);
-    public static readonly Brush LetterKeyHover = SoftKeyTheme.Paint(0xE5EFF6, 0x38414F, ThemeInk.LetterHover);
+    public static readonly Brush LetterKeyHover = SoftKeyTheme.Paint(0xCEDFF0, 0x31465C, ThemeInk.LetterHover);
     public static readonly Brush LetterKeyFlash = SoftKeyTheme.Paint(0xC3D6E6, 0x225D8E, ThemeInk.LetterPress);
-    public static readonly Brush LetterKeyHoverBorder = SoftKeyTheme.Paint(0x5D85A8, 0x8394AB, ThemeInk.LetterHoverEdge);
+    public static readonly Brush LetterKeyHoverBorder = SoftKeyTheme.Paint(0x2E5F85, 0x93C6EE, ThemeInk.LetterHoverEdge);
     public static readonly Brush LetterKeyPressedBorder = SoftKeyTheme.Paint(0x285879, 0x6CB6F0, ThemeInk.LetterPressEdge);
     public static readonly Brush LetterKeyHoverText = SoftKeyTheme.Paint(0x194965, 0xFFFFFF, ThemeInk.LetterHoverText);
     public static readonly Brush LetterKeyPressedText = SoftKeyTheme.Paint(0x194965, 0xFFFFFF, ThemeInk.LetterPressText);
-    public static readonly Brush LetterKeyHoverShadow = SoftKeyTheme.Paint(0x7C9BB5, 0x0A0E13, ThemeInk.LetterHoverSkirt);
+    public static readonly Brush LetterKeyHoverShadow = SoftKeyTheme.Paint(0xA8BAC8, 0x141F2B, ThemeInk.LetterHoverSkirt);
     public static readonly Brush LetterKeyPressedShadow = SoftKeyTheme.Paint(0x6E94B4, 0x06111B, ThemeInk.LetterPressSkirt);
     public static readonly Brush LetterAltGrValue = SoftKeyTheme.Paint(0x2A587E, 0x8ACBFF, ThemeInk.LetterAltGr);
     public static readonly Brush KeyHeld = SoftKeyTheme.Paint(0xD6E3EE, 0x1F3B56, ThemeInk.Accent);
@@ -150,8 +153,8 @@ static class SoftKeyKeyDesign
     public static readonly Brush HeldIndicator = FrozenBrush(0xF1, 0xC9, 0x8C);
     public static readonly Brush HeaderHover = SoftKeyTheme.Paint(0xDEEBF4, 0x2F4256, ThemeInk.Accent);
     public static readonly Brush MutedDivider = SoftKeyTheme.Paint(0xD9D7D0, 0x39424D);
-    public static readonly Brush HoverBorder = SoftKeyTheme.Paint(0x5D85A8, 0x8394AB, ThemeInk.HoverEdge);
-    public static readonly Brush HoverShadow = SoftKeyTheme.Paint(0x7C9BB5, 0x0A0E13, ThemeInk.Accent);
+    public static readonly Brush HoverBorder = SoftKeyTheme.Paint(0x2E5F85, 0x93C6EE, ThemeInk.HoverEdge);
+    public static readonly Brush HoverShadow = SoftKeyTheme.Paint(0xA8BAC8, 0x141F2B, ThemeInk.HoverSkirt);
     public static readonly Brush EnterShadow = SoftKeyTheme.Paint(0x19344C, 0x0D2539, ThemeInk.EnterSkirt);
     public static readonly Brush PressedShadow = SoftKeyTheme.Paint(0x6E94B4, 0x06111B, ThemeInk.Accent);
     public static readonly Brush DockCapsuleSurface = SoftKeyTheme.Paint(0xE4E3DE, 0x1A1F26);
@@ -168,7 +171,7 @@ static class SoftKeyKeyDesign
     public static readonly DependencyProperty KeyDarkSurfaceProperty = DependencyProperty.RegisterAttached(
         "KeyDarkSurface", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
     public static readonly DependencyProperty KeyHoveredProperty = DependencyProperty.RegisterAttached(
-        "KeyHovered", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false));
+        "KeyHovered", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false, OnKeyOutlineStateChanged));
     public static readonly DependencyProperty KeyPressedProperty = DependencyProperty.RegisterAttached(
         "KeyPressed", typeof(bool), typeof(SoftKeyKeyDesign), new PropertyMetadata(false, OnKeyTravelStateChanged));
     public static readonly DependencyProperty KeyLatchedProperty = DependencyProperty.RegisterAttached(
@@ -184,6 +187,17 @@ static class SoftKeyKeyDesign
         {
             surface.ApplyDepth3D(SoftKeyTheme.Current.Options.EffectiveDepth3D);
             surface.Update3DTravel(button);
+            surface.UpdateOutlineState(button);
+        }
+    }
+
+    static void OnKeyOutlineStateChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is Button { Template: { } template } button
+            && template.FindName("KeySurface", button) is KeyboardKeySurface surface
+            && surface.Tactile3D)
+        {
+            surface.UpdateOutlineState(button);
         }
     }
 
@@ -194,6 +208,7 @@ static class SoftKeyKeyDesign
             && surface.Tactile3D)
         {
             surface.Update3DTravel(button);
+            surface.UpdateOutlineState(button);
         }
     }
 
@@ -421,13 +436,15 @@ sealed class KeyboardKeySurface : Panel
         if (InternalChildren.Count > 1 && InternalChildren[1] is KeyCapBorder cap)
         {
             cap.SetFinish(options, false);
+            UpdateOutlineState(TemplatedParent as Button);
             // Reserve the slope inside long labels without changing the button's hit area.
             double pad = MechanicalKey.Active(options) && TemplatedParent is Button { Content: string { Length: > 1 } }
                 ? Math.Min(3, m.BasePx) : 0;
             bool topLeft = TemplatedParent is Button b
                 && b.HorizontalContentAlignment == HorizontalAlignment.Left
                 && b.VerticalContentAlignment == VerticalAlignment.Top;
-            cap.Padding = topLeft
+            // DragKey places its mark on the fixed base, outside the icon's face.
+            cap.Padding = TemplatedParent is DragKeyButton ? default : topLeft
                 ? new Thickness(Math.Max(pad, MechanicalKey.Active(options) ? 7 : 6), MechanicalKey.Active(options) ? 4 : 3, pad, IndicatorSpace - BottomInset)
                 : new Thickness(pad, 0, pad, IndicatorSpace - BottomInset);
         }
@@ -447,6 +464,18 @@ sealed class KeyboardKeySurface : Panel
         }
         if (InternalChildren.Count > 3 && InternalChildren[3] is Grid legendsOverlay)
             legendsOverlay.Margin = new Thickness(1, 1, 1, m.BasePx + BottomInset + IndicatorSpace);
+    }
+
+    internal void UpdateOutlineState(Button button)
+    {
+        if (!Tactile3D || button == null) return;
+        if (InternalChildren.Count > 1 && InternalChildren[1] is KeyCapBorder cap)
+        {
+            bool emphasized = (bool)button.GetValue(SoftKeyKeyDesign.KeyHoveredProperty)
+                || (bool)button.GetValue(SoftKeyKeyDesign.KeyPressedProperty)
+                || (bool)button.GetValue(SoftKeyKeyDesign.KeyLatchedProperty);
+            cap.SetEmphasizedOutline(emphasized);
+        }
     }
 
     internal void Update3DTravel(Button button)

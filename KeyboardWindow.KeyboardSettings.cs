@@ -6,7 +6,7 @@ partial class KeyboardWindow
 {
     KeyboardSettingsWindow keyboardSettingsWin;
     readonly bool useInstalledLayout;
-    bool IsKeyboardLayoutSaving => keyboardSettingsWin?.IsSaving == true;
+    bool IsKeyboardLayoutSaving => keyboardSettingsWin?.IsSaving == true || themeWindow?.Saving == true;
 
     void OpenKeyboardSettings()
     {

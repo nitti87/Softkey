@@ -17,6 +17,8 @@ static class ThemePreview
         var letterText = Ink(SoftKeyKeyDesign.LetterKeyText);
         var letterHover = Ink(SoftKeyKeyDesign.LetterKeyHover);
         var letterHoverText = Ink(SoftKeyKeyDesign.LetterKeyHoverText);
+        var letterHoverLine = new Pen(Ink(SoftKeyKeyDesign.LetterKeyHoverBorder), 1.5);
+        var letterHoverSkirt = Ink(SoftKeyKeyDesign.LetterKeyHoverShadow);
         var letterPress = Ink(SoftKeyKeyDesign.LetterKeyFlash);
         var letterPressText = Ink(SoftKeyKeyDesign.LetterKeyPressedText);
         var letterPressLine = new Pen(Ink(SoftKeyKeyDesign.LetterKeyPressedBorder), 1.3);
@@ -60,16 +62,23 @@ static class ThemePreview
         {
             void Box(Brush fill, Rect r, double radius, Pen outline = null)
                 => dc.DrawRoundedRectangle(fill, outline, r, radius, radius);
-            void KeyBox(Brush fill, Rect r, double radius, Pen outline, bool wall = false)
+            void KeyBox(Brush fill, Rect r, double radius, Pen outline, bool wall = false, bool emphasized = false)
             {
                 if (MechanicalKey.Active(choice.Options))
                 {
-                    MechanicalKey.Draw(dc, r, choice.Options, wall, fill, outline?.Brush);
+                    MechanicalKey.Draw(dc, r, choice.Options, wall, fill, outline?.Brush, !wall && emphasized);
                     return;
                 }
                 radius = KeyCapBorder.Radius(choice.Options, radius);
                 Box(fill, r, radius, outline);
                 KeyCapBorder.Paint(dc, r, radius, choice.Options, wall);
+                if (!wall && emphasized && outline != null)
+                {
+                    var strokeRect = r;
+                    strokeRect.Inflate(-0.75, -0.75);
+                    double strokeRadius = Math.Max(0, radius - 0.75);
+                    dc.DrawRoundedRectangle(null, new Pen(outline.Brush, 1.5), strokeRect, strokeRadius, strokeRadius);
+                }
             }
             double sheen = KeyCapBorder.Sheen(choice.Options);
             void Label(string value, Rect r, double size, Brush ink, bool bold = false, bool topLeft = false)
@@ -125,15 +134,15 @@ static class ThemePreview
                     bool letter = KeyboardLayout.IsPrintable(key) || key.Label == "Space";
                     var r = new Rect(x, y, unit * key.W - 5, 38);
                     if (baseH > 0)
-                        KeyBox(primary ? enterSkirt : esc ? escSkirt : letter ? keySkirt : modSkirt,
+                        KeyBox(primary ? enterSkirt : esc ? escSkirt : hoverDemo ? letterHoverSkirt : letter ? keySkirt : modSkirt,
                             new Rect(r.X, r.Y + baseTop, r.Width, r.Height - baseTop), 6, baseH >= 2 ? baseRim : null, wall: true);
                     double travel = shift ? depth.LatchTravelY : pressDemo ? depth.PressTravelY : 0;
                     var capRect = new Rect(r.X, r.Y + travel, r.Width, r.Height - baseH);
                     var capFill = primary ? enter : esc ? escFace : shift ? selected
                         : pressDemo ? letterPress : hoverDemo ? letterHover
                         : letter ? letterKey : key.Mod ? modifierKey : functionKey;
-                    var capPen = shift ? active : esc ? null : pressDemo ? letterPressLine : letter ? keyLine : modKeyLine;
-                    KeyBox(capFill, capRect, 5.5, capPen);
+                    var capPen = shift ? active : esc ? null : pressDemo ? letterPressLine : hoverDemo ? letterHoverLine : letter ? keyLine : modKeyLine;
+                    KeyBox(capFill, capRect, 5.5, capPen, emphasized: shift || pressDemo || hoverDemo);
                     if (sheen > 0 && !pressDemo)
                     {
                         dc.PushOpacity(sheen);

@@ -17,8 +17,8 @@ sealed class DragKeyButton : Button
     internal const double SignInIconSize = 26;
     public static readonly CornerRadius FaceCornerRadius = new(5);
     static readonly CornerRadius SignInFaceCornerRadius = new(8);
-    static readonly ControlTemplate ButtonTemplate = CreateTemplate(FaceCornerRadius);
-    static readonly ControlTemplate SignInButtonTemplate = CreateTemplate(SignInFaceCornerRadius);
+    static readonly ControlTemplate ButtonTemplate = CreateDesktopTemplate();
+    static readonly ControlTemplate SignInButtonTemplate = CreateSignInTemplate();
     static readonly Brush PointerHighlightBrush = SoftKeyTheme.Paint(0x285879, 0xDCE6F2, ThemeInk.Accent);
     static readonly DependencyProperty FaceInsetProperty = DependencyProperty.Register(
         nameof(FaceInset), typeof(Thickness), typeof(DragKeyButton), new PropertyMetadata(new Thickness()));
@@ -41,6 +41,7 @@ sealed class DragKeyButton : Button
         UseLayoutRounding = SnapsToDevicePixels = true;
         Template = signIn ? SignInButtonTemplate : ButtonTemplate;
         RestingFace = FaceFor(symbol, signIn);
+        if (!signIn) SetValue(SoftKeyKeyDesign.EdgeBrushProperty, SoftKeyKeyDesign.KeyModSkirt);
 
         var artwork = CreateSymbol(symbol, followsButtonState: true, signIn: signIn);
         Content = artwork;
@@ -112,10 +113,68 @@ sealed class DragKeyButton : Button
     }
 
     public static Brush FaceFor(DragKeySymbol symbol, bool signIn = false)
-        => signIn && symbol == DragKeySymbol.AutoClick ? SoftKeyKeyDesign.AccentFace : SoftKeyKeyDesign.LetterFace;
+        => !signIn ? SoftKeyKeyDesign.FunctionKey
+            : symbol == DragKeySymbol.AutoClick ? SoftKeyKeyDesign.AccentFace : SoftKeyKeyDesign.LetterFace;
 
-    static ControlTemplate CreateTemplate(CornerRadius cornerRadius)
+    static ControlTemplate CreateDesktopTemplate()
     {
+        var template = new ControlTemplate(typeof(DragKeyButton));
+        var target = new FrameworkElementFactory(typeof(Border));
+        target.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        var body = new FrameworkElementFactory(typeof(Grid));
+        body.SetBinding(MarginProperty, new Binding(nameof(FaceInset)) { RelativeSource = RelativeSource.TemplatedParent });
+        target.AppendChild(body);
+
+        var surface = new FrameworkElementFactory(typeof(KeyboardKeySurface), "KeySurface");
+        surface.SetValue(KeyboardKeySurface.Tactile3DProperty, true);
+        var cap = new FrameworkElementFactory(typeof(KeyCapBorder), "Frame");
+        cap.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+        cap.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(BorderBrushProperty));
+        cap.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(BorderThicknessProperty));
+        // The artwork already has transparent margins. Fit only when the cap gets
+        // too shallow for the full icon, keeping the input target stationary.
+        var fit = new FrameworkElementFactory(typeof(Viewbox));
+        fit.SetValue(Viewbox.StretchDirectionProperty, StretchDirection.DownOnly);
+        fit.SetValue(MarginProperty, new Thickness(-1));
+        fit.SetValue(IsHitTestVisibleProperty, false);
+        fit.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+        cap.AppendChild(fit);
+        body.AppendChild(SoftKeyKeyDesign.RaisedTactile(cap, surface));
+
+        // Keep the entire front edge available for the mark at maximum travel.
+        var mark = new FrameworkElementFactory(typeof(Border), "ActiveMark");
+        mark.SetValue(WidthProperty, 13d);
+        mark.SetValue(HeightProperty, 2d);
+        mark.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
+        mark.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        mark.SetValue(Border.CornerRadiusProperty, new CornerRadius(1));
+        mark.SetValue(IsHitTestVisibleProperty, false);
+        mark.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
+        body.AppendChild(mark);
+        template.VisualTree = target;
+
+        var hover = PointerState(IsMouseOverProperty, SoftKeyKeyDesign.KeyHover, SoftKeyKeyDesign.HoverBorder);
+        var press = PointerState(IsPressedProperty, SoftKeyKeyDesign.KeyFlash, SoftKeyKeyDesign.KeyPressedBorder);
+        press.Setters.Add(new Setter(SoftKeyKeyDesign.KeyPressedProperty, true));
+        press.Setters.Add(new Setter(Border.BackgroundProperty, new Binding { Source = SoftKeyKeyDesign.PressedShadow }, "KeyEdge"));
+        template.Triggers.Add(hover);
+        template.Triggers.Add(press);
+        return template;
+
+        static MultiTrigger PointerState(DependencyProperty property, Brush face, Brush edge)
+        {
+            var state = new MultiTrigger();
+            state.Conditions.Add(new Condition(IsEnabledProperty, true));
+            state.Conditions.Add(new Condition(property, true));
+            state.Setters.Add(new Setter(Border.BackgroundProperty, new Binding { Source = face }, "Frame"));
+            state.Setters.Add(new Setter(Border.BorderBrushProperty, new Binding { Source = edge }, "Frame"));
+            return state;
+        }
+    }
+
+    static ControlTemplate CreateSignInTemplate()
+    {
+        var cornerRadius = SignInFaceCornerRadius;
         var template = new ControlTemplate(typeof(DragKeyButton));
         var border = new FrameworkElementFactory(typeof(Border), "Frame");
         border.SetValue(Border.CornerRadiusProperty, cornerRadius);
@@ -157,20 +216,6 @@ sealed class DragKeyButton : Button
         indicator.SetValue(IsHitTestVisibleProperty, false);
         indicator.SetValue(System.Windows.Shapes.Shape.FillProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
         face.AppendChild(indicator);
-        if (cornerRadius == FaceCornerRadius)
-        {
-            var mark = new FrameworkElementFactory(typeof(Border), "ActiveMark");
-            mark.SetValue(WidthProperty, 14d);
-            mark.SetValue(HeightProperty, 2d);
-            mark.SetValue(MarginProperty, new Thickness(0));
-            mark.SetValue(VerticalAlignmentProperty, VerticalAlignment.Bottom);
-            mark.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            mark.SetValue(Border.CornerRadiusProperty, new CornerRadius(1.0));
-            mark.SetValue(IsHitTestVisibleProperty, false);
-            mark.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(SoftKeyKeyDesign.IndicatorBrushProperty));
-            face.AppendChild(mark);
-            indicator.SetValue(VisibilityProperty, Visibility.Collapsed);
-        }
         border.AppendChild(face);
         var faceWithShadow = SoftKeyKeyDesign.Raised(border, shadowRadius: cornerRadius);
         faceWithShadow.SetBinding(FrameworkElement.MarginProperty, new Binding(nameof(FaceInset))

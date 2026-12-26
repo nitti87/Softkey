@@ -111,7 +111,7 @@ static class MechanicalKey
         return shape;
     }
 
-    internal static void Draw(DrawingContext dc, Rect rect, ThemeOptions options, bool wall, Brush fill, Brush outline)
+    internal static void Draw(DrawingContext dc, Rect rect, ThemeOptions options, bool wall, Brush fill, Brush outline, bool emphasizedOutline = false)
     {
         if (rect.Width < 2 || rect.Height < 2 || fill == null) return;
         var (gloss, shadow, rounding, dish) = options.Finish.Values;
@@ -206,8 +206,14 @@ static class MechanicalKey
             dc.PushOpacity(strength * (.48 + gloss / 200.0));
             dc.DrawRoundedRectangle(null, new Pen(Rim, stroke), cap, radius, radius);
             dc.Pop();
-            if (outline != null && options.Contrast == KeyContrast.Strong)
-                dc.DrawRoundedRectangle(null, new Pen(outline, 1), cap, radius, radius);
+            if (outline != null && (emphasizedOutline || options.Contrast == KeyContrast.Strong))
+            {
+                double penWidth = emphasizedOutline ? 1.5 : 1.0;
+                var strokeRect = new Rect(cap.X + penWidth * 0.5, cap.Y + penWidth * 0.5,
+                    Math.Max(0, cap.Width - penWidth), Math.Max(0, cap.Height - penWidth));
+                double strokeRadius = Math.Max(0, radius - penWidth * 0.5);
+                dc.DrawRoundedRectangle(null, new Pen(outline, penWidth), strokeRect, strokeRadius, strokeRadius);
+            }
         }
         dc.Pop();
     }

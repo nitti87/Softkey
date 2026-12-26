@@ -394,13 +394,18 @@ partial class KeyboardWindow : Window
                 : DisplayModifier("AltGr") && !key.Mod && KeyboardLayout.IsPrintable(key)
                     ? AltGrValueColor
                     : isAlphaOrSpace ? SoftKeyKeyDesign.LetterKeyHoverText : SoftKeyKeyDesign.KeyHoverText;
+            border = isEnter ? SoftKeyKeyDesign.EnterHoverBorder
+                : isEsc ? SoftKeyKeyDesign.EscHoverBorder
+                : isAlphaOrSpace ? SoftKeyKeyDesign.LetterKeyHoverBorder
+                : SoftKeyKeyDesign.HoverBorder;
         }
         Brush restingSkirt = isAlphaOrSpace ? SoftKeyKeyDesign.KeySkirt : SoftKeyKeyDesign.KeyModSkirt;
-        Brush edge = isEnter ? SoftKeyKeyDesign.EnterShadow
-            : isEsc ? SoftKeyKeyDesign.EscSkirt
+        Brush edge = isEnter ? (isHovered && !isDepressed ? SoftKeyKeyDesign.EnterHoverShadow : SoftKeyKeyDesign.EnterShadow)
+            : isEsc ? (isHovered && !isDepressed ? SoftKeyKeyDesign.EscHoverSkirt : SoftKeyKeyDesign.EscSkirt)
             : isLocked ? SoftKeyKeyDesign.EnterShadow
             : isDepressed ? (isAlphaOrSpace ? SoftKeyKeyDesign.LetterKeyPressedShadow : SoftKeyKeyDesign.PressedShadow)
             : isSelected ? SoftKeyKeyDesign.HoverShadow
+            : isHovered ? (isAlphaOrSpace ? SoftKeyKeyDesign.LetterKeyHoverShadow : SoftKeyKeyDesign.HoverShadow)
             : restingSkirt;
         button.Background = background;
         button.Foreground = foreground;
@@ -780,8 +785,8 @@ partial class KeyboardWindow : Window
             button.Foreground = isDepressed ? SoftKeyKeyDesign.KeyPressedText
                 : hovered ? SoftKeyKeyDesign.KeyHoverText
                 : button == phoneNumberKey ? SoftKeyKeyDesign.SlateAccentText : SoftKeyKeyDesign.ModKeyText;
-            button.BorderBrush = isDepressed ? KeyActiveBorder : SoftKeyKeyDesign.ModKeyOutline;
-            button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, isDepressed ? SoftKeyKeyDesign.PressedShadow : SoftKeyKeyDesign.KeyModSkirt);
+            button.BorderBrush = isDepressed ? KeyActiveBorder : hovered ? SoftKeyKeyDesign.HoverBorder : SoftKeyKeyDesign.ModKeyOutline;
+            button.SetValue(SoftKeyKeyDesign.EdgeBrushProperty, isDepressed ? SoftKeyKeyDesign.PressedShadow : hovered ? SoftKeyKeyDesign.HoverShadow : SoftKeyKeyDesign.KeyModSkirt);
             button.SetValue(SoftKeyKeyDesign.IndicatorBrushProperty, isDepressed ? SoftKeyKeyDesign.KeyActiveIndicator : null);
             button.SetValue(SoftKeyKeyDesign.KeyPressedProperty, isDepressed);
             button.SetValue(SoftKeyKeyDesign.KeyHoveredProperty, hovered && !isDepressed);

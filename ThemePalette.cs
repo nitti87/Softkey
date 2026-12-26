@@ -37,7 +37,7 @@ enum ThemeInk
     Neutral, Accent, Secondary, SecondarySurface, IconAccent,
     Letter, Function, Modifier, KeyEdge, ModKeyEdge,
     LetterText, ModText, PinDigit,
-    Hover, HoverEdge, Press, PressEdge, EnterHover, EnterPress,
+    Hover, HoverEdge, HoverSkirt, Press, PressEdge, EnterHover, EnterHoverEdge, EnterHoverSkirt, EnterPress,
     LetterHover, LetterHoverEdge, LetterPress, LetterPressEdge,
     LetterHoverText, LetterPressText, LetterHoverSkirt, LetterPressSkirt, LetterAltGr,
     LetterCornerStandard, LetterCornerHighContrast, LetterCornerAltGrStandard,
@@ -249,45 +249,50 @@ static class ThemePalette
                 var lightTheme = new ThemeChoice(false, options);
                 return ink switch
                 {
-                    ThemeInk.LetterHover => Resolve(ThemeInk.Hover, SoftKeyTheme.Rgb(0xE5EFF6), lightTheme),
-                    ThemeInk.LetterHoverEdge => Resolve(ThemeInk.HoverEdge, SoftKeyTheme.Rgb(0x5D85A8), lightTheme),
+                    ThemeInk.LetterHover => Resolve(ThemeInk.Hover, SoftKeyTheme.Rgb(0xCEDFF0), lightTheme),
+                    ThemeInk.LetterHoverEdge => Resolve(ThemeInk.HoverEdge, SoftKeyTheme.Rgb(0x2E5F85), lightTheme),
                     ThemeInk.LetterPress => Resolve(ThemeInk.Press, SoftKeyTheme.Rgb(0xC3D6E6), lightTheme),
                     ThemeInk.LetterPressEdge => Resolve(ThemeInk.PressEdge, SoftKeyTheme.Rgb(0x285879), lightTheme),
                     ThemeInk.LetterHoverText or ThemeInk.LetterPressText => Resolve(ThemeInk.Accent, SoftKeyTheme.Rgb(0x194965), lightTheme),
-                    ThemeInk.LetterHoverSkirt => Resolve(ThemeInk.Accent, SoftKeyTheme.Rgb(0x7C9BB5), lightTheme),
+                    ThemeInk.LetterHoverSkirt => Resolve(ThemeInk.Accent, SoftKeyTheme.Rgb(0xA8BAC8), lightTheme),
                     _ => Resolve(ThemeInk.Accent, SoftKeyTheme.Rgb(0x6E94B4), lightTheme)
                 };
             }
             return ink switch
             {
-                ThemeInk.LetterHover => Resolve(ThemeInk.Hover, SoftKeyTheme.Rgb(0x38414F), theme),
-                ThemeInk.LetterHoverEdge => Resolve(ThemeInk.HoverEdge, SoftKeyTheme.Rgb(0x8394AB), theme),
+                ThemeInk.LetterHover => Resolve(ThemeInk.Hover, SoftKeyTheme.Rgb(0x31465C), theme),
+                ThemeInk.LetterHoverEdge => Resolve(ThemeInk.HoverEdge, SoftKeyTheme.Rgb(0x93C6EE), theme),
                 ThemeInk.LetterPress => Resolve(ThemeInk.Press, SoftKeyTheme.Rgb(0x225D8E), theme),
                 ThemeInk.LetterPressEdge => Resolve(ThemeInk.PressEdge, SoftKeyTheme.Rgb(0x6CB6F0), theme),
                 ThemeInk.LetterHoverText or ThemeInk.LetterPressText => Colors.White,
-                ThemeInk.LetterHoverSkirt => Resolve(ThemeInk.Accent, SoftKeyTheme.Rgb(0x0A0E13), theme),
+                ThemeInk.LetterHoverSkirt => Resolve(ThemeInk.Accent, SoftKeyTheme.Rgb(0x141F2B), theme),
                 _ => Resolve(ThemeInk.Accent, SoftKeyTheme.Rgb(0x06111B), theme)
             };
         }
         bool strong = options.Contrast == KeyContrast.Strong;
         var color = (ink, options.Feedback) switch
         {
-            (ThemeInk.EnterHover, KeyFeedback.Subtle) => Pair(0x1C4669, 0x256EA7),
-            (ThemeInk.EnterHover, KeyFeedback.Clear) => Pair(0x113653, 0x277AB8),
-            (ThemeInk.EnterPress, KeyFeedback.Subtle) => Pair(0x193E5E, 0x1C527F),
-            (ThemeInk.EnterPress, KeyFeedback.Clear) => Pair(0x092238, 0x0B304F),
-            (ThemeInk.Hover, KeyFeedback.Subtle) => Pair(0xF0F4F6, 0x303844),
-            (ThemeInk.Hover, KeyFeedback.Clear) => Pair(0xCEE5F6, 0x394B5E),
+            (ThemeInk.EnterHover, KeyFeedback.Subtle) => Pair(0x143854, 0x1A4E7A),
+            (ThemeInk.EnterHover, KeyFeedback.Clear) => Pair(0x0B2438, 0x0E3456),
+            (ThemeInk.EnterPress, KeyFeedback.Subtle) => Pair(0x0D2940, 0x103556),
+            (ThemeInk.EnterPress, KeyFeedback.Clear) => Pair(0x071A2B, 0x082138),
+            (ThemeInk.EnterHoverEdge, KeyFeedback.Subtle) => Pair(0xA8D8FF, 0xA8D8FF),
+            (ThemeInk.EnterHoverEdge, KeyFeedback.Clear) => Pair(0xD4EDFF, 0xD4EDFF),
+            (ThemeInk.EnterHoverSkirt, KeyFeedback.Subtle) => Pair(0x0D263B, 0x0E2B45),
+            (ThemeInk.EnterHoverSkirt, KeyFeedback.Clear) => Pair(0x061626, 0x061626),
+            (ThemeInk.Hover, KeyFeedback.Subtle) => Pair(0xDDEAF4, 0x2D3C4E),
+            (ThemeInk.Hover, KeyFeedback.Clear) => Pair(0xBFD8EE, 0x284768),
             (ThemeInk.Press, KeyFeedback.Subtle) => Pair(0xD6E4ED, 0x324E67),
             (ThemeInk.Press, KeyFeedback.Clear) => Pair(0xA8CBE6, 0x226DA6),
-            (ThemeInk.HoverEdge, KeyFeedback.Clear) => Pair(0x285879, 0xBCE6FF),
+            (ThemeInk.HoverEdge, KeyFeedback.Clear) => Pair(0x204E72, 0xB0DBFF),
             (ThemeInk.PressEdge, KeyFeedback.Clear) => Pair(0x133C5C, 0xCAECFF),
-            (ThemeInk.HoverEdge or ThemeInk.PressEdge, _) when strong => Pair(0x25445E, 0xC7E4FF),
-            (ThemeInk.HoverEdge, KeyFeedback.Subtle) => Pair(0x798B9A, 0x788AA0),
+            (ThemeInk.HoverEdge or ThemeInk.PressEdge, _) when strong => Pair(0x1D4666, 0xC7E4FF),
+            (ThemeInk.HoverEdge, KeyFeedback.Subtle) => Pair(0x3D6E94, 0x7EB4E0),
+            (ThemeInk.HoverSkirt, _) => Pair(0xA8BAC8, 0x141F2B),
             (ThemeInk.PressEdge, KeyFeedback.Subtle) => Pair(0x476780, 0x86A8C3),
             _ => original
         };
-        if (options.Accent == ThemeAccent.Slate || (ink == ThemeInk.Hover && dark && options.Feedback != KeyFeedback.Clear))
+        if (options.Accent == ThemeAccent.Slate)
             return color;
         return Recolor(color, ink == ThemeInk.SecondarySurface ? pair.Secondary : pair.Primary);
     }
