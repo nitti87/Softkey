@@ -8,13 +8,17 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
-  build-and-test:
+  build:
+    name: Build SoftKey
     runs-on: windows-2025
     timeout-minutes: 20
-    defaults:
-      run:
-        shell: pwsh
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,32 +30,84 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Build Windows programs and UI test project
+      - name: Build Windows programs and test projects
         run: |
           $projects = @(
               'SoftKey.csproj',
               'Startup/SoftKey.Startup.csproj',
               'Logon/SoftKey.Logon.csproj',
               'LockedDesktop/SoftKey.Locked.csproj',
-              'tests/StartupChecks/StartupChecks.csproj'
+              'tests/StartupChecks/StartupChecks.csproj',
+              'tests/ReliabilityChecks/ReliabilityChecks.csproj'
           )
           foreach ($project in $projects) {
-              dotnet build $project --configuration Release -p:EnableUIAccess=true "-p:SoftKeyUpdateBuild=$env:GITHUB_RUN_NUMBER" --nologo
+              $component = [IO.Path]::GetFileNameWithoutExtension($project)
+              dotnet build $project --configuration Release -p:EnableUIAccess=true "-p:SoftKeyUpdateBuild=$env:GITHUB_RUN_NUMBER" --nologo --output "obj/CiBuild/$component"
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      - name: Share this build with all test jobs
+        id: upload
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: SoftKey-checks-${{ github.run_attempt }}
+          path: |
+            obj/CiBuild/
+            !obj/CiBuild/**/*.pdb
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: ${{ matrix.name }}
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Theme and design
+            suites: --theme
+          - name: DragKey and Autoclick
+            suites: --autoclick --dragkey
+          - name: Word list and emoji
+            suites: --word-list
+          - name: Reliability, recovery and installation
+            suites: --desktop-recovery --update-ui
+            installation: true
+    steps:
+      - name: Check out installer and update scripts
+        if: matrix.installation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download build to test
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: obj/CiBuild
+
       - name: Run reliability checks
-        run: dotnet run --project tests/ReliabilityChecks/ReliabilityChecks.csproj --configuration Release -- ./bin/Release/net10.0-windows/SoftKey.dll
+        if: matrix.installation
+        run: dotnet ./obj/CiBuild/ReliabilityChecks/ReliabilityChecks.dll ./obj/CiBuild/SoftKey/SoftKey.dll
 
       - name: Run targeted startup checks
+        env:
+          SUITES: ${{ matrix.suites }}
         run: |
-          $checks = './tests/StartupChecks/bin/Release/net10.0-windows/StartupChecks.dll'
-          foreach ($suite in '--autoclick', '--desktop-recovery', '--word-list', '--update-ui', '--dragkey', '--theme') {
-              dotnet $checks $suite
+          foreach ($suite in $env:SUITES.Split(' ')) {
+              dotnet ./obj/CiBuild/StartupChecks/StartupChecks.dll $suite
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
       - name: Run installer and update checks
+        if: matrix.installation
         run: |
           $scripts = @(
               'tests/PairedUpdate.Tests.ps1',
@@ -64,17 +120,29 @@ jobs:
           }
 
       - name: Test signed update packages
+        if: matrix.installation
         shell: powershell
         run: ./tests/UpdatePackage.Tests.ps1
 
+  # Preserve the existing check name. The entire matrix must pass before
+  # the local signer can receive the original build from this run.
+  build-and-test:
+    needs: [build, test]
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Download the tested build
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: obj/CiBuild
+
       - name: Collect tested binaries for local signing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          $components = [ordered]@{ SoftKey = '.'; 'SoftKey.Startup' = 'Startup'; 'SoftKey.Logon' = 'Logon'; 'SoftKey.Locked' = 'LockedDesktop' }
           $stage = New-Item -ItemType Directory -Path 'obj/UnsignedDelivery' -Force
-          foreach ($component in $components.Keys) {
+          foreach ($component in 'SoftKey', 'SoftKey.Startup', 'SoftKey.Logon', 'SoftKey.Locked') {
               foreach ($extension in 'exe', 'dll', 'deps.json', 'runtimeconfig.json') {
-                  $source = Join-Path $components[$component] "bin/Release/net10.0-windows/$component.$extension"
+                  $source = "obj/CiBuild/$component/$component.$extension"
                   Copy-Item -LiteralPath $source -Destination $stage.FullName -ErrorAction Stop
               }
           }
